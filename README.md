@@ -7,11 +7,14 @@ file per stack, with images pinned by digest, plus the runbooks. Secrets never g
 in each Portainer stack's environment variables.
 
 ```text
+infrastructure/
+  postgres/                    the shared PostgreSQL every app uses; same layout as an app stack
 production/
   <stack>/compose.yml          one stack per app, plus storage; images pinned by digest
   <stack>/stack.env.example    every variable the stack reads, required ones first
 runbooks/
   portainer-setup.md           first-time setup: Git source, registry, stacks, DNS, variables
+  postgres.md                  the shared PostgreSQL: setup, a database per app, moving data
   storage.md                   object storage: setup, buckets per app, connecting Sångkör
   deployment.md                promote a release, roll back
 docs/adr/                      decisions, such as object storage (ADR 1)
@@ -39,6 +42,7 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 
 | Stack | Host | Images | Status |
 | --- | --- | --- | --- |
+| postgres | none (network `csk-database`) | postgres:17-alpine, a database per app ([ADR 3](docs/adr/0003-shared-postgres.md), [runbook](runbooks/postgres.md)) | not deployed |
 | csk-hub | portal.chalmerssangkor.se | csk-hub-api, csk-hub-web | v0.1.1 pinned |
 | csk-bookie | bookie.chalmerssangkor.se | csk-bookie-api, csk-bookie-web | v0.0.2 pinned |
 | klokkylen | klokkylen.chalmerssangkor.se | klokkylen-api, klokkylen-web | v0.1.1 pinned |
@@ -48,15 +52,17 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 
 Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a
 Traefik router name of its own. Point each hostname at the Docker host with a CNAME to
-`portainer.chs.se`. Apps that store files use buckets on the `storage` stack, so deploy that first
-([storage.md](runbooks/storage.md)).
+`portainer.chs.se`. Every app keeps its data in its own database on the `postgres` stack, so
+deploy that before any app ([postgres.md](runbooks/postgres.md)). Apps that store files use
+buckets on the `storage` stack, so deploy that first as well ([storage.md](runbooks/storage.md)).
 
 Images are accepted from `ghcr.io/liamcco`, `ghcr.io/herr-ek` and `ghcr.io/chalmers-choir`.
 GHCR packages start private even when the repository is public: make each package public, or give
 Portainer a registry token with `read:packages` ([portainer-setup.md](runbooks/portainer-setup.md)).
 
-Each app keeps its own PostgreSQL inside its stack for now. The shared PostgreSQL, backups and
-monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
+The apps share one PostgreSQL server, with a database and roles of their own each
+([ADR 3](docs/adr/0003-shared-postgres.md)). Backups and monitoring from liamcco/csk-hub#16 come
+later, under `infrastructure/`.
 
 ## Access
 

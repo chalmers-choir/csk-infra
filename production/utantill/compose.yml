@@ -5,31 +5,31 @@
 # Deploying a release = changing the image reference below in a reviewed PR, usually the one
 # opened automatically when Utantill publishes a release. Pin by digest; never use a moving tag.
 #
-# The app applies its database migrations when it starts, then serves the web app and API on 4174.
+# The database is csk_utantill on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached
+# as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
+# its csk_utantill role.
+#
+# The app applies its database migrations when it starts, then serves the web app and API on 4174,
+# so it connects as the schema owner until migrations move to a job of their own.
 # Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it;
 # nothing publishes a host port.
 
 services:
-  db:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; app then doesn't start.
+  wait-for-db:
     image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: utantill
-      POSTGRES_DB: utantill
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_utantill && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U utantill -d utantill"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+      disable: true
 
   app:
     image: ghcr.io/liamcco/utantill:0.0.2@sha256:e29cb7216638f917354e7d140aa4ba0c3ca5be13fb66eec8867239e578b69060
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://utantill:${POSTGRES_PASSWORD}@db:5432/utantill
+      DATABASE_URL: postgres://csk_utantill:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_utantill
       UTANTILL_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
       # Hub sign-in: set the issuer, client ID and secret together, or none for guest playback only.
       UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
@@ -41,8 +41,8 @@ services:
     volumes:
       - blobs:/app/.data/blobs
     depends_on:
-      db:
-        condition: service_healthy
+      wait-for-db:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4174/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
@@ -51,6 +51,7 @@ services:
       retries: 5
     networks:
       - default
+      - database
       - traefik_proxy
     labels:
       - traefik.enable=true
@@ -61,10 +62,12 @@ services:
       - traefik.http.services.utantill.loadbalancer.server.port=4174
 
 networks:
+  database:
+    external: true
+    name: csk-database
   traefik_proxy:
     external: true
 
 volumes:
-  # Persistent, but not a backup: back up both the database and the uploaded sources.
-  postgres_data:
+  # Persistent, but not a backup: back up the uploaded sources along with the csk_utantill database.
   blobs:

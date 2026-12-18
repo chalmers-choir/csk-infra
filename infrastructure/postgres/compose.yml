@@ -1,0 +1,135 @@
+# One PostgreSQL 17 server for every CSK app, production stack for Portainer: Stacks → Add stack →
+# Git Repository, Compose path infrastructure/postgres/compose.yml. Set the variables in
+# stack.env.example. See docs/adr/0003-shared-postgres.md and runbooks/postgres.md.
+#
+# Each app has its own database on this server, its own roles and no access to the others' data.
+# Apps reach it as csk-postgres:5432 on the csk-database network; nothing publishes a host port.
+# The data volume and the network are created once by hand (runbooks/postgres.md), so removing or
+# redeploying this stack never deletes data.
+#
+# provision runs on every deploy and exits. For each entry in DATABASES it makes sure the database
+# and its roles exist, sets their passwords and grants. It never drops a database or a role:
+# removing an entry changes nothing.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # Let PostgreSQL shut down cleanly instead of being killed after Docker's default 10 s.
+    stop_grace_period: 1m
+    environment:
+      # The cluster superuser. Only provision and operators use it, never an app.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      database:
+        aliases: [csk-postgres]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  provision:
+    image: postgres:17-alpine
+    restart: "no"
+    command: ["sh", "/provision.sh"]
+    environment:
+      POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      # Space-separated entries: <database>,<owner password>[,<app password>]
+      DATABASES: ${DATABASES:-}
+    configs:
+      # Inline, because a Git stack in Portainer CE cannot bind-mount a file from the repository.
+      - source: provision
+        target: /provision.sh
+    networks: [database]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+configs:
+  provision:
+    # $$ is a literal $ for the shell, not Compose.
+    content: |
+      #!/bin/sh
+      # For each entry <database>,<owner password>[,<app password>]:
+      #   - a role named after the database, which owns it and its public schema. The app's migrate
+      #     job connects as this role. It cannot create databases or roles.
+      #   - with an app password, a role <database>_app that can read and write rows in the public
+      #     schema, including tables the owner creates later, but cannot change the schema.
+      #   - nobody else can connect to the database or use its public schema.
+      # Passwords are set on every run, so changing one here (and in the app's stack) rotates it.
+      set -eu
+      export PGHOST=csk-postgres PGUSER=postgres PGDATABASE=postgres PGPASSWORD="$$POSTGRES_ADMIN_PASSWORD"
+
+      fail() { echo "$$*" >&2; exit 1; }
+      field() { echo "$$1" | cut -s -d, -f"$$2"; }
+
+      # Check every entry before changing anything.
+      set -f
+      for entry in $$DATABASES; do
+        db=$$(echo "$$entry" | cut -d, -f1)
+        owner=$$(field "$$entry" 2)
+        app=$$(field "$$entry" 3)
+        echo "$$db" | grep -Eq '^[a-z][a-z0-9_]{0,40}$$' || fail "Not a database name: $$db"
+        case "$$db" in postgres|template0|template1) fail "$$db is PostgreSQL's own database" ;; esac
+        echo "$$owner" | grep -Eq '^[0-9a-f]{32,}$$' || fail "$$db: the owner password must be at least 32 hex digits"
+        [ -z "$$app" ] || echo "$$app" | grep -Eq '^[0-9a-f]{32,}$$' || fail "$$db: the app password must be at least 32 hex digits"
+        [ -z "$$(field "$$entry" 4)" ] || fail "$$db: too many fields"
+      done
+
+      for entry in $$DATABASES; do
+        db=$$(echo "$$entry" | cut -d, -f1)
+        owner=$$(field "$$entry" 2)
+        app=$$(field "$$entry" 3)
+        has_app=false
+        [ -z "$$app" ] || has_app=true
+        OWNER_PASSWORD="$$owner" APP_PASSWORD="$$app" psql -X -q -v ON_ERROR_STOP=1 \
+          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" <<'SQL'
+      \getenv owner_password OWNER_PASSWORD
+      \getenv app_password APP_PASSWORD
+
+      SELECT format('CREATE ROLE %I', :'db') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'db') \gexec
+      ALTER ROLE :"db" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'owner_password';
+      SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'db') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+      ALTER DATABASE :"db" OWNER TO :"db";
+      REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+
+      \if :has_app
+      SELECT format('CREATE ROLE %I', :'app') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app') \gexec
+      ALTER ROLE :"app" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'app_password';
+      GRANT CONNECT ON DATABASE :"db" TO :"app";
+      \endif
+
+      \connect :"db"
+      REVOKE ALL ON SCHEMA public FROM PUBLIC;
+      \if :has_app
+      GRANT USAGE ON SCHEMA public TO :"app";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO :"app";
+      -- Tables that already exist, such as restored ones.
+      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app";
+      GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO :"app";
+      \endif
+      SQL
+        if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi
+      done
+      echo "Provisioned: $$(for entry in $$DATABASES; do printf '%s ' "$${entry%%,*}"; done)"
+
+volumes:
+  # Created once by hand: docker volume create csk-postgres-data. Persistent, but not a backup.
+  postgres_data:
+    external: true
+    name: csk-postgres-data
+
+networks:
+  # Created once by hand: docker network create --internal csk-database. Internal: containers on
+  # it reach each other but not the internet; app containers that need the internet also join
+  # their stack's default network.
+  database:
+    external: true
+    name: csk-database

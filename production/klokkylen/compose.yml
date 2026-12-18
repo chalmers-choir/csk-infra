@@ -5,28 +5,27 @@
 # Deploying a release = changing the image references below in a reviewed PR, usually the one
 # opened automatically when Klokkylen publishes a release. Pin by digest; never use a moving tag.
 #
+# The database is csk_klokkylen on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached
+# as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
+# its csk_klokkylen role, which migrate and api share for now.
+#
 # migrate applies pending migrations and exits; api starts only after it succeeds. web (Caddy)
 # serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
 # PUBLIC_HOST to web; nothing publishes a host port.
 
 x-api-image: &api-image ghcr.io/liamcco/klokkylen-api:0.1.1@sha256:9739f777a0fca287ebe06826c0378e0a72ac1c6467b47d070b2ab0671a9c227b
-x-database-url: &database-url postgres://klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/klokkylen
+x-database-url: &database-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
 services:
-  db:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
     image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: klokkylen
-      POSTGRES_DB: klokkylen
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_klokkylen && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U klokkylen -d klokkylen"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+      disable: true
 
   migrate:
     image: *api-image
@@ -34,11 +33,12 @@ services:
     restart: "no"
     environment:
       DATABASE_URL: *database-url
+    networks: [database]
     healthcheck:
       disable: true
     depends_on:
-      db:
-        condition: service_healthy
+      wait-for-db:
+        condition: service_completed_successfully
 
   api:
     image: *api-image
@@ -52,6 +52,7 @@ services:
       KLOKKYLEN_HUB_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
       KLOKKYLEN_COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
       KLOKKYLEN_HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
+    networks: [default, database]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -77,9 +78,8 @@ services:
       - traefik.http.services.klokkylen.loadbalancer.server.port=8080
 
 networks:
+  database:
+    external: true
+    name: csk-database
   traefik_proxy:
     external: true
-
-volumes:
-  # Persistent, but not a backup.
-  postgres_data:
