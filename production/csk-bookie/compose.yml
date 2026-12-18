@@ -22,7 +22,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-x-api-image: &api-image ghcr.io/liamcco/csk-bookie-api:0.0.2@sha256:ef6126072281f8778716b0f7f2df07dbd825358230ec12ae4f6d710219ca3283
+x-api-image: &api-image ghcr.io/chalmers-choir/csk-bookie-api:0.0.3@sha256:58cf3f489b4a3ff5e2f51aa991695b40397cc78342696f2ec3fc185a9ca393fa
 
 services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
@@ -87,7 +87,7 @@ services:
 
   web:
     logging: *logging
-    image: ghcr.io/liamcco/csk-bookie-web:0.0.2@sha256:0ad9db6dc24aac40287c2d13f63d75884665a4ab8d9d24c1592c23c50a79f721
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.0.3@sha256:667cf951a937a52d7b1ee962c36ee7ccee55398d052bb83047105cb9e7299548
     restart: unless-stopped
     environment:
       # Plain http: Traefik terminates TLS.
