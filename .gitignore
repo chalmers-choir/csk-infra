@@ -1,0 +1,4 @@
+# Generated credentials for pasting into Portainer. Never commit them.
+.secrets/
+*.env
+!*.env.example

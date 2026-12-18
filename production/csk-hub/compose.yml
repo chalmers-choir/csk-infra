@@ -1,0 +1,123 @@
+# CSK Hub production stack for Portainer: Stacks → Add stack → Repository, Compose path
+# production/csk-hub/compose.yml. Set the variables in stack.env.example under the stack's
+# "Environment variables". See runbooks/portainer-setup.md.
+#
+# Deploying a release = changing the two image references below in a reviewed PR. Portainer polls
+# this repository and redeploys when the commit changes. Pin both by digest; the release's draft
+# GitHub Release lists them. Never use a moving tag such as latest.
+#
+# Start order: postgres and redis become healthy; migrate applies pending migrations as the schema
+# owner, grants the runtime role and exits; api starts after migrate succeeded; web starts once the
+# API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes
+# PUBLIC_HOST to web; nothing publishes a host port.
+
+x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.1.0
+x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.1.0
+
+# The schema owner: only migrate connects with it. The runtime role is data-only; migrate creates
+# it and sets its password.
+x-owner-url: &owner-url postgresql://csk_hub:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/csk_hub?sslmode=disable
+x-runtime-url: &runtime-url postgresql://csk_hub_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@postgres:5432/csk_hub?sslmode=disable
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: csk_hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: csk_hub
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U csk_hub -d csk_hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: *api-image
+    command: ["bun", "cli.js", "migrate", "--yes"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    environment:
+      POSTGRES_URL: *owner-url
+      POSTGRES_RUNTIME_URL: *runtime-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: *api-image
+    command: ["bun", "api.js"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POSTGRES_URL: *runtime-url
+      REDIS_URL: redis://redis:6379
+      REDIS_KEY_PREFIX: csk-hub
+      BETTER_AUTH_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. portal.chalmerssangkor.se}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+      EMAIL_MODE: ${EMAIL_MODE:-log}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      # The web image has the public key built in (csk-hub's VAPID_PUBLIC_KEY repository variable);
+      # this must be the same key.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?Set VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?Set VAPID_PRIVATE_KEY}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-webmaster@choir.chs.chalmers.se}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Caddy: the SPA, with /api and /.well-known proxied to api:3000. Plain http on 8443 behind
+  # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
+  web:
+    image: *web-image
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: http://:8443
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    volumes:
+      - caddy_data:/data
+    networks:
+      - default
+      - traefik_proxy
+    depends_on:
+      api:
+        condition: service_healthy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.csk_hub.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.csk_hub.entrypoints=websecure
+      - traefik.http.routers.csk_hub.tls.certresolver=letsencrypt
+      - traefik.http.services.csk_hub.loadbalancer.server.port=8443
+
+networks:
+  traefik_proxy:
+    external: true
+
+volumes:
+  # Persistent, but not a backup.
+  postgres_data:
+  redis_data:
+  caddy_data:
