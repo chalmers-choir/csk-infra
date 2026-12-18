@@ -1,6 +1,6 @@
-# Set up Portainer for csk-hub
+# Set up Portainer for the CSK apps
 
-Do this once per environment. After that, a deployment is a PR in this repository
+Steps 1–7 set up csk-hub and run once per environment; step 8 adds the other apps the same way. After that, a deployment is a PR in this repository
 ([deployment.md](deployment.md)). Field names below follow Portainer 2.4x. If your screen
 differs, look for the closest match.
 
@@ -10,7 +10,7 @@ Three things are added in Portainer:
 | --- | --- | --- |
 | Git source for `chalmers-choir/csk-infra` | **App Delivery → Sources → Add new** ("Add a new Git Repository source") | Where the stack's Compose file comes from, and how Portainer notices new commits |
 | GHCR registry | **Registries → Add registry** (under Administration/Settings), not under Sources | Pulling the private app images |
-| The `csk-hub` stack | **Stacks → Add stack → Git Repository** | Running the app |
+| One stack per app | **Stacks → Add stack → Git Repository** | Running each app |
 
 The **Add new** page under Sources, which you reached as "Add GitOps Sources", only adds Git
 repositories. The registry goes under **Registries**. **App Delivery → Workflows** is a read-only
@@ -137,3 +137,38 @@ Then check:
 
 Merge a docs-only commit here and confirm csk-hub doesn't restart: its containers' uptime keeps
 counting. Then do a real deployment PR.
+
+## 8. Add the other apps
+
+Each app is its own stack from the same `csk-infra` source and `ghcr-liamcco` registry. Repeat
+step 4 for each with these values, then add its DNS record as in step 5.
+
+| Stack name | Compose path | Variables | Host | Hub client callback |
+| --- | --- | --- | --- | --- |
+| `utantill` | `production/utantill/compose.yml` | `.secrets/utantill.env` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
+| `klokkylen` | `production/klokkylen/compose.yml` | `.secrets/klokkylen.env` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback` |
+| `csk-bookie` | `production/csk-bookie/compose.yml` | `.secrets/csk-bookie.env` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
+| `chalmers-sangkor` | `production/chalmers-sangkor/compose.yml` | `.secrets/chalmers-sangkor.env` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
+
+Each folder's `stack.env.example` explains every variable. The generated files hold the random
+passwords and keys. You fill in what only you have:
+
+- **Hub sign-in.** In Hub, under **Admin → OIDC clients**, create one client per app with the
+  callback `https://<host><callback>`, then paste its client ID and secret. Utantill, Klokkylen
+  and Bookie need the issuer, ID and secret together, or none. Without them, the app starts with
+  sign-in turned off.
+- **Bookie:** Mollie keys and SMTP settings, before selling tickets.
+- **Chalmers Sångkör:** `BLOB_READ_WRITE_TOKEN` for the private Vercel Blob store that holds
+  media.
+
+Check after deploying:
+
+- Every stack's `migrate` container exits with code 0, before the app starts.
+- **Chalmers Sångkör** builds the site from its database the first time the container starts.
+  That takes a few minutes, during which the container shows *starting*. On a fresh database
+  the site is empty until content is imported. The site currently runs on Vercel, so point
+  `chalmerssangkor.se` here only once this stack has the content; until then, try it under a
+  temporary `PUBLIC_HOST`.
+- **Bookie** creates its `csk_migrator` and `csk_api` database roles the first time Postgres
+  starts, from the passwords in the stack. Changing those passwords later needs `ALTER ROLE` as
+  well.
