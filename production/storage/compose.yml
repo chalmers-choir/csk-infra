@@ -1,0 +1,176 @@
+# Object storage for the CSK apps: one Garage node (S3-compatible), production stack for
+# Portainer. Stacks → Add stack → Git Repository, Compose path production/storage/compose.yml.
+# Set the variables in stack.env.example. See docs/adr/0001-object-storage.md and
+# runbooks/storage.md.
+#
+# garage serves the S3 API on 3900, which Traefik publishes as https://${S3_HOST} (path-style:
+# https://${S3_HOST}/<bucket>/<key>). Its admin API (3903) stays inside this stack.
+#
+# setup runs on every deploy and exits. It assigns the node's storage layout the first time, then
+# makes sure every bucket in STORAGE_BUCKETS exists, with its app's key and CORS origins. It never
+# deletes a bucket, key or object: removing an entry from STORAGE_BUCKETS changes nothing.
+
+services:
+  garage:
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN}
+    configs:
+      - source: garage
+        target: /etc/garage.toml
+    volumes:
+      # Metadata (which objects exist) and data (their bytes): back up both, together.
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    networks:
+      - default
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.storage.rule=Host(`${S3_HOST:?Set S3_HOST, e.g. s3.chalmerssangkor.se}`)
+      - traefik.http.routers.storage.entrypoints=websecure
+      - traefik.http.routers.storage.tls.certresolver=letsencrypt
+      - traefik.http.services.storage.loadbalancer.server.port=3900
+
+  setup:
+    image: node:22-alpine
+    restart: "no"
+    command: ["node", "/setup.mjs"]
+    environment:
+      GARAGE_ADMIN: http://garage:3903
+      GARAGE_S3: http://garage:3900
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+      GARAGE_CAPACITY_GB: ${GARAGE_CAPACITY_GB:-100}
+      # Space-separated entries: <bucket>,<access key id>,<secret key>[,<CORS origin>...]
+      STORAGE_BUCKETS: ${STORAGE_BUCKETS:-}
+    configs:
+      - source: setup
+        target: /setup.mjs
+    depends_on:
+      - garage
+
+configs:
+  garage:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "lmdb"
+      # One node: each object is stored once. Backups are the second copy.
+      replication_factor = 1
+      rpc_bind_addr = "[::]:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+
+      [s3_api]
+      s3_region = "garage"
+      api_bind_addr = "[::]:3900"
+
+      [admin]
+      api_bind_addr = "[::]:3903"
+  setup:
+    content: |
+      import { createHash, createHmac } from "node:crypto";
+
+      const env = process.env;
+      const admin = async (path, body) => {
+        const response = await fetch(env.GARAGE_ADMIN + "/v2/" + path, {
+          method: body === undefined ? "GET" : "POST",
+          headers: { authorization: "Bearer " + env.GARAGE_ADMIN_TOKEN, "content-type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const text = await response.text();
+        if (!response.ok) throw new Error(path + " → " + response.status + " " + text);
+        return text ? JSON.parse(text) : null;
+      };
+
+      const entries = (env.STORAGE_BUCKETS ?? "").split(/\s+/).filter(Boolean).map((entry) => {
+        const [bucket, keyId, secret, ...origins] = entry.split(",");
+        if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$$/.test(bucket ?? "")) throw new Error("Not a bucket name: " + bucket);
+        if (!/^GK[0-9a-f]{24}$$/.test(keyId ?? "")) throw new Error(bucket + ": the key id must be GK followed by 24 hex digits");
+        if (!/^[0-9a-f]{64}$$/.test(secret ?? "")) throw new Error(bucket + ": the secret must be 64 hex digits");
+        for (const origin of origins) if (!/^https?:\/\/[^/]+$$/.test(origin)) throw new Error(bucket + ": not an origin: " + origin);
+        return { bucket, keyId, secret, origins };
+      });
+
+      // Wait for Garage.
+      let status;
+      for (let attempt = 0; !status; attempt++) {
+        try { status = await admin("GetClusterStatus"); }
+        catch (error) { if (attempt > 30) throw error; await new Promise((r) => setTimeout(r, 2000)); }
+      }
+
+      // The first time: give this node a role, so Garage starts accepting data.
+      const node = status.nodes[0];
+      if (!node.role) {
+        const capacity = Number(env.GARAGE_CAPACITY_GB) * 1e9;
+        await admin("UpdateClusterLayout", { roles: [{ id: node.id, zone: "dc1", capacity, tags: [] }] });
+        const layout = await admin("GetClusterLayout");
+        await admin("ApplyClusterLayout", { version: layout.version + 1 });
+        console.log("Layout applied: node " + node.id.slice(0, 16) + ", " + env.GARAGE_CAPACITY_GB + " GB");
+      }
+
+      const buckets = await admin("ListBuckets");
+      const keys = await admin("ListKeys");
+      for (const { bucket, keyId, secret, origins } of entries) {
+        let id = buckets.find((b) => b.globalAliases.includes(bucket))?.id;
+        if (!id) {
+          id = (await admin("CreateBucket", { globalAlias: bucket })).id;
+          console.log("Created bucket " + bucket);
+        }
+        if (!keys.some((k) => k.id === keyId)) {
+          await admin("ImportKey", { accessKeyId: keyId, secretAccessKey: secret, name: bucket });
+          console.log("Imported the key for " + bucket);
+        }
+        // The app may read and write its own bucket, nothing else, and may not reconfigure it.
+        await admin("AllowBucketKey", { bucketId: id, accessKeyId: keyId, permissions: { read: true, write: true, owner: false } });
+        await putCors(bucket, id, origins);
+      }
+      console.log("Storage ready: " + (entries.map((e) => e.bucket).join(", ") || "no buckets"));
+
+      // Browsers upload with presigned URLs, which needs CORS on the bucket. Garage sets CORS only
+      // through the S3 API with an owner key, so use a short-lived key and delete it afterwards.
+      async function putCors(bucket, bucketId, origins) {
+        const rules = origins.length === 0 ? "" : "<CORSRule>" + origins.map((o) => "<AllowedOrigin>" + o + "</AllowedOrigin>").join("") +
+          "<AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod>" +
+          "<AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule>";
+        const key = await admin("CreateKey", { name: "setup-" + bucket });
+        try {
+          await admin("AllowBucketKey", { bucketId, accessKeyId: key.accessKeyId, permissions: { read: false, write: false, owner: true } });
+          const response = origins.length === 0
+            ? await s3("DELETE", bucket, "", key)
+            : await s3("PUT", bucket, "<CORSConfiguration>" + rules + "</CORSConfiguration>", key);
+          if (!response.ok && response.status !== 404) throw new Error("CORS for " + bucket + " → " + response.status + " " + await response.text());
+          if (origins.length) console.log("CORS for " + bucket + ": " + origins.join(" "));
+        } finally {
+          await admin("DeleteKey?id=" + key.accessKeyId, {});
+        }
+      }
+
+      // One AWS Signature V4 request to ?cors, path-style.
+      async function s3(method, bucket, body, key) {
+        const url = new URL(env.GARAGE_S3 + "/" + bucket + "?cors=");
+        const time = new Date().toISOString().replace(/[-:]|\.\d{3}/g, "");
+        const day = time.slice(0, 8);
+        const hash = (data) => createHash("sha256").update(data).digest("hex");
+        const hmac = (k, data) => createHmac("sha256", k).update(data).digest();
+        const headers = { host: url.host, "x-amz-content-sha256": hash(body), "x-amz-date": time };
+        if (body) headers["content-md5"] = createHash("md5").update(body).digest("base64");
+        const names = Object.keys(headers).sort();
+        const request = [method, url.pathname, "cors=", ...names.map((n) => n + ":" + headers[n]), "", names.join(";"), headers["x-amz-content-sha256"]].join("\n");
+        const scope = day + "/garage/s3/aws4_request";
+        const signing = hmac(hmac(hmac(hmac("AWS4" + key.secretAccessKey, day), "garage"), "s3"), "aws4_request");
+        const signature = createHmac("sha256", signing).update(["AWS4-HMAC-SHA256", time, scope, hash(request)].join("\n")).digest("hex");
+        headers.authorization = "AWS4-HMAC-SHA256 Credential=" + key.accessKeyId + "/" + scope + ", SignedHeaders=" + names.join(";") + ", Signature=" + signature;
+        delete headers.host;
+        return fetch(url, { method, headers, body: body || undefined });
+      }
+
+networks:
+  traefik_proxy:
+    external: true
+
+volumes:
+  garage_meta:
+  garage_data:
