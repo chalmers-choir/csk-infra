@@ -1,0 +1,139 @@
+# CSK Bookie production stack for Portainer: Stacks → Add stack → Git Repository, Compose path
+# production/csk-bookie/compose.yml. Set the variables in stack.env.example under the stack's
+# "Environment variables". See runbooks/portainer-setup.md.
+#
+# Deploying a release = changing the image references below in a reviewed PR, usually the one
+# opened automatically when Bookie publishes a release. Pin by digest; never use a moving tag.
+#
+# The database has three roles: postgres (superuser, used only at first start), csk_migrator
+# (owns the schema; migrate applies pending migrations with it and exits) and csk_api (data only;
+# the API). api starts only after migrate succeeds. web (Caddy) serves the app on plain http :80
+# and proxies the API's routes to it. Traefik terminates TLS and routes PUBLIC_HOST to web;
+# nothing publishes a host port. Only web joins traefik_proxy; the database network is internal.
+
+x-api-image: &api-image ghcr.io/liamcco/csk-bookie-api:0.0.2@sha256:ef6126072281f8778716b0f7f2df07dbd825358230ec12ae4f6d710219ca3283
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks: [database]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: csk_bookie
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      CSK_MIGRATOR_PASSWORD: ${CSK_MIGRATOR_PASSWORD:?Set CSK_MIGRATOR_PASSWORD}
+      CSK_API_PASSWORD: ${CSK_API_PASSWORD:?Set CSK_API_PASSWORD}
+    configs:
+      # Creates the two roles when the data volume is first initialised. Inline, because a Git
+      # stack in Portainer CE cannot bind-mount a file from the repository.
+      - source: init-db
+        target: /docker-entrypoint-initdb.d/10-init-db.sh
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d csk_bookie"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    image: *api-image
+    command: ["bun", "run", "db:migrate"]
+    restart: "no"
+    networks: [database]
+    environment:
+      DATABASE_URL: postgres://csk_migrator:${CSK_MIGRATOR_PASSWORD}@postgres:5432/csk_bookie
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: *api-image
+    restart: unless-stopped
+    networks: [default, database]
+    environment:
+      API_HOST: 0.0.0.0
+      DATABASE_URL: postgres://csk_api:${CSK_API_PASSWORD}@postgres:5432/csk_bookie
+      BOOKIE_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. bookie.chalmerssangkor.se}
+      # Hub sign-in for staff: set all three together, or none.
+      BOOKIE_HUB_ISSUER: ${BOOKIE_HUB_ISSUER:-}
+      BOOKIE_HUB_CLIENT_ID: ${BOOKIE_HUB_CLIENT_ID:-}
+      BOOKIE_HUB_CLIENT_SECRET: ${BOOKIE_HUB_CLIENT_SECRET:-}
+      # The choir website Bookie asks to revalidate concerts. Needs Hub sign-in. Empty turns it off.
+      CHOIR_WEBSITE_URL: ${CHOIR_WEBSITE_URL:-}
+      # A live key enables real SEK checkout; a test key only enables the organizer demo.
+      MOLLIE_LIVE_API_KEY: ${MOLLIE_LIVE_API_KEY:-}
+      MOLLIE_TEST_API_KEY: ${MOLLIE_TEST_API_KEY:-}
+      MOLLIE_RETURN_ORIGIN: https://${PUBLIC_HOST}
+      MOLLIE_WEBHOOK_ORIGIN: https://${PUBLIC_HOST}
+      SMTP_SERVER: ${SMTP_SERVER:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      TICKET_MAIL_FROM: ${TICKET_MAIL_FROM:-}
+      TICKET_SUPPORT_EMAIL: ${TICKET_SUPPORT_EMAIL:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/api/health'); if (!r.ok) process.exit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  web:
+    image: ghcr.io/liamcco/csk-bookie-web:0.0.2@sha256:0ad9db6dc24aac40287c2d13f63d75884665a4ab8d9d24c1592c23c50a79f721
+    restart: unless-stopped
+    environment:
+      # Plain http: Traefik terminates TLS.
+      SITE_ADDRESS: ":80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - default
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.csk-bookie.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.csk-bookie.entrypoints=websecure
+      - traefik.http.routers.csk-bookie.tls.certresolver=letsencrypt
+      - traefik.http.services.csk-bookie.loadbalancer.server.port=80
+
+configs:
+  init-db:
+    # From csk-bookie's deploy/init-db.sh. $$ is a literal $ for the shell, not Compose.
+    content: |
+      #!/bin/sh
+      set -eu
+
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'SQL'
+      \getenv migrator_password CSK_MIGRATOR_PASSWORD
+      \getenv api_password CSK_API_PASSWORD
+
+      CREATE ROLE csk_migrator LOGIN PASSWORD :'migrator_password';
+      CREATE ROLE csk_api LOGIN PASSWORD :'api_password';
+      REVOKE ALL ON DATABASE csk_bookie FROM PUBLIC;
+      GRANT CONNECT ON DATABASE csk_bookie TO csk_migrator, csk_api;
+      REVOKE ALL ON SCHEMA public FROM PUBLIC;
+      GRANT USAGE, CREATE ON SCHEMA public TO csk_migrator;
+      GRANT CREATE ON DATABASE csk_bookie TO csk_migrator;
+      GRANT USAGE ON SCHEMA public TO csk_api;
+
+      ALTER DEFAULT PRIVILEGES FOR ROLE csk_migrator IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO csk_api;
+      SQL
+
+networks:
+  database:
+    internal: true
+  traefik_proxy:
+    external: true
+
+volumes:
+  # Persistent, but not a backup.
+  postgres_data:

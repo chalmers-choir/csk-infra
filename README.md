@@ -33,10 +33,10 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 | Stack | Host | Images | Status |
 | --- | --- | --- | --- |
 | csk-hub | portal.chalmerssangkor.se | csk-hub-api, csk-hub-web | v0.1.1 pinned |
-| csk-bookie | | csk-bookie-api, csk-bookie-web | release workflow merged; no stack yet |
-| klokkylen | | klokkylen-api, klokkylen-web | release workflow merged; no stack yet |
-| utantill | | utantill | release workflow merged; no stack yet |
-| chalmers-sangkor | | chalmers-sangkor (builds on first start) | release workflow merged; no stack yet |
+| csk-bookie | bookie.chalmerssangkor.se | csk-bookie-api, csk-bookie-web | v0.0.2 pinned |
+| klokkylen | klokkylen.chalmerssangkor.se | klokkylen-api, klokkylen-web | v0.1.1 pinned |
+| utantill | utantill.chalmerssangkor.se | utantill | v0.0.2 pinned |
+| chalmers-sangkor | chalmerssangkor.se (still on Vercel) | chalmers-sangkor (builds on first start) | v0.0.2 pinned |
 
 Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a
 Traefik router name of its own. Point each hostname at the Docker host with a CNAME to

@@ -1,0 +1,70 @@
+# Utantill production stack for Portainer: Stacks → Add stack → Git Repository, Compose path
+# production/utantill/compose.yml. Set the variables in stack.env.example under the stack's
+# "Environment variables". See runbooks/portainer-setup.md.
+#
+# Deploying a release = changing the image reference below in a reviewed PR, usually the one
+# opened automatically when Utantill publishes a release. Pin by digest; never use a moving tag.
+#
+# The app applies its database migrations when it starts, then serves the web app and API on 4174.
+# Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it;
+# nothing publishes a host port.
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: utantill
+      POSTGRES_DB: utantill
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U utantill -d utantill"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    image: ghcr.io/liamcco/utantill:0.0.2@sha256:e29cb7216638f917354e7d140aa4ba0c3ca5be13fb66eec8867239e578b69060
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://utantill:${POSTGRES_PASSWORD}@db:5432/utantill
+      UTANTILL_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
+      # Hub sign-in: set the issuer, client ID and secret together, or none for guest playback only.
+      UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
+      UTANTILL_HUB_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
+      UTANTILL_HUB_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
+      UTANTILL_BOOTSTRAP_EDITOR_EMAIL: ${UTANTILL_BOOTSTRAP_EDITOR_EMAIL:-}
+      # Uploaded source archives live on the blobs volume.
+      UTANTILL_BLOB_DIR: /app/.data/blobs
+    volumes:
+      - blobs:/app/.data/blobs
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4174/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - default
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.utantill.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.utantill.entrypoints=websecure
+      - traefik.http.routers.utantill.tls.certresolver=letsencrypt
+      - traefik.http.services.utantill.loadbalancer.server.port=4174
+
+networks:
+  traefik_proxy:
+    external: true
+
+volumes:
+  # Persistent, but not a backup: back up both the database and the uploaded sources.
+  postgres_data:
+  blobs:
