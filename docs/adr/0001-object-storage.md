@@ -1,6 +1,6 @@
 # 1. Apps store files in one S3-compatible service, one bucket per app
 
-**Status:** Proposed · 2026-12-18
+**Status:** Accepted · 2026-12-18
 
 ## Context
 
