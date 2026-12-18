@@ -8,7 +8,7 @@ and roles on it. Why: [ADR 3](../docs/adr/0003-shared-postgres.md).
 | `csk_hub` | `csk_hub` | `csk_hub_app` | csk-hub: migrate, api |
 | `csk_bookie` | `csk_bookie` | `csk_bookie_app` | csk-bookie: migrate, api |
 | `csk_klokkylen` | `csk_klokkylen` | `csk_klokkylen_app` | klokkylen: migrate, api |
-| `csk_utantill` | `csk_utantill` | none: it migrates when it starts | utantill: app |
+| `csk_utantill` | `csk_utantill` | `csk_utantill_app` | utantill: migrate, app |
 | `csk_sangkor` | `csk_sangkor` | `csk_sangkor_app` | chalmers-sangkor: migrate, app (including its first-start build) |
 
 Apps connect to `csk-postgres:5432` on the `csk-database` Docker network. No port is published on
@@ -107,6 +107,7 @@ switch is a teardown and a fresh start, not a migration. Every app is down from 
    the variables from its `stack.env.example`. Copy each app's passwords from its `DATABASES`
    entry. Bookie's variables changed: `POSTGRES_PASSWORD` is now the `csk_bookie` owner password,
    `POSTGRES_APP_PASSWORD` is new, and `CSK_MIGRATOR_PASSWORD` and `CSK_API_PASSWORD` are gone.
+   Utantill's `POSTGRES_APP_PASSWORD` is new too.
 5. **Check** each stack: `wait-for-db` and `migrate` exit with code 0, building the schema in the
    empty database, then the app starts.
 6. **Recreate what lived in the old databases.** Recreate csk-hub first: it needs its first admin

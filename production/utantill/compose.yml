@@ -7,10 +7,11 @@
 #
 # The database is csk_utantill on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached
 # as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
-# its csk_utantill role.
+# both roles: csk_utantill owns the schema and migrate applies migrations with it; csk_utantill_app
+# reads and writes rows only, and app connects with it.
 #
-# The app applies its database migrations when it starts, then serves the web app and API on 4174,
-# so it connects as the schema owner until migrations move to a job of their own.
+# migrate applies pending migrations, seeds the example song into an empty library and exits; app
+# starts only after it succeeds and serves the web app and API on 4174.
 # Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it;
 # nothing publishes a host port.
 
@@ -21,9 +22,13 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
+x-image: &image ghcr.io/liamcco/utantill:0.0.2@sha256:e29cb7216638f917354e7d140aa4ba0c3ca5be13fb66eec8867239e578b69060
+x-owner-url: &owner-url postgres://csk_utantill:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_utantill
+x-app-url: &app-url postgres://csk_utantill_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_utantill
+
 services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
-  # shared PostgreSQL and fails visibly if it never answers; app then doesn't start.
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
   wait-for-db:
     logging: *logging
     image: postgres:17-alpine
@@ -33,12 +38,26 @@ services:
     healthcheck:
       disable: true
 
+  migrate:
+    logging: *logging
+    image: *image
+    command: ["npm", "run", "db:migrate"]
+    restart: "no"
+    environment:
+      DATABASE_URL: *owner-url
+    networks: [database]
+    healthcheck:
+      disable: true
+    depends_on:
+      wait-for-db:
+        condition: service_completed_successfully
+
   app:
     logging: *logging
-    image: ghcr.io/liamcco/utantill:0.0.2@sha256:e29cb7216638f917354e7d140aa4ba0c3ca5be13fb66eec8867239e578b69060
+    image: *image
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://csk_utantill:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_utantill
+      DATABASE_URL: *app-url
       UTANTILL_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
       # Hub sign-in: set the issuer, client ID and secret together, or none for guest playback only.
       UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
@@ -50,7 +69,7 @@ services:
     volumes:
       - blobs:/app/.data/blobs
     depends_on:
-      wait-for-db:
+      migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4174/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
