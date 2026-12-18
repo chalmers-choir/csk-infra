@@ -96,8 +96,8 @@ stack works, remove the old stack and its `db_data` volume.
 | Force redeployment | off: Portainer redeploys only when the repository changes |
 | Registry (if asked) | `ghcr-liamcco` from step 2 |
 
-**Environment variables:** use **Load variables from .env file** with the generated, gitignored
-`.secrets/csk-hub.env` from your csk-infra checkout. Then set `TRUSTED_PROXIES` to the Traefik
+**Environment variables:** use **Load variables from .env file** with `.secrets/csk-hub.env`,
+written by `scripts/generate-secrets.sh` in your csk-infra checkout ([from-scratch.md](from-scratch.md)). Then set `TRUSTED_PROXIES` to the Traefik
 network's subnet, shown in Portainer under **Networks → traefik_proxy**, or on the host:
 
 ```bash

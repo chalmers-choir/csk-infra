@@ -21,8 +21,8 @@ one is yours to fill in. Each folder is its own Portainer stack. Deploy the ones
 
 Publishing an app's GitHub Release opens a deployment PR here that pins its new images. Merging
 that PR is what deploys: Portainer polls `main` and redeploys the stacks whose files changed. See
-[runbooks/deployment.md](runbooks/deployment.md); first-time setup is in
-[runbooks/portainer-setup.md](runbooks/portainer-setup.md).
+[runbooks/deployment.md](runbooks/deployment.md). To set everything up on a new host, every
+account and token included, follow [runbooks/from-scratch.md](runbooks/from-scratch.md).
 
 ## Logs
 
