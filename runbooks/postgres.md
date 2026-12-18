@@ -91,67 +91,26 @@ In Portainer, open the `postgres` container's **Console** (`/bin/sh`), then
 
 ## Switch the existing stacks over (once)
 
-The change that introduced this stack also points all five app stacks at it, so merging it
-redeploys all of them on Portainer's next poll. Prepare first, so they find their databases:
+The app stacks used to run their own PostgreSQL. None of them holds data worth keeping, so the
+switch is a teardown and a fresh start, not a migration. Every app is down from step 1 to step 5.
 
-1. Do **First setup** above, but create the `postgres` stack from the change's branch
-   (Repository reference `refs/heads/<branch>`) with GitOps updates off, since `main` doesn't have
-   the file yet.
-2. In each app stack, set the new variables from its `stack.env.example`:
-   - csk-hub, klokkylen, utantill, chalmers-sangkor: `POSTGRES_PASSWORD` stays the same name.
-     Either copy each stack's current value into its `DATABASES` entry, or put a new one in both.
-   - csk-bookie: set `POSTGRES_PASSWORD` to the `csk_bookie` owner password and add
-     `POSTGRES_APP_PASSWORD`; remove `CSK_MIGRATOR_PASSWORD` and `CSK_API_PASSWORD`.
-
-   Don't redeploy the app stacks yet; the old Compose files ignore the new values.
-3. Move any data worth keeping (next section).
-4. Merge. Each app stack redeploys, waits for `csk-postgres`, migrates and starts. Check each as
-   in [portainer-setup.md](portainer-setup.md) step 8.
-5. Point the `postgres` stack at `refs/heads/main` and turn GitOps updates on.
-6. After a week or two, remove the old `<stack>_postgres_data` volumes.
-
-## Move an app's existing data
-
-The app stacks used to run their own PostgreSQL. Their old volumes (`<stack>_postgres_data`) stay
-after the stack stops using them: Docker doesn't delete a volume a Compose file no longer names.
-Most stacks hold no data or only test data. If so, skip this: the app starts on an empty database
-and migrate creates the schema, as on a fresh install.
-
-To keep data, move it **before** merging the change that points the stack at `csk-postgres`, while
-the old database still runs. On the host, for each app with data:
-
-1. **Stop the app** so nothing writes during the move: in Portainer, stop the stack's api or app
-   container, but leave its old database running.
-2. **Dump** from the old database container:
-
-   | Stack | Old container | User | Database |
-   | --- | --- | --- | --- |
-   | csk-hub | `csk-hub-postgres-1` | `csk_hub` | `csk_hub` |
-   | csk-bookie | `csk-bookie-postgres-1` | `postgres` | `csk_bookie` |
-   | klokkylen | `klokkylen-db-1` | `klokkylen` | `klokkylen` |
-   | utantill | `utantill-db-1` | `utantill` | `utantill` |
-   | chalmers-sangkor | `chalmers-sangkor-db-1` | `site` | `site` |
-
-   ```bash
-   docker exec csk-hub-postgres-1 pg_dump -Fc -U csk_hub -d csk_hub > csk_hub.dump
-   ```
-
-   Check the container names under **Containers** first; Portainer may name them differently.
-3. **Restore** into the new database as its owner, without the old roles and grants:
-
-   ```bash
-   docker run --rm -i --network csk-database -e PGPASSWORD=<owner password> postgres:17-alpine \
-     pg_restore -h csk-postgres -U csk_hub -d csk_hub --no-owner --no-privileges --exit-on-error < csk_hub.dump
-   ```
-
-   The new database must be empty (provisioned, no app deployed against it yet). The dump includes
-   the migration ledger, so the app's migrate job carries on where it left off.
-4. **Update the postgres stack**, so `provision` grants the app role access to the restored
-   tables.
-5. **Merge** the change. The app starts against `csk-postgres` with its data. Check sign-in and
-   one real workflow.
-6. **Keep the old volume** for a week or two, then remove it under **Volumes**
-   (`<stack>_postgres_data`) and delete the dump file, which holds personal data.
+1. **Remove each app stack and its volumes** in Portainer: csk-hub, csk-bookie, klokkylen,
+   utantill and chalmers-sangkor. **Stacks →** select the stack **→ Remove**. Then under
+   **Volumes**, remove what they leave behind: `<stack>_postgres_data`, plus csk-hub's
+   `redis_data` and utantill's `blobs`. Leave the `storage` stack alone.
+2. **Merge** the change that adds this stack. With the app stacks gone, nothing redeploys.
+3. **First setup** above: create the volume and network, then deploy the `postgres` stack from
+   `refs/heads/main` with one `DATABASES` entry per app.
+4. **Recreate each app stack** as in [portainer-setup.md](portainer-setup.md) steps 4 and 8, with
+   the variables from its `stack.env.example`. Copy each app's passwords from its `DATABASES`
+   entry. Bookie's variables changed: `POSTGRES_PASSWORD` is now the `csk_bookie` owner password,
+   `POSTGRES_APP_PASSWORD` is new, and `CSK_MIGRATOR_PASSWORD` and `CSK_API_PASSWORD` are gone.
+5. **Check** each stack: `wait-for-db` and `migrate` exit with code 0, building the schema in the
+   empty database, then the app starts.
+6. **Recreate what lived in the old databases.** Recreate csk-hub first: it needs its first admin
+   again ([portainer-setup.md](portainer-setup.md) step 6). Hub's OIDC clients went with its
+   database, so create each app's client again under **Admin → OIDC clients**. Then update the
+   client ID and secret in each app's stack.
 
 ## Upgrades and outages
 

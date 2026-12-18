@@ -15,12 +15,20 @@
 # the API's routes to it. Traefik terminates TLS and routes PUBLIC_HOST to web; nothing publishes a
 # host port. Only web joins traefik_proxy; only migrate and api join csk-database.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-api-image: &api-image ghcr.io/liamcco/csk-bookie-api:0.0.2@sha256:ef6126072281f8778716b0f7f2df07dbd825358230ec12ae4f6d710219ca3283
 
 services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
   # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
   wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
     restart: "no"
     command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_bookie && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
@@ -29,6 +37,7 @@ services:
       disable: true
 
   migrate:
+    logging: *logging
     image: *api-image
     command: ["bun", "run", "db:migrate"]
     restart: "no"
@@ -42,6 +51,7 @@ services:
         condition: service_completed_successfully
 
   api:
+    logging: *logging
     image: *api-image
     restart: unless-stopped
     networks: [default, database]
@@ -76,6 +86,7 @@ services:
       retries: 12
 
   web:
+    logging: *logging
     image: ghcr.io/liamcco/csk-bookie-web:0.0.2@sha256:0ad9db6dc24aac40287c2d13f63d75884665a4ab8d9d24c1592c23c50a79f721
     restart: unless-stopped
     environment:

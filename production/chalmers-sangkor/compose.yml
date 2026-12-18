@@ -14,6 +14,13 @@
 # the healthcheck allows ten) and reuses that build on restarts. Traefik routes PUBLIC_HOST to
 # port 3000; nothing publishes a host port.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-image: &image ghcr.io/liamcco/chalmers-sangkor:0.0.2@sha256:0c3c5f77646588a7cf3a4ddea3d3dc541aaf313245b7cb8bb0cfdb0a9ce10967
 x-database-url: &database-url postgres://csk_sangkor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_sangkor
 
@@ -21,6 +28,7 @@ services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
   # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
   wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
     restart: "no"
     command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_sangkor && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
@@ -29,6 +37,7 @@ services:
       disable: true
 
   migrate:
+    logging: *logging
     image: *image
     command: ["npx", "drizzle-kit", "migrate"]
     restart: "no"
@@ -43,6 +52,7 @@ services:
         condition: service_completed_successfully
 
   app:
+    logging: *logging
     image: *image
     restart: unless-stopped
     environment:

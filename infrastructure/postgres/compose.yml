@@ -11,8 +11,16 @@
 # and its roles exist, sets their passwords and grants. It never drops a database or a role:
 # removing an entry changes nothing.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
+    logging: *logging
     image: postgres:17-alpine
     restart: unless-stopped
     # Let PostgreSQL shut down cleanly instead of being killed after Docker's default 10 s.
@@ -33,6 +41,7 @@ services:
       retries: 20
 
   provision:
+    logging: *logging
     image: postgres:17-alpine
     restart: "no"
     command: ["sh", "/provision.sh"]

@@ -20,8 +20,9 @@ list of the stacks that deploy from Git.
 
 - csk-hub v0.1.0 is released and pinned in `production/csk-hub/compose.yml`. Later releases
   follow [deployment.md](deployment.md).
-- The shared PostgreSQL runs and has a `csk_hub` database: do steps 1 and 2 below, then
-  [postgres.md](postgres.md), then come back to step 3. Every app stack needs it.
+- The shared stacks under `infrastructure/` come before the apps. Do steps 1 and 2 below, then
+  [postgres.md](postgres.md) (every app needs a database) and [storage.md](storage.md) (apps that
+  store files need a bucket), then come back to step 3.
 - You need one GitHub token, owned by a maintainer. Record who owns it and when it expires.
   - **Registry token (pull):** GitHub → Settings → Developer settings → **Tokens (classic)**,
     with only the `read:packages` scope. GHCR doesn't accept fine-grained tokens. The app images
@@ -152,7 +153,7 @@ Then repeat step 4 for each with these values, and add its DNS record as in step
 | `utantill` | `production/utantill/compose.yml` | `.secrets/utantill.env` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
 | `klokkylen` | `production/klokkylen/compose.yml` | `.secrets/klokkylen.env` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback` |
 | `csk-bookie` | `production/csk-bookie/compose.yml` | `.secrets/csk-bookie.env` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
-| `storage` | `production/storage/compose.yml` | `.secrets/storage.env` | `s3.chalmerssangkor.se` | none, see [storage.md](storage.md) |
+| `storage` | `infrastructure/storage/compose.yml` | `.secrets/storage.env` | `s3.chalmerssangkor.se` | none, see [storage.md](storage.md) |
 | `chalmers-sangkor` | `production/chalmers-sangkor/compose.yml` | `.secrets/chalmers-sangkor.env` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
 
 Each folder's `stack.env.example` explains every variable. The generated files hold the random

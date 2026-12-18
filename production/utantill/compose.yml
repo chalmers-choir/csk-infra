@@ -14,10 +14,18 @@
 # Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it;
 # nothing publishes a host port.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
   # shared PostgreSQL and fails visibly if it never answers; app then doesn't start.
   wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
     restart: "no"
     command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_utantill && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
@@ -26,6 +34,7 @@ services:
       disable: true
 
   app:
+    logging: *logging
     image: ghcr.io/liamcco/utantill:0.0.2@sha256:e29cb7216638f917354e7d140aa4ba0c3ca5be13fb66eec8867239e578b69060
     restart: unless-stopped
     environment:

@@ -13,6 +13,13 @@
 # serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
 # PUBLIC_HOST to web; nothing publishes a host port.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-api-image: &api-image ghcr.io/liamcco/klokkylen-api:0.1.1@sha256:9739f777a0fca287ebe06826c0378e0a72ac1c6467b47d070b2ab0671a9c227b
 x-database-url: &database-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
@@ -20,6 +27,7 @@ services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
   # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
   wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
     restart: "no"
     command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_klokkylen && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
@@ -28,6 +36,7 @@ services:
       disable: true
 
   migrate:
+    logging: *logging
     image: *api-image
     command: ["bun", "run", "db:migrate"]
     restart: "no"
@@ -41,6 +50,7 @@ services:
         condition: service_completed_successfully
 
   api:
+    logging: *logging
     image: *api-image
     restart: unless-stopped
     environment:
@@ -58,6 +68,7 @@ services:
         condition: service_completed_successfully
 
   web:
+    logging: *logging
     image: ghcr.io/liamcco/klokkylen-web:0.1.1@sha256:1b74d1eb4ca8d08c19e06afe8e4edf486291c0c7a93aefde714de2f9e333f5c5
     restart: unless-stopped
     environment:

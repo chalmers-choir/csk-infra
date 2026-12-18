@@ -15,6 +15,13 @@
 # starts once the API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy) terminates
 # TLS and routes PUBLIC_HOST to web; nothing publishes a host port.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.1.1@sha256:6fae33c9c2ce687c88840cd1a77b6fdc70b18a8d6d832747db2b3a51d06eddff
 x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.1.1@sha256:edb89b2b8c8d6f90631f10e8f0ddb246f9a0816aea3cecbf098bad2e412f80c5
 
@@ -29,6 +36,7 @@ services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
   # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
   wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
     restart: "no"
     command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_hub && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
@@ -37,6 +45,7 @@ services:
       disable: true
 
   redis:
+    logging: *logging
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
@@ -49,6 +58,7 @@ services:
       retries: 20
 
   migrate:
+    logging: *logging
     image: *api-image
     command: ["bun", "cli.js", "migrate", "--yes"]
     restart: "no"
@@ -62,6 +72,7 @@ services:
         condition: service_completed_successfully
 
   api:
+    logging: *logging
     image: *api-image
     command: ["bun", "api.js"]
     restart: unless-stopped
@@ -93,6 +104,7 @@ services:
   # Caddy: the SPA, with /api and /.well-known proxied to api:3000. Plain http on 8443 behind
   # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
   web:
+    logging: *logging
     image: *web-image
     restart: unless-stopped
     environment:

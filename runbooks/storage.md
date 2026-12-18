@@ -5,10 +5,10 @@ every app that stores files. Why and how apps use it: [ADR 1](../docs/adr/0001-o
 
 ## First setup
 
-1. **Variables.** Fill in [stack.env.example](../production/storage/stack.env.example). The
+1. **Variables.** Fill in [stack.env.example](../infrastructure/storage/stack.env.example). The
    generated, gitignored `.secrets/storage.env` already has the secrets and a key per app.
 2. **Stack.** As in [portainer-setup.md](portainer-setup.md) step 4: name `storage`, Compose path
-   `production/storage/compose.yml`.
+   `infrastructure/storage/compose.yml`.
 3. **DNS.** A CNAME `s3.chalmerssangkor.se → portainer.chs.se`, like the other apps.
 4. **Check.** The `setup` container exits with code 0. Its log ends with
    `Storage ready: <buckets>`. The first deploy also logs `Layout applied`.

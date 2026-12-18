@@ -8,9 +8,9 @@ Each app stack started with a PostgreSQL container of its own: five servers, fiv
 five sets of upgrades, backups and monitoring to come. liamcco/csk-hub#16 planned one shared
 PostgreSQL 17 under `infrastructure/`, with a database per app, and left it for later.
 
-Later is more expensive. The stacks hold no real data yet, or only test data, so moving now costs
-a few dumps at most; once Bookie sells tickets and Hub holds members, the same move needs a
-downtime plan per app. Backups (still to do) are also simpler to build once, against one server.
+Later is more expensive. The stacks hold no data worth keeping yet, so switching now means
+removing them and starting fresh; once Bookie sells tickets and Hub holds members, the same move
+needs a data migration and a downtime plan per app. Backups (still to do) are also simpler to build once, against one server.
 
 The options we weighed:
 
