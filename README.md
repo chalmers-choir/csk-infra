@@ -35,7 +35,7 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 | csk-bookie | | csk-bookie-api, csk-bookie-web | release workflow merged; no stack yet |
 | klokkylen | | klokkylen-api, klokkylen-web | release workflow merged; no stack yet |
 | utantill | | utantill | release workflow merged; no stack yet |
-| chalmers-sangkor | | chalmers-sangkor (builds on first start) | release workflow in review (chalmers-sangkor#31) |
+| chalmers-sangkor | | chalmers-sangkor (builds on first start) | release workflow merged; no stack yet |
 
 Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a
 Traefik router name of its own. Point each hostname at the Docker host with a CNAME to
