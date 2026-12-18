@@ -151,6 +151,8 @@ counting. Then do a real deployment PR.
 
 Each app is its own stack from the same `csk-infra` source and `ghcr-liamcco` registry. First
 give it a database: its entry in the `postgres` stack's `DATABASES` ([postgres.md](postgres.md)).
+A new app's Compose file needs a Traefik router name no other stack uses, and its own
+`PUBLIC_HOST`.
 Then repeat step 4 for each with these values, and add its DNS record as in step 5.
 
 | Stack name | Compose path | Variables | Host | Hub client callback |
