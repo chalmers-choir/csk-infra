@@ -102,6 +102,37 @@ jobs:
           branch="deploy/$APP-$VERSION"
           file="production/$APP/compose.yml"
           diff="$(git diff -U0 -- "$file" | grep -E '^[-+][^-+]' || true)"
+
+          # Variables the app added or removed between the version production runs and this one,
+          # read from the env example files in the app's repository at both tags (docs/releases.md).
+          # It reports; it never blocks the PR.
+          env_names() { # <repo> <tag>: every NAME= in the app's env examples, commented-out ones too
+            local example
+            for example in .env.example deploy/.env.example deploy/stack.env.example; do
+              gh api "repos/$1/contents/$example?ref=$2" --jq .content 2>/dev/null | base64 -d 2>/dev/null |
+                sed -nE 's/^#? ?(export )?([A-Z][A-Z0-9_]*)=.*/\2/p' || true
+            done | sort -u
+          }
+          code_list() { sed '/^$/d' | awk -v q='`' '{ printf "%s%s%s%s", (NR > 1 ? ", " : ""), q, $0, q }'; }
+          app_repo="$(sed -nE 's#^https://github\.com/([^/]+/[^/]+)/releases/.*#\1#p' <<<"$RELEASE_URL")"
+          deployed="$(sed -nE 's/^-.*:([0-9][^@]*)@sha256:.*/\1/p' <<<"$diff" | head -n 1)"
+          variables="Unknown: couldn't compare the app's env examples. Read the release notes."
+          if [ -n "$app_repo" ] && [ -n "$deployed" ]; then
+            old_names="$(env_names "$app_repo" "v$deployed")"
+            new_names="$(env_names "$app_repo" "v$VERSION")"
+            if [ -n "$old_names" ] || [ -n "$new_names" ]; then
+              added="$(comm -13 <(printf '%s\n' "$old_names") <(printf '%s\n' "$new_names") | code_list)"
+              removed="$(comm -23 <(printf '%s\n' "$old_names") <(printf '%s\n' "$new_names") | code_list)"
+              if [ -z "$added" ] && [ -z "$removed" ]; then
+                variables="No changes in the app's env examples since v$deployed, the version production runs."
+              else
+                variables="**Changed** in the app's env examples since v$deployed, the version production runs."
+                [ -n "$added" ] && variables="$variables Added: $added."
+                [ -n "$removed" ] && variables="$variables Removed: $removed."
+                variables="$variables Bring \`$file\`, its \`stack.env.example\` and the Portainer stack in line before merging; a removed variable leaves the stack only after this release is deployed."
+              fi
+            fi
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
@@ -121,6 +152,7 @@ jobs:
             echo '```'
             echo
             echo "- **Migrations:** $migrations"
+            echo "- **Variables:** $variables"
             echo "- **Configuration:** read the release notes for new or changed environment variables, and add them to the Portainer stack *before* merging."
             echo
             echo "Merging deploys on Portainer's next poll. Merge at a quiet time, then check the stack ([docs/releases.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/releases.md))."
