@@ -159,8 +159,10 @@ passwords and keys. You fill in what only you have:
   and Bookie need the issuer, ID and secret together, or none. Without them, the app starts with
   sign-in turned off.
 - **Bookie:** Mollie keys and SMTP settings, before selling tickets.
-- **Chalmers Sångkör:** `BLOB_READ_WRITE_TOKEN` for the private Vercel Blob store that holds
-  media.
+- **Chalmers Sångkör:** media lives on the `storage` stack, so set that up first
+  ([storage.md](storage.md)). The site's `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are already
+  in `.secrets/chalmers-sangkor.env`. `BLOB_READ_WRITE_TOKEN` (Vercel Blob) matters only to v0.0.2
+  and earlier.
 
 Check after deploying:
 
