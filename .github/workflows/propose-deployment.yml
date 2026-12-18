@@ -59,7 +59,7 @@ jobs:
             chalmers-sangkor) allowed="chalmers-sangkor" ;;
             *) echo "::error::Unknown app $APP"; exit 1 ;;
           esac
-          owners="liamcco|chalmers-choir"
+          owners="liamcco|herr-ek|chalmers-choir"
 
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
           file="production/$APP/compose.yml"
