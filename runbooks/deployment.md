@@ -32,6 +32,16 @@ An app without a compose file under `production/` gets no PR. Add its stack firs
 5. Check the result: the stack's containers are running, `migrate` exited 0, the site loads, you
    can sign in, and one real workflow works. If something is wrong, roll back.
 
+## A new image
+
+GHCR makes a package private when it's first pushed, so a new app's first release, or a release
+that adds an image, pushes a package Portainer can't pull. The deployment PR then says
+**Private** under *Images*. Before merging, make each one public:
+`https://github.com/users/<owner>/packages/container/<image>/settings` → **Danger Zone** →
+**Change visibility** → **Public**. This can't be undone, so check the image holds no secrets
+([ADR 2](../docs/adr/0002-public-app-images.md)). Then rerun the deployment's workflow, or check
+by hand as in [portainer-setup.md step 2](portainer-setup.md#2-check-that-the-images-are-public).
+
 ## Roll back
 
 Revert the deployment PR and merge the revert; Portainer redeploys the previous images.

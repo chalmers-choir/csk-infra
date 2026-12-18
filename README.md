@@ -11,10 +11,10 @@ production/
   <stack>/compose.yml          one stack per app, plus storage; images pinned by digest
   <stack>/stack.env.example    every variable the stack reads, required ones first
 runbooks/
-  portainer-setup.md           first-time setup: Git source, registry, stacks, DNS, variables
+  portainer-setup.md           first-time setup: Git source, public images, stacks, DNS, variables
   storage.md                   object storage: setup, buckets per app, connecting Sångkör
   deployment.md                promote a release, roll back
-docs/adr/                      decisions, such as object storage (ADR 1)
+docs/adr/                      decisions, such as object storage (ADR 1) and public images (ADR 2)
 ```
 
 Each stack's `stack.env.example` lists every variable its Compose file reads. Values with a
@@ -52,8 +52,10 @@ Traefik router name of its own. Point each hostname at the Docker host with a CN
 ([storage.md](runbooks/storage.md)).
 
 Images are accepted from `ghcr.io/liamcco`, `ghcr.io/herr-ek` and `ghcr.io/chalmers-choir`.
-GHCR packages start private even when the repository is public: make each package public, or give
-Portainer a registry token with `read:packages` ([portainer-setup.md](runbooks/portainer-setup.md)).
+Every image is public and Portainer pulls without credentials
+([ADR 2](docs/adr/0002-public-app-images.md)). GHCR packages start private even when the
+repository is public, so make each new package public after its first release; the deployment PR
+flags one that isn't ([deployment.md](runbooks/deployment.md#a-new-image)).
 
 Each app keeps its own PostgreSQL inside its stack for now. The shared PostgreSQL, backups and
 monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
