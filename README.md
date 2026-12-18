@@ -47,5 +47,10 @@ monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
 
 ## Access
 
-Anyone with write access here can change production. Keep it to trusted maintainers and review
-each other's PRs. This repository is private; Portainer reads it with a read-only token.
+Anyone with write access here can change production: merging to `main` deploys. Keep write
+access to trusted maintainers and review each other's PRs. A ruleset on `main` can enforce that,
+because the repository is public.
+
+This repository is public, so **never commit a secret**: passwords, keys and tokens go in the
+Portainer stack's environment variables. The gitignored `.secrets/` folder is for generated values
+on your own machine. Pinned versions and hostnames are visible to anyone.
