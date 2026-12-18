@@ -5,46 +5,58 @@
 # Deploying a release = changing the image references below in a reviewed PR, usually the one
 # opened automatically when Klokkylen publishes a release. Pin by digest; never use a moving tag.
 #
+# The database is csk_klokkylen on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached
+# as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
+# both roles: csk_klokkylen owns the schema and migrate applies migrations with it; csk_klokkylen_app
+# reads and writes rows only, and api connects with it.
+#
 # migrate applies pending migrations and exits; api starts only after it succeeds. web (Caddy)
 # serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
 # PUBLIC_HOST to web; nothing publishes a host port.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-api-image: &api-image ghcr.io/liamcco/klokkylen-api:0.1.1@sha256:9739f777a0fca287ebe06826c0378e0a72ac1c6467b47d070b2ab0671a9c227b
-x-database-url: &database-url postgres://klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/klokkylen
+x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
+x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
 services:
-  db:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: klokkylen
-      POSTGRES_DB: klokkylen
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_klokkylen && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U klokkylen -d klokkylen"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+      disable: true
 
   migrate:
+    logging: *logging
     image: *api-image
     command: ["bun", "run", "db:migrate"]
     restart: "no"
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *owner-url
+    networks: [database]
     healthcheck:
       disable: true
     depends_on:
-      db:
-        condition: service_healthy
+      wait-for-db:
+        condition: service_completed_successfully
 
   api:
+    logging: *logging
     image: *api-image
     restart: unless-stopped
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *app-url
       KLOKKYLEN_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
       # Hub sign-in: set all five together, or none (the API then starts without sign-in).
       KLOKKYLEN_HUB_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
@@ -52,11 +64,13 @@ services:
       KLOKKYLEN_HUB_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
       KLOKKYLEN_COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
       KLOKKYLEN_HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
+    networks: [default, database]
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   web:
+    logging: *logging
     image: ghcr.io/liamcco/klokkylen-web:0.1.1@sha256:1b74d1eb4ca8d08c19e06afe8e4edf486291c0c7a93aefde714de2f9e333f5c5
     restart: unless-stopped
     environment:
@@ -77,9 +91,8 @@ services:
       - traefik.http.services.klokkylen.loadbalancer.server.port=8080
 
 networks:
+  database:
+    external: true
+    name: csk-database
   traefik_proxy:
     external: true
-
-volumes:
-  # Persistent, but not a backup.
-  postgres_data:

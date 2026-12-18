@@ -5,58 +5,59 @@
 # Deploying a release = changing the image references below in a reviewed PR, usually the one
 # opened automatically when Bookie publishes a release. Pin by digest; never use a moving tag.
 #
-# The database has three roles: postgres (superuser, used only at first start), csk_migrator
-# (owns the schema; migrate applies pending migrations with it and exits) and csk_api (data only;
-# the API). api starts only after migrate succeeds. web (Caddy) serves the app on plain http :80
-# and proxies the API's routes to it. Traefik terminates TLS and routes PUBLIC_HOST to web;
-# nothing publishes a host port. Only web joins traefik_proxy; the database network is internal.
+# The database is csk_bookie on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached as
+# csk-postgres on the csk-database network. Deploy that stack first: its provision job creates the
+# database and both roles, csk_bookie (owns the schema; migrate applies pending migrations with it
+# and exits) and csk_bookie_app (data only; the API). They replace the csk_migrator and csk_api
+# roles of Bookie's own init-db.sh, which the shared server doesn't run.
+#
+# api starts only after migrate succeeds. web (Caddy) serves the app on plain http :80 and proxies
+# the API's routes to it. Traefik terminates TLS and routes PUBLIC_HOST to web; nothing publishes a
+# host port. Only web joins traefik_proxy; only migrate and api join csk-database.
+
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 x-api-image: &api-image ghcr.io/liamcco/csk-bookie-api:0.0.2@sha256:ef6126072281f8778716b0f7f2df07dbd825358230ec12ae4f6d710219ca3283
 
 services:
-  postgres:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
-    restart: unless-stopped
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_bookie && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
     networks: [database]
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_DB: csk_bookie
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      CSK_MIGRATOR_PASSWORD: ${CSK_MIGRATOR_PASSWORD:?Set CSK_MIGRATOR_PASSWORD}
-      CSK_API_PASSWORD: ${CSK_API_PASSWORD:?Set CSK_API_PASSWORD}
-    configs:
-      # Creates the two roles when the data volume is first initialised. Inline, because a Git
-      # stack in Portainer CE cannot bind-mount a file from the repository.
-      - source: init-db
-        target: /docker-entrypoint-initdb.d/10-init-db.sh
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d csk_bookie"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
+      disable: true
 
   migrate:
+    logging: *logging
     image: *api-image
     command: ["bun", "run", "db:migrate"]
     restart: "no"
     networks: [database]
     environment:
-      DATABASE_URL: postgres://csk_migrator:${CSK_MIGRATOR_PASSWORD}@postgres:5432/csk_bookie
+      DATABASE_URL: postgres://csk_bookie:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_bookie
     healthcheck:
       disable: true
     depends_on:
-      postgres:
-        condition: service_healthy
+      wait-for-db:
+        condition: service_completed_successfully
 
   api:
+    logging: *logging
     image: *api-image
     restart: unless-stopped
     networks: [default, database]
     environment:
       API_HOST: 0.0.0.0
-      DATABASE_URL: postgres://csk_api:${CSK_API_PASSWORD}@postgres:5432/csk_bookie
+      DATABASE_URL: postgres://csk_bookie_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_bookie
       BOOKIE_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. bookie.chalmerssangkor.se}
       # Hub sign-in for staff: set all three together, or none.
       BOOKIE_HUB_ISSUER: ${BOOKIE_HUB_ISSUER:-}
@@ -85,6 +86,7 @@ services:
       retries: 12
 
   web:
+    logging: *logging
     image: ghcr.io/liamcco/csk-bookie-web:0.0.2@sha256:0ad9db6dc24aac40287c2d13f63d75884665a4ab8d9d24c1592c23c50a79f721
     restart: unless-stopped
     environment:
@@ -104,36 +106,9 @@ services:
       - traefik.http.routers.csk-bookie.tls.certresolver=letsencrypt
       - traefik.http.services.csk-bookie.loadbalancer.server.port=80
 
-configs:
-  init-db:
-    # From csk-bookie's deploy/init-db.sh. $$ is a literal $ for the shell, not Compose.
-    content: |
-      #!/bin/sh
-      set -eu
-
-      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'SQL'
-      \getenv migrator_password CSK_MIGRATOR_PASSWORD
-      \getenv api_password CSK_API_PASSWORD
-
-      CREATE ROLE csk_migrator LOGIN PASSWORD :'migrator_password';
-      CREATE ROLE csk_api LOGIN PASSWORD :'api_password';
-      REVOKE ALL ON DATABASE csk_bookie FROM PUBLIC;
-      GRANT CONNECT ON DATABASE csk_bookie TO csk_migrator, csk_api;
-      REVOKE ALL ON SCHEMA public FROM PUBLIC;
-      GRANT USAGE, CREATE ON SCHEMA public TO csk_migrator;
-      GRANT CREATE ON DATABASE csk_bookie TO csk_migrator;
-      GRANT USAGE ON SCHEMA public TO csk_api;
-
-      ALTER DEFAULT PRIVILEGES FOR ROLE csk_migrator IN SCHEMA public
-        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO csk_api;
-      SQL
-
 networks:
   database:
-    internal: true
+    external: true
+    name: csk-database
   traefik_proxy:
     external: true
-
-volumes:
-  # Persistent, but not a backup.
-  postgres_data:

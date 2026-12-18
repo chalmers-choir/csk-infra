@@ -23,7 +23,7 @@ The options we weighed:
 ## Decision
 
 Run one [Garage](https://garagehq.deuxfleurs.fr/) node as the `storage` stack
-(`production/storage/`), published by Traefik as `https://s3.chalmerssangkor.se`. Every app that
+(`infrastructure/storage/`), published by Traefik as `https://s3.chalmerssangkor.se`. Every app that
 stores files follows the same convention:
 
 - **One bucket per app**, named after the app, and **one access key per app** that can read and

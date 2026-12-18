@@ -1,5 +1,5 @@
 # Object storage for the CSK apps: one Garage node (S3-compatible), production stack for
-# Portainer. Stacks → Add stack → Git Repository, Compose path production/storage/compose.yml.
+# Portainer. Stacks → Add stack → Git Repository, Compose path infrastructure/storage/compose.yml.
 # Set the variables in stack.env.example. See docs/adr/0001-object-storage.md and
 # runbooks/storage.md.
 #
@@ -10,8 +10,16 @@
 # makes sure every bucket in STORAGE_BUCKETS exists, with its app's key and CORS origins. It never
 # deletes a bucket, key or object: removing an entry from STORAGE_BUCKETS changes nothing.
 
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   garage:
+    logging: *logging
     image: dxflrs/garage:v2.6.0
     restart: unless-stopped
     environment:
@@ -36,6 +44,7 @@ services:
       - traefik.http.services.storage.loadbalancer.server.port=3900
 
   setup:
+    logging: *logging
     image: node:22-alpine
     restart: "no"
     command: ["node", "/setup.mjs"]

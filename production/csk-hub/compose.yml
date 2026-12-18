@@ -6,36 +6,46 @@
 # this repository and redeploys when the commit changes. Pin both by digest; the release's draft
 # GitHub Release lists them. Never use a moving tag such as latest.
 #
-# Start order: postgres and redis become healthy; migrate applies pending migrations as the schema
-# owner, grants the runtime role and exits; api starts after migrate succeeded; web starts once the
-# API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes
-# PUBLIC_HOST to web; nothing publishes a host port.
+# The database is csk_hub on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached as
+# csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
+# both roles.
+#
+# Start order: wait-for-db sees csk-postgres accept connections and redis becomes healthy; migrate
+# applies pending migrations as the schema owner and exits; api starts after migrate succeeded; web
+# starts once the API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy) terminates
+# TLS and routes PUBLIC_HOST to web; nothing publishes a host port.
+
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.1.1@sha256:6fae33c9c2ce687c88840cd1a77b6fdc70b18a8d6d832747db2b3a51d06eddff
 x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.1.1@sha256:edb89b2b8c8d6f90631f10e8f0ddb246f9a0816aea3cecbf098bad2e412f80c5
 
-# The schema owner: only migrate connects with it. The runtime role is data-only; migrate creates
-# it and sets its password.
-x-owner-url: &owner-url postgresql://csk_hub:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/csk_hub?sslmode=disable
-x-runtime-url: &runtime-url postgresql://csk_hub_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@postgres:5432/csk_hub?sslmode=disable
+# The schema owner: only migrate connects with it. The runtime role is data-only. The postgres
+# stack's provision job creates both, sets their passwords and grants csk_hub_app access to every
+# table csk_hub creates, so migrate gets no POSTGRES_RUNTIME_URL. sslmode=disable: the connection
+# never leaves the host's private csk-database network.
+x-owner-url: &owner-url postgresql://csk_hub:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_hub?sslmode=disable
+x-runtime-url: &runtime-url postgresql://csk_hub_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_hub?sslmode=disable
 
 services:
-  postgres:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
+    logging: *logging
     image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: csk_hub
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: csk_hub
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_hub && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U csk_hub -d csk_hub"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+      disable: true
 
   redis:
+    logging: *logging
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
@@ -48,6 +58,7 @@ services:
       retries: 20
 
   migrate:
+    logging: *logging
     image: *api-image
     command: ["bun", "cli.js", "migrate", "--yes"]
     restart: "no"
@@ -55,12 +66,13 @@ services:
       disable: true
     environment:
       POSTGRES_URL: *owner-url
-      POSTGRES_RUNTIME_URL: *runtime-url
+    networks: [database]
     depends_on:
-      postgres:
-        condition: service_healthy
+      wait-for-db:
+        condition: service_completed_successfully
 
   api:
+    logging: *logging
     image: *api-image
     command: ["bun", "api.js"]
     restart: unless-stopped
@@ -82,6 +94,7 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?Set VAPID_PUBLIC_KEY}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?Set VAPID_PRIVATE_KEY}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-webmaster@choir.chs.chalmers.se}
+    networks: [default, database]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -91,6 +104,7 @@ services:
   # Caddy: the SPA, with /api and /.well-known proxied to api:3000. Plain http on 8443 behind
   # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
   web:
+    logging: *logging
     image: *web-image
     restart: unless-stopped
     environment:
@@ -111,10 +125,12 @@ services:
       - traefik.http.services.csk_hub.loadbalancer.server.port=8443
 
 networks:
+  database:
+    external: true
+    name: csk-database
   traefik_proxy:
     external: true
 
 volumes:
   # Persistent, but not a backup.
-  postgres_data:
   redis_data:

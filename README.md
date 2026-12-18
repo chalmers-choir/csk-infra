@@ -7,14 +7,20 @@ file per stack, with images pinned by digest, plus the runbooks. Secrets never g
 in each Portainer stack's environment variables.
 
 ```text
+infrastructure/
+  postgres/                    the shared PostgreSQL every app uses
+  storage/                     the shared S3-compatible object storage
+  <stack>/                     same layout as an app stack: compose.yml, stack.env.example
 production/
-  <stack>/compose.yml          one stack per app, plus storage; images pinned by digest
+  <stack>/compose.yml          one stack per app; images pinned by digest
   <stack>/stack.env.example    every variable the stack reads, required ones first
 runbooks/
   portainer-setup.md           first-time setup: Git source, registry, stacks, DNS, variables
+  postgres.md                  the shared PostgreSQL: setup, a database per app, cutover
   storage.md                   object storage: setup, buckets per app, connecting Sångkör
   deployment.md                promote a release, roll back
-docs/adr/                      decisions, such as object storage (ADR 1) and the registry login (ADR 2)
+docs/adr/                      decisions: object storage (ADR 1), the registry login (ADR 2),
+                               the shared PostgreSQL (ADR 3)
 ```
 
 Each stack's `stack.env.example` lists every variable its Compose file reads. Values with a
@@ -39,25 +45,37 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 
 | Stack | Host | Images | Status |
 | --- | --- | --- | --- |
+| postgres | none (network `csk-database`) | postgres:17-alpine, a database per app ([ADR 3](docs/adr/0003-shared-postgres.md), [runbook](runbooks/postgres.md)) | not deployed |
+| storage | s3.chalmerssangkor.se | dxflrs/garage (S3 for every app; [ADR 1](docs/adr/0001-object-storage.md), [runbook](runbooks/storage.md)) | not deployed |
 | csk-hub | portal.chalmerssangkor.se | csk-hub-api, csk-hub-web | v0.1.1 pinned |
 | csk-bookie | bookie.chalmerssangkor.se | csk-bookie-api, csk-bookie-web | v0.0.2 pinned |
 | klokkylen | klokkylen.chalmerssangkor.se | klokkylen-api, klokkylen-web | v0.1.1 pinned |
 | utantill | utantill.chalmerssangkor.se | utantill | v0.0.2 pinned |
-| storage | s3.chalmerssangkor.se | dxflrs/garage (S3 for every app; [ADR 1](docs/adr/0001-object-storage.md), [runbook](runbooks/storage.md)) | not deployed |
 | chalmers-sangkor | chalmerssangkor.se (still on Vercel) | chalmers-sangkor (builds on first start) | v0.0.2 pinned |
 
 Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a
 Traefik router name of its own. Point each hostname at the Docker host with a CNAME to
-`portainer.chs.se`. Apps that store files use buckets on the `storage` stack, so deploy that first
-([storage.md](runbooks/storage.md)).
+`portainer.chs.se`.
+
+The shared stacks under `infrastructure/` come first, then the apps. Each is its own Portainer
+stack:
+
+1. `postgres`: every app keeps its data in its own database there ([postgres.md](runbooks/postgres.md)).
+2. `storage`: apps that store files use a bucket there ([storage.md](runbooks/storage.md)).
+3. The app stacks under `production/`.
+
+Logs: in Portainer, **Containers →** the container **→ Logs**. Every service rotates its logs
+(the `x-logging` anchor at the top of each Compose file), so each container keeps about 50 MB:
+five files of 10 MB. Older lines are gone; copy what you need when investigating.
 
 Images are accepted from `ghcr.io/liamcco`, `ghcr.io/herr-ek` and `ghcr.io/chalmers-choir`.
 GHCR packages start private even when the repository is public, and they stay that way: Portainer
 pulls every image with a registry token ([ADR 2](docs/adr/0002-portainer-registry-login.md),
 [portainer-setup.md](runbooks/portainer-setup.md#2-add-the-ghcr-registry)).
 
-Each app keeps its own PostgreSQL inside its stack for now. The shared PostgreSQL, backups and
-monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
+The apps share one PostgreSQL server, with a database and roles of their own each
+([ADR 3](docs/adr/0003-shared-postgres.md)). Backups and monitoring from liamcco/csk-hub#16 come
+later, under `infrastructure/`.
 
 ## Access
 

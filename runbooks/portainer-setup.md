@@ -20,6 +20,9 @@ list of the stacks that deploy from Git.
 
 - csk-hub v0.1.0 is released and pinned in `production/csk-hub/compose.yml`. Later releases
   follow [deployment.md](deployment.md).
+- The shared stacks under `infrastructure/` come before the apps. Do steps 1 and 2 below, then
+  [postgres.md](postgres.md) (every app needs a database) and [storage.md](storage.md) (apps that
+  store files need a bucket), then come back to step 3.
 - You need one GitHub token, owned by a maintainer. Record who owns it and when it expires.
   - **Registry token (pull):** GitHub → Settings → Developer settings → **Tokens (classic)**,
     with only the `read:packages` scope. GHCR doesn't accept fine-grained tokens. New app images
@@ -105,10 +108,11 @@ docker network inspect traefik_proxy -f '{{(index .IPAM.Config 0).Subnet}}'
 the web image has it built in. The generated file already matches. Keep a copy of the values in a
 password manager.
 
-**Deploy the stack.** Then check **Containers**: postgres and redis healthy, `migrate` exited with
-code 0, api healthy, web running. If a pull fails with "denied" or "unauthorized", Portainer
-pulled without the login: check that the registry from step 2 exists, that its token hasn't
-expired, and that its owner can see the package on GitHub.
+**Deploy the stack.** Then check **Containers**: `wait-for-db` and `migrate` exited with code 0,
+redis and api healthy, web running. If `wait-for-db` exits with 1, the `postgres` stack isn't
+running or the `csk-database` network is missing ([postgres.md](postgres.md)). If a pull fails
+with "denied" or "unauthorized", Portainer pulled without the login: check that the registry from
+step 2 exists, that its token hasn't expired, and that its owner can see the package on GitHub.
 
 ## 5. DNS
 
@@ -145,15 +149,16 @@ counting. Then do a real deployment PR.
 
 ## 8. Add the other apps
 
-Each app is its own stack from the same `csk-infra` source and `ghcr-liamcco` registry. Repeat
-step 4 for each with these values, then add its DNS record as in step 5.
+Each app is its own stack from the same `csk-infra` source and `ghcr-liamcco` registry. First
+give it a database: its entry in the `postgres` stack's `DATABASES` ([postgres.md](postgres.md)).
+Then repeat step 4 for each with these values, and add its DNS record as in step 5.
 
 | Stack name | Compose path | Variables | Host | Hub client callback |
 | --- | --- | --- | --- | --- |
 | `utantill` | `production/utantill/compose.yml` | `.secrets/utantill.env` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
 | `klokkylen` | `production/klokkylen/compose.yml` | `.secrets/klokkylen.env` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback` |
 | `csk-bookie` | `production/csk-bookie/compose.yml` | `.secrets/csk-bookie.env` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
-| `storage` | `production/storage/compose.yml` | `.secrets/storage.env` | `s3.chalmerssangkor.se` | none, see [storage.md](storage.md) |
+| `storage` | `infrastructure/storage/compose.yml` | `.secrets/storage.env` | `s3.chalmerssangkor.se` | none, see [storage.md](storage.md) |
 | `chalmers-sangkor` | `production/chalmers-sangkor/compose.yml` | `.secrets/chalmers-sangkor.env` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
 
 Each folder's `stack.env.example` explains every variable. The generated files hold the random
@@ -171,12 +176,14 @@ passwords and keys. You fill in what only you have:
 
 Check after deploying:
 
-- Every stack's `migrate` container exits with code 0, before the app starts.
+- Every stack's `wait-for-db` and `migrate` containers exit with code 0, before the app starts.
+  Utantill has no `migrate`: it migrates when the app starts.
 - **Chalmers Sångkör** builds the site from its database the first time the container starts.
   That takes a few minutes, during which the container shows *starting*. On a fresh database
   the site is empty until content is imported. The site currently runs on Vercel, so point
   `chalmerssangkor.se` here only once this stack has the content; until then, try it under a
   temporary `PUBLIC_HOST`.
-- **Bookie** creates its `csk_migrator` and `csk_api` database roles the first time Postgres
-  starts, from the passwords in the stack. Changing those passwords later needs `ALTER ROLE` as
-  well.
+- **Bookie** migrates as `csk_bookie` and serves as `csk_bookie_app`. The `postgres` stack
+  creates both roles and sets their passwords from its `DATABASES` entry; Bookie's own
+  `init-db.sh`, with its `csk_migrator` and `csk_api` roles, doesn't run on the shared server.
+  To change a password, change it in both stacks ([postgres.md](postgres.md)).
