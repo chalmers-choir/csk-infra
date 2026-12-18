@@ -32,10 +32,14 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 | Stack | Host | Images | Status |
 | --- | --- | --- | --- |
 | csk-hub | portal.chalmerssangkor.se | csk-hub-api, csk-hub-web | v0.1.0 pinned |
-| csk-bookie | | csk-bookie-api, csk-bookie-web | release workflow in review |
-| klokkylen | | klokkylen-api, klokkylen-web | release workflow in review |
-| utantill | | utantill | release workflow in review |
-| chalmers-sangkor | | | build needs the database at build time |
+| csk-bookie | | csk-bookie-api, csk-bookie-web | release workflow merged; no stack yet |
+| klokkylen | | klokkylen-api, klokkylen-web | release workflow merged; no stack yet |
+| utantill | | utantill | release workflow merged; no stack yet |
+| chalmers-sangkor | | chalmers-sangkor (builds on first start) | release workflow in review (chalmers-sangkor#31) |
+
+Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a
+Traefik router name of its own. Point each hostname at the Docker host with a CNAME to
+`portainer.chs.se`.
 
 Each app keeps its own PostgreSQL inside its stack for now. The shared PostgreSQL, backups and
 monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
