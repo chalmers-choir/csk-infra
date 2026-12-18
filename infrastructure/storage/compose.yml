@@ -1,7 +1,6 @@
 # Object storage for the CSK apps: one Garage node (S3-compatible), production stack for
 # Portainer. Stacks → Add stack → Git Repository, Compose path infrastructure/storage/compose.yml.
-# Set the variables in stack.env.example. See docs/adr/0001-object-storage.md and
-# runbooks/storage.md.
+# Set the variables in stack.env.example. See docs/storage.md.
 #
 # garage serves the S3 API on 3900, which Traefik publishes as https://${S3_HOST} (path-style:
 # https://${S3_HOST}/<bucket>/<key>). Its admin API (3903) stays inside this stack.

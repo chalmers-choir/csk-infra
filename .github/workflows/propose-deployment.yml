@@ -2,7 +2,7 @@
 #
 # Each app's "Propose deployment" workflow runs this when a GitHub Release is published, passing
 # the image references from the release notes. It can also be run by hand from the Actions tab.
-# It only proposes: merging the PR is what deploys (runbooks/deployment.md). It edits nothing but
+# It only proposes: merging the PR is what deploys (docs/releases.md). It edits nothing but
 # the named app's own image references in production/<app>/compose.yml.
 
 name: Propose deployment
@@ -123,7 +123,7 @@ jobs:
             echo "- **Migrations:** $migrations"
             echo "- **Configuration:** read the release notes for new or changed environment variables, and add them to the Portainer stack *before* merging."
             echo
-            echo "Merging deploys on Portainer's next poll. Merge at a quiet time, then check the stack ([runbooks/deployment.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/runbooks/deployment.md))."
+            echo "Merging deploys on Portainer's next poll. Merge at a quiet time, then check the stack ([docs/releases.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/releases.md))."
           } > body.md
 
           state="$(gh pr view "$branch" --json state -q .state 2>/dev/null || true)"

@@ -1,7 +1,8 @@
 # PostgreSQL
 
 The `postgres` stack runs one PostgreSQL 17 server for every app. Each app has its own database
-and roles on it. Why: [ADR 3](../docs/adr/0003-shared-postgres.md).
+and roles on it. Why it's set up this way: the [README](../README.md#how-its-set-up). First-time
+setup: [setup.md](setup.md#5-the-shared-postgresql).
 
 | Database | Owner role (migrations) | App role (runtime) | Used by |
 | --- | --- | --- | --- |
@@ -35,37 +36,9 @@ The owner and app roles can't create databases or roles, and can't connect to an
 database. The app role can't change the schema or read the migration ledger. The cluster
 superuser `postgres` (`POSTGRES_ADMIN_PASSWORD`) is for `provision` and operators only.
 
-## First setup
+## If `provision` fails
 
-Do this before deploying or redeploying any app stack. The app stacks no longer run their own
-PostgreSQL, so an app deployed first waits two minutes for `csk-postgres`, then stops at its
-`wait-for-db` container.
-
-1. **Volume and network**, once per host. In Portainer:
-   - **Volumes → Add volume**, name `csk-postgres-data`, driver `local`.
-   - **Networks → Add network**, name `csk-database`, driver `bridge`, **Isolated network** on.
-     It's internal: containers on it reach each other, not the internet.
-
-   Or on the host:
-
-   ```bash
-   docker volume create csk-postgres-data
-   docker network create --internal csk-database
-   ```
-
-   The stack only references them, so removing or redeploying it can't delete the data.
-2. **Variables.** `scripts/generate-secrets.sh` writes `.secrets/postgres.env`, with
-   `POSTGRES_ADMIN_PASSWORD` and a `DATABASES` entry per app whose passwords match each app's own
-   file ([from-scratch.md](from-scratch.md)). By hand: fill in
-   [stack.env.example](../infrastructure/postgres/stack.env.example), each password from
-   `openssl rand -hex 32`, and copy each app's passwords into that app's stack variables. Keep a
-   copy in the password manager.
-3. **Stack.** As in [portainer-setup.md](portainer-setup.md) step 4: name `postgres`, Compose path
-   `infrastructure/postgres/compose.yml`.
-4. **Check.** `postgres` is healthy. `provision` exits with code 0 and its log ends with
-   `Provisioned: csk_hub csk_bookie …`, one name per entry.
-
-If `provision` fails, its log names the entry. A malformed entry (a database name that isn't
+Its log names the entry. A malformed entry (a database name that isn't
 lowercase letters, digits and underscores; a password shorter than 32 hex digits; more than three
 fields) fails before anything changes. Fix the variable and update the stack; `provision` is safe
 to run again.
@@ -93,30 +66,6 @@ In Portainer, open the `postgres` container's **Console** (`/bin/sh`), then
 `psql -U postgres -d csk_hub`. To act as an app would, use its role:
 `psql -h 127.0.0.1 -U csk_hub_app -d csk_hub` and enter its password.
 
-## Switch the existing stacks over (once)
-
-The app stacks used to run their own PostgreSQL. None of them holds data worth keeping, so the
-switch is a teardown and a fresh start, not a migration. Every app is down from step 1 to step 5.
-
-1. **Remove each app stack and its volumes** in Portainer: csk-hub, csk-bookie, klokkylen,
-   utantill and chalmers-sangkor. **Stacks →** select the stack **→ Remove**. Then under
-   **Volumes**, remove what they leave behind: `<stack>_postgres_data`, plus csk-hub's
-   `redis_data` and utantill's `blobs`. Leave the `storage` stack alone.
-2. **Merge** the change that adds this stack. With the app stacks gone, nothing redeploys.
-3. **First setup** above: create the volume and network, then deploy the `postgres` stack from
-   `refs/heads/main` with one `DATABASES` entry per app.
-4. **Recreate each app stack** as in [portainer-setup.md](portainer-setup.md) steps 4 and 8, with
-   the variables from its `stack.env.example`. Copy each app's passwords from its `DATABASES`
-   entry. Bookie's variables changed: `POSTGRES_PASSWORD` is now the `csk_bookie` owner password,
-   `POSTGRES_APP_PASSWORD` is new, and `CSK_MIGRATOR_PASSWORD` and `CSK_API_PASSWORD` are gone.
-   Utantill's `POSTGRES_APP_PASSWORD` is new too.
-5. **Check** each stack: `wait-for-db` and `migrate` exit with code 0, building the schema in the
-   empty database, then the app starts.
-6. **Recreate what lived in the old databases.** Recreate csk-hub first: it needs its first admin
-   again ([portainer-setup.md](portainer-setup.md) step 6). Hub's OIDC clients went with its
-   database, so create each app's client again under **Admin → OIDC clients**. Then update the
-   client ID and secret in each app's stack.
-
 ## Upgrades and outages
 
 Every app depends on this server: when it stops, every app's API stops working, and an app
@@ -132,7 +81,7 @@ stack deployed meanwhile fails at `wait-for-db`. Plan around that:
 ## Backups: next step
 
 Not set up yet. The volume is persistent, but it isn't a backup: a lost host or a bad migration
-loses the data. The plan, following liamcco/csk-hub#16:
+loses the data. The plan:
 
 - A `backup` service in this stack, on `csk-database`, running `pg_dump -Fc` per database on a
   schedule, encrypted and copied off the host, with an agreed retention.

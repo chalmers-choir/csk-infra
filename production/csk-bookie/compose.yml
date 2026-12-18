@@ -1,11 +1,11 @@
 # CSK Bookie production stack for Portainer: Stacks → Add stack → Git Repository, Compose path
 # production/csk-bookie/compose.yml. Set the variables in stack.env.example under the stack's
-# "Environment variables". See runbooks/portainer-setup.md.
+# "Environment variables". See docs/setup.md.
 #
 # Deploying a release = changing the image references below in a reviewed PR, usually the one
 # opened automatically when Bookie publishes a release. Pin by digest; never use a moving tag.
 #
-# The database is csk_bookie on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached as
+# The database is csk_bookie on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached as
 # csk-postgres on the csk-database network. Deploy that stack first: its provision job creates the
 # database and both roles, csk_bookie (owns the schema; migrate applies pending migrations with it
 # and exits) and csk_bookie_app (data only; the API). They replace the csk_migrator and csk_api

@@ -1,11 +1,11 @@
 # Utantill production stack for Portainer: Stacks → Add stack → Git Repository, Compose path
 # production/utantill/compose.yml. Set the variables in stack.env.example under the stack's
-# "Environment variables". See runbooks/portainer-setup.md.
+# "Environment variables". See docs/setup.md.
 #
 # Deploying a release = changing the image reference below in a reviewed PR, usually the one
 # opened automatically when Utantill publishes a release. Pin by digest; never use a moving tag.
 #
-# The database is csk_utantill on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached
+# The database is csk_utantill on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached
 # as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
 # both roles: csk_utantill owns the schema and migrate applies migrations with it; csk_utantill_app
 # reads and writes rows only, and app connects with it.
