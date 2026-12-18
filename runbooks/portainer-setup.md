@@ -9,7 +9,7 @@ Three things are added in Portainer:
 | What | Where in Portainer | Used for |
 | --- | --- | --- |
 | Git source for `chalmers-choir/csk-infra` | **App Delivery → Sources → Add new** ("Add a new Git Repository source") | Where the stack's Compose file comes from, and how Portainer notices new commits |
-| GHCR registry | **Registries → Add registry** (under Administration/Settings), not under Sources | Pulling the private app images |
+| GHCR registry | **Registries → Add registry** (under Administration/Settings), not under Sources | Pulling the app images, which start private |
 | One stack per app | **Stacks → Add stack → Git Repository** | Running each app |
 
 The **Add new** page under Sources, which you reached as "Add GitOps Sources", only adds Git
@@ -22,8 +22,8 @@ list of the stacks that deploy from Git.
   follow [deployment.md](deployment.md).
 - You need one GitHub token, owned by a maintainer. Record who owns it and when it expires.
   - **Registry token (pull):** GitHub → Settings → Developer settings → **Tokens (classic)**,
-    with only the `read:packages` scope. GHCR doesn't accept fine-grained tokens. The app images
-    are private.
+    with only the `read:packages` scope. GHCR doesn't accept fine-grained tokens. New app images
+    are private ([ADR 2](../docs/adr/0002-portainer-registry-login.md)), so every stack needs it.
 - csk-infra itself is public, so Portainer reads it without a token.
 
 ## 1. Add the Git source
@@ -65,6 +65,10 @@ or *Settings* in the left menu.
 
 Save it. Add only one ghcr.io registry: with several, Docker can pick the wrong credentials.
 
+Public images pull even without a working login, so they prove nothing. To check the login,
+deploy a stack with a private image, such as `csk-bookie`; Bookie's and Chalmers Sångkör's images
+are private. To renew the token, see [deployment.md](deployment.md#the-registry-token).
+
 ## 3. Retire GUD's hand-made stack
 
 The stack GUD created runs `ghcr.io/herr-ek/csk-hub` from an old branch. It uses the same Traefik
@@ -102,8 +106,9 @@ the web image has it built in. The generated file already matches. Keep a copy o
 password manager.
 
 **Deploy the stack.** Then check **Containers**: postgres and redis healthy, `migrate` exited with
-code 0, api healthy, web running. If a pull fails with "denied" or "unauthorized", recheck the
-registry token from step 2.
+code 0, api healthy, web running. If a pull fails with "denied" or "unauthorized", Portainer
+pulled without the login: check that the registry from step 2 exists, that its token hasn't
+expired, and that its owner can see the package on GitHub.
 
 ## 5. DNS
 

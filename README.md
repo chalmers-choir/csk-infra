@@ -14,7 +14,7 @@ runbooks/
   portainer-setup.md           first-time setup: Git source, registry, stacks, DNS, variables
   storage.md                   object storage: setup, buckets per app, connecting Sångkör
   deployment.md                promote a release, roll back
-docs/adr/                      decisions, such as object storage (ADR 1)
+docs/adr/                      decisions, such as object storage (ADR 1) and the registry login (ADR 2)
 ```
 
 Each stack's `stack.env.example` lists every variable its Compose file reads. Values with a
@@ -52,8 +52,9 @@ Traefik router name of its own. Point each hostname at the Docker host with a CN
 ([storage.md](runbooks/storage.md)).
 
 Images are accepted from `ghcr.io/liamcco`, `ghcr.io/herr-ek` and `ghcr.io/chalmers-choir`.
-GHCR packages start private even when the repository is public: make each package public, or give
-Portainer a registry token with `read:packages` ([portainer-setup.md](runbooks/portainer-setup.md)).
+GHCR packages start private even when the repository is public, and they stay that way: Portainer
+pulls every image with a registry token ([ADR 2](docs/adr/0002-portainer-registry-login.md),
+[portainer-setup.md](runbooks/portainer-setup.md#2-add-the-ghcr-registry)).
 
 Each app keeps its own PostgreSQL inside its stack for now. The shared PostgreSQL, backups and
 monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
