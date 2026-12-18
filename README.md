@@ -19,8 +19,9 @@ runbooks/
 
 1. Pushing a `vX.Y.Z` tag in an app repository builds its images, pushes them to
    `ghcr.io/liamcco/<image>` and drafts a GitHub Release listing the digests.
-2. A deployment PR here changes that stack's image references to the new `version@sha256:digest`.
-   Note the release, migrations and anything to check afterwards.
+2. Publishing the release opens a deployment PR here automatically. The PR changes that stack's
+   image references to the new `version@sha256:digest` and flags migrations
+   ([propose-deployment.yml](.github/workflows/propose-deployment.yml)).
 3. Merging is the go-ahead for production. Portainer polls `main` and redeploys stacks whose
    files changed. A tag, image or published release alone changes nothing.
 4. Check the site afterwards: health, sign-in and one real user journey.
