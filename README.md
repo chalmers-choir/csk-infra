@@ -8,17 +8,24 @@ in each Portainer stack's environment variables.
 
 ```text
 production/
-  csk-hub/compose.yml          Hub: postgres, redis, migrate, api, web (Traefik → web)
-  csk-hub/stack.env.example    the variables to set in Portainer
+  <stack>/compose.yml          one stack per app, plus storage; images pinned by digest
+  <stack>/stack.env.example    every variable the stack reads, required ones first
 runbooks/
-  portainer-setup.md           first-time setup: Git source, registry, stack, DNS
+  portainer-setup.md           first-time setup: Git source, registry, stacks, DNS, variables
+  storage.md                   object storage: setup, buckets per app, connecting Sångkör
   deployment.md                promote a release, roll back
+docs/adr/                      decisions, such as object storage (ADR 1)
 ```
+
+Each stack's `stack.env.example` lists every variable its Compose file reads. Values with a
+default there are optional; an empty value is something you must fill in, except where a comment
+says it's optional. Compare them with your `.secrets/` files when a stack changes.
 
 ## How a release reaches production
 
 1. Pushing a `vX.Y.Z` tag in an app repository builds its images, pushes them to
-   `ghcr.io/liamcco/<image>` and drafts a GitHub Release listing the digests.
+   `ghcr.io/<owner>/<image>` and drafts a GitHub Release listing the digests. The shared release
+   workflows live in [chalmers-choir/.github](https://github.com/chalmers-choir/.github).
 2. Publishing the release opens a deployment PR here automatically. The PR changes that stack's
    image references to the new `version@sha256:digest` and flags migrations
    ([propose-deployment.yml](.github/workflows/propose-deployment.yml)).
@@ -36,12 +43,17 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 | csk-bookie | bookie.chalmerssangkor.se | csk-bookie-api, csk-bookie-web | v0.0.2 pinned |
 | klokkylen | klokkylen.chalmerssangkor.se | klokkylen-api, klokkylen-web | v0.1.1 pinned |
 | utantill | utantill.chalmerssangkor.se | utantill | v0.0.2 pinned |
-| storage | s3.chalmerssangkor.se | dxflrs/garage (S3 for every app; [ADR 1](docs/adr/0001-object-storage.md)) | not deployed |
+| storage | s3.chalmerssangkor.se | dxflrs/garage (S3 for every app; [ADR 1](docs/adr/0001-object-storage.md), [runbook](runbooks/storage.md)) | not deployed |
 | chalmers-sangkor | chalmerssangkor.se (still on Vercel) | chalmers-sangkor (builds on first start) | v0.0.2 pinned |
 
 Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a
 Traefik router name of its own. Point each hostname at the Docker host with a CNAME to
-`portainer.chs.se`.
+`portainer.chs.se`. Apps that store files use buckets on the `storage` stack, so deploy that first
+([storage.md](runbooks/storage.md)).
+
+Images are accepted from `ghcr.io/liamcco`, `ghcr.io/herr-ek` and `ghcr.io/chalmers-choir`.
+GHCR packages start private even when the repository is public: make each package public, or give
+Portainer a registry token with `read:packages` ([portainer-setup.md](runbooks/portainer-setup.md)).
 
 Each app keeps its own PostgreSQL inside its stack for now. The shared PostgreSQL, backups and
 monitoring from liamcco/csk-hub#16 come later, under `infrastructure/`.
