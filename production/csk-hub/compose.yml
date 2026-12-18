@@ -1,12 +1,12 @@
 # CSK Hub production stack for Portainer: Stacks → Add stack → Repository, Compose path
 # production/csk-hub/compose.yml. Set the variables in stack.env.example under the stack's
-# "Environment variables". See runbooks/portainer-setup.md.
+# "Environment variables". See docs/setup.md.
 #
 # Deploying a release = changing the two image references below in a reviewed PR. Portainer polls
 # this repository and redeploys when the commit changes. Pin both by digest; the release's draft
 # GitHub Release lists them. Never use a moving tag such as latest.
 #
-# The database is csk_hub on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached as
+# The database is csk_hub on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached as
 # csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
 # both roles.
 #

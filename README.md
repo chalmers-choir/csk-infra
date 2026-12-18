@@ -1,41 +1,93 @@
 # csk-infra
 
-Production configuration for the CSK apps on GUD's Docker host, managed through Portainer
-(liamcco/csk-hub#16). App source, Dockerfiles, migrations and release workflows stay in each
-app's repository. This repository holds what actually runs, plus the runbooks.
+What runs in production for the CSK apps, and how to operate it. The apps (CSK Hub, Bookie,
+Klokkylen, Utantill and the Chalmers Sångkör website) run as Docker stacks on GUD's Docker host,
+managed through Portainer. App source, Dockerfiles, migrations and release workflows stay in each
+app's repository; this repository holds the production configuration and the documentation for
+running it.
+
+**Merging to `main` deploys.** Portainer polls this repository and redeploys any stack whose files
+changed.
+
+## What's in this repository
 
 ```text
-infrastructure/<stack>/   shared services every app uses (PostgreSQL, object storage)
-production/<stack>/       one folder per app
-runbooks/                 how to set up, deploy and operate them
-docs/adr/                 why things are the way they are
+infrastructure/              shared services, deployed before any app
+  postgres/                  one PostgreSQL 17 server: a database and roles per app
+  storage/                   Garage, an S3-compatible object store: a bucket per app
+production/                  one stack per app
+  csk-hub/                   CSK Hub: web, API, migrate, Redis
+  csk-bookie/                Bookie: web, API, migrate
+  klokkylen/                 Klokkylen: web, API, migrate
+  utantill/                  Utantill: app, migrate
+  chalmers-sangkor/          the choir's website: app, migrate
+docs/                        how to set up, release and operate it (start at docs/README.md)
+scripts/                     generate-secrets.sh, which writes every stack's variables (scripts/README.md)
+.github/workflows/
+  propose-deployment.yml     opens the PR that deploys an app's new release
 ```
 
-**Every stack is a folder, and the folder is the source of truth.** Its `compose.yml` pins the
-images by digest, so it says which version runs. Its `stack.env.example` lists every variable the
-stack reads, including its hostname (`PUBLIC_HOST`): values with a default are optional, an empty
-one is yours to fill in. Each folder is its own Portainer stack. Deploy the ones under
-`infrastructure/` before the apps.
+**Every stack is a folder, and the folder is the source of truth.** Each holds:
 
-## How a release reaches production
+- `compose.yml`, the Compose file Portainer runs. It pins each image by digest, so it says exactly
+  which version runs, and its header comment explains the stack's services and start order.
+- `stack.env.example`, every variable the stack reads, including its hostname (`PUBLIC_HOST`).
+  Values with a default are optional; an empty one is yours to fill in, and its comment says
+  where it comes from. The real values live only in Portainer.
 
-Publishing an app's GitHub Release opens a deployment PR here that pins its new images. Merging
-that PR is what deploys: Portainer polls `main` and redeploys the stacks whose files changed. See
-[runbooks/deployment.md](runbooks/deployment.md). To set everything up on a new host, every
-account and token included, follow [runbooks/from-scratch.md](runbooks/from-scratch.md).
+## How it's set up
 
-## Logs
+```text
+browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web container ──▶ its API
+                                                                       │
+                       csk-database network ◀──────────────────────────┤
+                       PostgreSQL: csk_hub, csk_bookie, …              │
+                                                                       │
+                       https://s3.chalmerssangkor.se (through Traefik) ◀┘
+                       Garage: a bucket per app
+```
 
-In Portainer, **Containers →** the container **→ Logs**. Every service rotates its logs (the
-`x-logging` anchor at the top of each Compose file), keeping about 50 MB per container. Copy what
-you need when investigating; older lines are gone.
+- **The host is GUD's.** GUD runs Docker, Portainer and Traefik. Traefik terminates HTTPS on the
+  external `traefik_proxy` network and routes each hostname to its stack by Docker labels. Each
+  app has its own `PUBLIC_HOST` and Traefik router name. DNS for each hostname points at
+  `portainer.chs.se`.
+- **Portainer deploys from Git.** Each stack is created once from this repository's `main` and
+  polls it every five minutes. Images are pinned by digest, so a new release is always a new
+  commit here, reviewed in a PR. Nothing deploys from a tag, a moving image tag or a published
+  release alone.
+- **Images come from GHCR** (`ghcr.io/<owner>/<image>`), built by each app's release workflow.
+  GHCR makes new packages private, so Portainer pulls every image with one registry login, a
+  classic token with only `read:packages`. That avoids an extra, irreversible "make it public"
+  step for every new image, at the cost of a token someone owns and renews.
+- **One PostgreSQL server for every app**, with a database per app (`csk_<app>`) and two roles
+  each: an owner that runs migrations, and `<database>_app`, which the running app uses to read
+  and write rows but not change the schema. Databases and roles are declared in the postgres
+  stack's `DATABASES` and created by its `provision` job. One server means one thing to back up,
+  upgrade and monitor; the cost is that an outage or major upgrade stops every app at once, and
+  isolation rests on roles rather than separate servers. Apps reach it as `csk-postgres` on the
+  internal `csk-database` network; no port is published.
+- **Every app stack starts the same way:** `wait-for-db` waits for the shared server (Compose
+  can't depend on another stack), `migrate` applies migrations as the owner role and exits, and
+  only then does the app start, as the app role. A failed migration stops the deploy before the
+  app runs on a half-migrated schema.
+- **One S3-compatible store for files**, Garage, with a bucket and an access key per app. Objects
+  are private: apps check access and hand out short-lived presigned URLs, and browsers upload
+  directly with presigned PUTs. Apps use the standard S3 clients, so moving to another S3 service
+  later changes only configuration. Garage keeps one copy of each object.
+- **Redis stays inside the stack that uses it** (today only csk-hub). It holds realtime and
+  session-style state, not data worth sharing or centralising.
+- **Logs** stay in Docker: in Portainer, **Containers →** the container **→ Logs**. Every service
+  rotates them (the `x-logging` anchor in each Compose file), keeping about 50 MB per container.
+- **Not yet in place:** backups (the PostgreSQL volume and Garage's volumes are the only copy) and
+  monitoring. [docs/postgres.md](docs/postgres.md#backups-next-step) describes the plan.
 
-## Access
+## Access and secrets
 
 Anyone with write access here can change production: merging to `main` deploys. Keep write
 access to trusted maintainers and review each other's PRs. A ruleset on `main` can enforce that,
 because the repository is public.
 
 This repository is public, so **never commit a secret**: passwords, keys and tokens go in the
-Portainer stack's environment variables. The gitignored `.secrets/` folder is for generated values
-on your own machine. Pinned versions and hostnames are visible to anyone.
+Portainer stack's environment variables and the maintainers' password manager. The gitignored
+`.secrets/` folder holds generated values on your own machine. Pinned versions and hostnames are
+visible to anyone. Every credential is listed in [docs/credentials.md](docs/credentials.md).

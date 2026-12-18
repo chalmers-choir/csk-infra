@@ -187,5 +187,5 @@ fi
 cat <<EOF
 
 Fill in what's still empty by hand: each stack.env.example says where each value comes from, and
-runbooks/from-scratch.md lists who owns each account. Keep a copy in the password manager.
+docs/credentials.md says where each account comes from. Keep a copy in the password manager.
 EOF

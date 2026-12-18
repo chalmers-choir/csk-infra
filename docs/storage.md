@@ -1,25 +1,32 @@
 # Object storage
 
 The `storage` stack runs [Garage](https://garagehq.deuxfleurs.fr/), an S3-compatible server, for
-every app that stores files. Why and how apps use it: [ADR 1](../docs/adr/0001-object-storage.md).
+every app that stores files. Why, and how apps use it: the [README](../README.md#how-its-set-up).
+First-time setup: [setup.md](setup.md#6-the-object-storage).
 
-## First setup
+## How apps use it
 
-1. **Variables.** Fill in [stack.env.example](../infrastructure/storage/stack.env.example). The
-   `.secrets/storage.env` from `scripts/generate-secrets.sh` already has the secrets and a key per
-   app, matching the apps' own files.
-2. **Stack.** As in [portainer-setup.md](portainer-setup.md) step 4: name `storage`, Compose path
-   `infrastructure/storage/compose.yml`.
-3. **DNS.** A CNAME `s3.chalmerssangkor.se → portainer.chs.se`, like the other apps.
-4. **Check.** The `setup` container exits with code 0. Its log ends with
-   `Storage ready: <buckets>`. The first deploy also logs `Layout applied`.
-   `https://s3.chalmerssangkor.se/` answers with an XML error from Garage, not Traefik's 404 page.
+Every app that stores files follows the same convention:
 
-Do this before deploying any app that stores files: today that's Chalmers Sångkör from the
-release after v0.0.2. `.secrets/storage.env` also declares a bucket for Utantill, which keeps its
-files on its own volume until it moves to S3; the bucket just stays empty until then.
+- **One bucket per app**, named after the app, and **one access key per app** that can read and
+  write only that bucket. The key can't change the bucket's settings.
+- **Buckets are declared**, not clicked: each is an entry in the stack's `STORAGE_BUCKETS`, and the
+  `setup` job creates whatever is missing on every deploy. It never deletes anything.
+- **The same five variables in every app:** `S3_ENDPOINT` (`https://s3.chalmerssangkor.se`),
+  `S3_REGION` (`garage`), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Use
+  path-style addressing (`https://<endpoint>/<bucket>/<key>`).
+- **Objects are private.** The app checks access, then streams the object or redirects to a
+  short-lived presigned download URL.
+- **Browsers upload with presigned PUT URLs.** The app checks the user and the file, signs a URL
+  for one object, and the browser uploads to it. The bucket allows only the app's own origins
+  (CORS, set from `STORAGE_BUCKETS`).
+- **Use the standard client**, not a package of ours: `@aws-sdk/client-s3` with
+  `@aws-sdk/s3-request-presigner` on Node, or the `S3Client` built into Bun.
+- **Apps reach storage through its public hostname**, even from the same host, because presigned
+  URLs are signed for that hostname.
+- **Development uses the same server:** an app's development Compose runs Garage locally.
 
-### If the check fails
+## If `setup` fails
 
 - **`setup` exits with an error:** its log names the entry or API call. A malformed
   `STORAGE_BUCKETS` entry (key id `GK` + 24 hex digits, secret 64 hex digits, origins without a
@@ -91,4 +98,5 @@ use `docker exec <garage container> /garage …`:
 
 Back up the `storage_garage_meta` and `storage_garage_data` volumes **together**, with the
 container stopped or from a snapshot, so metadata and data match. Each object is stored once, so
-the backup is the only other copy. Automating this is part of liamcco/csk-hub#16.
+the backup is the only other copy. Automating this comes with the database backups
+([postgres.md](postgres.md#backups-next-step)).

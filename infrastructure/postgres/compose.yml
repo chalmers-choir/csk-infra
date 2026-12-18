@@ -1,10 +1,10 @@
 # One PostgreSQL 17 server for every CSK app, production stack for Portainer: Stacks → Add stack →
 # Git Repository, Compose path infrastructure/postgres/compose.yml. Set the variables in
-# stack.env.example. See docs/adr/0003-shared-postgres.md and runbooks/postgres.md.
+# stack.env.example. See docs/postgres.md.
 #
 # Each app has its own database on this server, its own roles and no access to the others' data.
 # Apps reach it as csk-postgres:5432 on the csk-database network; nothing publishes a host port.
-# The data volume and the network are created once by hand (runbooks/postgres.md), so removing or
+# The data volume and the network are created once by hand (docs/setup.md), so removing or
 # redeploying this stack never deletes data.
 #
 # provision runs on every deploy and exits. For each entry in DATABASES it makes sure the database

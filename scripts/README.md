@@ -1,0 +1,85 @@
+# scripts
+
+## generate-secrets.sh
+
+Writes the environment variables for every stack to `.secrets/<stack>.env` in your checkout,
+ready for Portainer's **Load variables from .env file**. Run it from anywhere:
+
+```bash
+scripts/generate-secrets.sh
+```
+
+It needs bash (macOS's built-in 3.2 is enough) and openssl. `.secrets/` is gitignored, and every
+file it writes is readable only by you. Copy the results to the password manager.
+
+### What it writes
+
+One file per stack, each following that stack's `stack.env.example` line for line, comments
+included:
+
+| File | From |
+| --- | --- |
+| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `production/<app>/stack.env.example` |
+| `postgres.env` | `infrastructure/postgres/stack.env.example` |
+| `storage.env` | `infrastructure/storage/stack.env.example` |
+
+For each variable, in order of preference:
+
+1. **The value already in your `.secrets` file**, if there is one. It never replaces a value, so
+   running it again is safe and never changes a password in use.
+2. **The example's default**, such as `PUBLIC_HOST=portal.chalmerssangkor.se`.
+3. **A generated value**, if the variable is a random secret it knows:
+
+   | Variables | Generated as |
+   | --- | --- |
+   | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `POSTGRES_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `GARAGE_RPC_SECRET`, `S3_SECRET_ACCESS_KEY` | 64 hex digits (`openssl rand -hex 32`) |
+   | `GARAGE_ADMIN_TOKEN`, `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | 32 random bytes, base64 |
+   | `S3_ACCESS_KEY_ID` | `GK` and 24 hex digits, Garage's key format |
+   | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | a P-256 key pair for web push, base64url |
+
+4. **Empty**, for everything that comes from somewhere else: Hub sign-in clients, Mollie, SMTP,
+   `TRUSTED_PROXIES` and the like. It lists these at the end, per stack.
+
+Two variables are **always rebuilt from the app files**, so both sides of a shared secret match:
+
+- **`DATABASES`** in `postgres.env`: one `<database>,<owner password>,<app password>` entry per app,
+  from each app's `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD`.
+- **`STORAGE_BUCKETS`** in `storage.env`: Chalmers Sångkör's entry uses the key in its own file,
+  and keeps the CORS origins already in the entry, adding `https://<PUBLIC_HOST>` if it's missing
+  (so a temporary host and the final one can both be allowed). Utantill's entry (an empty bucket
+  until Utantill moves to S3) is kept, or generated once.
+
+### Hub's VAPID pair
+
+The public key is built into Hub's web image from the `VAPID_PUBLIC_KEY` variable in
+`liamcco/csk-hub`, so the pair is handled carefully:
+
+- generated only when **both** halves are missing, never replaced;
+- if only one half is there, the script stops: restore the other half, or remove both;
+- after making a new pair, it prints the `gh variable set` command. Run it and release Hub before
+  deploying, so the image and the stack hold the same key.
+
+### What it prints
+
+For each stack: `unchanged`, or `written` followed by what it generated, what it rebuilt, what it
+dropped, and what's still empty. When a file changes, the previous one is kept next to it as
+`<stack>.env.<timestamp>.bak`. Delete those once the new values are in the password manager.
+
+Variables that are no longer in a stack's example are **dropped** from its file, so the files
+follow the stacks as they change.
+
+### When to run it
+
+- **Setting up**, before creating any stack ([docs/setup.md](../docs/setup.md#2-credentials)).
+- **After a stack gains or loses a variable**: pull, run it, fill in what's new, and update the
+  Portainer stack ([docs/releases.md](../docs/releases.md#environment-variables)).
+
+### Changing it
+
+- **A new stack:** add a line to the `stacks` list at the top (name, folder, database or `-`).
+  If it has a database, it gets a `DATABASES` entry automatically.
+- **A new random secret:** add its name to the `fill` function, with how to generate it.
+- **A new app with a bucket:** extend the `STORAGE_BUCKETS` part near the end.
+
+Test a change from an empty `.secrets/` (move yours aside first), run it twice to check the second
+run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.sh`.
