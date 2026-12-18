@@ -1,0 +1,134 @@
+# Opens (or updates) a deployment PR that pins one app's release images in its production stack.
+#
+# Each app's "Propose deployment" workflow runs this when a GitHub Release is published, passing
+# the image references from the release notes. It can also be run by hand from the Actions tab.
+# It only proposes: merging the PR is what deploys (runbooks/deployment.md). It edits nothing but
+# the named app's own image references in production/<app>/compose.yml.
+
+name: Propose deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: The app whose stack to update
+        type: choice
+        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
+        required: true
+      version:
+        description: The release version, without the v (e.g. 0.2.0)
+        required: true
+      images:
+        description: Space-separated image references, each ghcr.io/<owner>/<image>:<version>@sha256:<digest>
+        required: true
+      release_url:
+        description: Link to the GitHub Release
+        required: true
+      migrations:
+        description: Whether the release adds database migrations (yes, no or unknown)
+        default: unknown
+
+concurrency:
+  group: propose-${{ inputs.app }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Pin the release in the app's stack
+        id: pin
+        env:
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+          IMAGES: ${{ inputs.images }}
+        run: |
+          set -euo pipefail
+          # The images each app may change, and the registry owners its releases may come from.
+          case "$APP" in
+            csk-hub) allowed="csk-hub-api csk-hub-web" ;;
+            csk-bookie) allowed="csk-bookie-api csk-bookie-web" ;;
+            klokkylen) allowed="klokkylen-api klokkylen-web" ;;
+            utantill) allowed="utantill" ;;
+            chalmers-sangkor) allowed="chalmers-sangkor" ;;
+            *) echo "::error::Unknown app $APP"; exit 1 ;;
+          esac
+          owners="liamcco|chalmers-choir"
+
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
+          file="production/$APP/compose.yml"
+          if [ ! -f "$file" ]; then
+            echo "::notice::$APP has no production stack ($file) yet; nothing to propose."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          seen=""
+          for ref in $IMAGES; do
+            [[ "$ref" =~ ^ghcr\.io/($owners)/([a-z0-9-]+):([^@]+)@sha256:[0-9a-f]{64}$ ]] || { echo "::error::Not a pinned GHCR reference: $ref"; exit 1; }
+            image="${BASH_REMATCH[2]}"; tag="${BASH_REMATCH[3]}"
+            [[ " $allowed " == *" $image "* ]] || { echo "::error::$image is not one of $APP's images ($allowed)"; exit 1; }
+            [ "$tag" = "$VERSION" ] || { echo "::error::$ref is not version $VERSION"; exit 1; }
+            # Replace this image wherever the stack references it, whatever its owner or old pin.
+            grep -qE "ghcr\.io/($owners)/$image:" "$file" || { echo "::error::$file does not use $image"; exit 1; }
+            sed -i -E "s#ghcr\.io/($owners)/$image:[^[:space:]]+#$ref#g" "$file"
+            seen="$seen $image"
+          done
+          for image in $allowed; do
+            [[ " $seen " == *" $image "* ]] || { echo "::error::The release lists no reference for $image"; exit 1; }
+          done
+
+          if git diff --quiet; then
+            echo "::notice::$file already pins $APP $VERSION."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the PR
+        if: steps.pin.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_URL: ${{ inputs.release_url }}
+          MIGRATIONS: ${{ inputs.migrations }}
+        run: |
+          set -euo pipefail
+          branch="deploy/$APP-$VERSION"
+          file="production/$APP/compose.yml"
+          diff="$(git diff -U0 -- "$file" | grep -E '^[-+][^-+]' || true)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "Deploy $APP $VERSION" -m "Release: $RELEASE_URL"
+          git push -f origin "$branch"
+
+          case "$MIGRATIONS" in
+            yes) migrations="**Yes.** This release adds database migrations. A revert won't undo them: read the release notes and have a backup before merging." ;;
+            no) migrations="None." ;;
+            *) migrations="Unknown: check the release notes." ;;
+          esac
+          {
+            echo "Deploys [$APP $VERSION]($RELEASE_URL). Opened automatically when the release was published."
+            echo
+            echo '```diff'
+            echo "$diff"
+            echo '```'
+            echo
+            echo "- **Migrations:** $migrations"
+            echo "- **Configuration:** read the release notes for new or changed environment variables, and add them to the Portainer stack *before* merging."
+            echo
+            echo "Merging deploys on Portainer's next poll. Merge at a quiet time, then check the stack ([runbooks/deployment.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/runbooks/deployment.md))."
+          } > body.md
+
+          state="$(gh pr view "$branch" --json state -q .state 2>/dev/null || true)"
+          if [ "$state" = OPEN ]; then
+            gh pr edit "$branch" --body-file body.md
+          else
+            gh pr create --base main --head "$branch" --title "Deploy $APP $VERSION" --body-file body.md
+          fi

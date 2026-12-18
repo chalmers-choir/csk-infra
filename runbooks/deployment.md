@@ -2,6 +2,16 @@
 
 ## Deploy
 
+Publishing an app's GitHub Release opens the deployment PR automatically: the app's "Propose
+deployment" workflow starts this repository's
+[propose-deployment.yml](../.github/workflows/propose-deployment.yml). That workflow checks the
+image references, pins them in the app's compose file and opens a PR titled
+`Deploy <app> <version>`. It flags whether the release adds migrations. Review it as in steps
+2–5 below. To propose by hand, run **Actions → Propose deployment → Run workflow**, or follow
+steps 1–3.
+
+An app without a compose file under `production/` gets no PR. Add its stack first.
+
 1. Find the app's release on GitHub. The draft or published release lists each image as
    `ghcr.io/liamcco/<image>:<version>@sha256:<digest>`.
 2. Read its changelog section for migrations, new environment variables and breaking changes.
@@ -35,3 +45,31 @@ decide.
 
 If you change a stack in Portainer's editor, copy the change into a PR here straight away.
 Otherwise the next poll overwrites it.
+
+## The token that lets apps propose deployments
+
+Each app repository has a secret `CSK_INFRA_TOKEN`: a fine-grained token with access to
+`csk-infra` only, and only **Actions: Read and write**. It can start this repository's workflows.
+It can't push code or merge PRs. The workflow itself opens the PR with csk-infra's own
+`GITHUB_TOKEN`.
+
+1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
+   Name it `csk-infra propose deployments` and pick an expiry. Repository access: *Only select
+   repositories* → `csk-infra`. Permissions: *Actions: Read and write*.
+2. Store it in each app repository. Every command prompts for the value:
+
+   ```bash
+   for repo in csk-hub utantill csk-bookie klokkylen chalmers-sangkor; do
+     gh secret set CSK_INFRA_TOKEN -R liamcco/$repo
+   done
+   ```
+
+3. Note the owner and expiry date. When it expires, generate a new one and run step 2 again.
+   Until then, releases log "CSK_INFRA_TOKEN is not set or invalid" and you propose by hand.
+
+In this repository, **Settings → Actions → General → Workflow permissions** must allow
+GitHub Actions to create pull requests.
+
+If csk-infra moves (for example to `chalmers-choir`), issue a new token for the new repository.
+Set the variable `CSK_INFRA_REPO` (such as `chalmers-choir/csk-infra`) in each app that hasn't
+moved yet.
