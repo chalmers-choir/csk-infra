@@ -54,10 +54,12 @@ PostgreSQL, so an app deployed first waits two minutes for `csk-postgres`, then 
    ```
 
    The stack only references them, so removing or redeploying it can't delete the data.
-2. **Variables.** Fill in [stack.env.example](../infrastructure/postgres/stack.env.example):
-   `POSTGRES_ADMIN_PASSWORD` and one `DATABASES` entry per app, each password from
-   `openssl rand -hex 32`. Keep them in `.secrets/postgres.env` (gitignored) and a password
-   manager. Copy each app's passwords into that app's stack variables.
+2. **Variables.** `scripts/generate-secrets.sh` writes `.secrets/postgres.env`, with
+   `POSTGRES_ADMIN_PASSWORD` and a `DATABASES` entry per app whose passwords match each app's own
+   file ([from-scratch.md](from-scratch.md)). By hand: fill in
+   [stack.env.example](../infrastructure/postgres/stack.env.example), each password from
+   `openssl rand -hex 32`, and copy each app's passwords into that app's stack variables. Keep a
+   copy in the password manager.
 3. **Stack.** As in [portainer-setup.md](portainer-setup.md) step 4: name `postgres`, Compose path
    `infrastructure/postgres/compose.yml`.
 4. **Check.** `postgres` is healthy. `provision` exits with code 0 and its log ends with
