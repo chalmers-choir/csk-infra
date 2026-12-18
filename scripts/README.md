@@ -1,5 +1,10 @@
 # scripts
 
+| Script | What it does |
+| --- | --- |
+| [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
+| [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
+
 ## generate-secrets.sh
 
 Writes the environment variables for every stack to `.secrets/<stack>.env` in your checkout,
@@ -83,3 +88,18 @@ follow the stacks as they change.
 
 Test a change from an empty `.secrets/` (move yours aside first), run it twice to check the second
 run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.sh`.
+
+## check-env.sh
+
+```bash
+scripts/check-env.sh
+```
+
+For every stack under `infrastructure/` and `production/`, compares the variables its
+`compose.yml` reads (`${NAME}`, `${NAME:-…}`, `${NAME:?…}`; `$$` is ignored, since it's a literal
+dollar for a container's own shell) with the names its `stack.env.example` lists. It fails if
+either has one the other doesn't, naming them, and prints `✓ <stack>` for each stack that agrees.
+
+It keeps the examples complete, which `generate-secrets.sh` and Portainer's setup both depend on.
+The *Checks* workflow (`.github/workflows/checks.yml`) runs it on every pull request and on
+`main`, together with `docker compose config` for every stack and `shellcheck` on these scripts.

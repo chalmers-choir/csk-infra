@@ -22,9 +22,10 @@ production/                  one stack per app
   utantill/                  Utantill: app, migrate
   chalmers-sangkor/          the choir's website: app, migrate
 docs/                        how to set up, release and operate it (start at docs/README.md)
-scripts/                     generate-secrets.sh, which writes every stack's variables (scripts/README.md)
+scripts/                     generate-secrets.sh and check-env.sh (scripts/README.md)
 .github/workflows/
   propose-deployment.yml     opens the PR that deploys an app's new release
+  checks.yml                 on every PR: compose files valid and matching their examples, scripts lint-free
 ```
 
 **Every stack is a folder, and the folder is the source of truth.** Each holds:

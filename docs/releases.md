@@ -66,7 +66,8 @@ There are three kinds, each with its own home:
 1. **In the app's PR:** update its config code and `.env.example`, and add a changelog entry under
    *Before upgrading* that names the variable, says whether it's required, gives its default, and
    says where the value comes from (generated, an outside account, or derived).
-2. **In the deployment PR here**, before merging, push a commit that:
+2. **In the deployment PR here**, whose *Variables* line lists what changed (below), push a commit
+   before merging that:
    - adds or changes the variable in `production/<app>/compose.yml` (`${NAME:?Set NAME}` for a
      required one, so a missing value fails the deploy instead of starting a broken app);
    - adds it to `stack.env.example` with a comment saying what it is and where it comes from;
@@ -89,10 +90,20 @@ There are three kinds, each with its own home:
 release, because the value is in the image. Hub's VAPID public key must match the private key in
 its stack ([credentials.md](credentials.md#stack-secrets)).
 
-**Not checked automatically yet.** Today the changelog entry is the only signal. Two checks would
-catch drift: a CI job here that fails when a `compose.yml` reads a variable missing from its
-`stack.env.example` (or the reverse), and the deployment PR listing variables whose names changed
-in the app's `.env.example` since the previous tag, as it already does for migrations.
+### What checks it
+
+- **Every deployment PR lists variable changes.** Its *Variables* line compares the variable names
+  in the app's env examples (`.env.example`, `deploy/.env.example`, `deploy/stack.env.example`,
+  commented-out names included) between the version production runs and the new one, and names
+  what was added or removed. It reports and never blocks, so it's still worth reading the
+  changelog: a variable whose meaning changed keeps its name.
+- **CI fails when a stack disagrees with its example.** `scripts/check-env.sh` runs on every PR
+  here and fails when a `compose.yml` reads a variable its `stack.env.example` doesn't list, or the
+  example lists one nothing reads. So step 2's two files can't drift apart, and
+  `generate-secrets.sh`, which follows the examples, picks up every variable.
+
+Neither can see whether Portainer has the value: a required variable (`${NAME:?…}`) missing there
+fails the deploy with its message, which is why step 4 comes before merging.
 
 ## Proposing by hand
 
