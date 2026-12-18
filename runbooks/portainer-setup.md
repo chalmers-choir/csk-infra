@@ -177,7 +177,6 @@ passwords and keys. You fill in what only you have:
 Check after deploying:
 
 - Every stack's `wait-for-db` and `migrate` containers exit with code 0, before the app starts.
-  Utantill has no `migrate`: it migrates when the app starts.
 - **Chalmers Sångkör** builds the site from its database the first time the container starts.
   That takes a few minutes, during which the container shows *starting*. On a fresh database
   the site is empty until content is imported. The site currently runs on Vercel, so point
