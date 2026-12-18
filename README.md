@@ -16,10 +16,11 @@ production/
   <stack>/stack.env.example    every variable the stack reads, required ones first
 runbooks/
   portainer-setup.md           first-time setup: Git source, registry, stacks, DNS, variables
-  postgres.md                  the shared PostgreSQL: setup, a database per app, moving data
+  postgres.md                  the shared PostgreSQL: setup, a database per app, cutover
   storage.md                   object storage: setup, buckets per app, connecting Sångkör
   deployment.md                promote a release, roll back
-docs/adr/                      decisions, such as object storage (ADR 1)
+docs/adr/                      decisions: object storage (ADR 1), the registry login (ADR 2),
+                               the shared PostgreSQL (ADR 3)
 ```
 
 Each stack's `stack.env.example` lists every variable its Compose file reads. Values with a
@@ -68,8 +69,9 @@ Logs: in Portainer, **Containers →** the container **→ Logs**. Every service
 five files of 10 MB. Older lines are gone; copy what you need when investigating.
 
 Images are accepted from `ghcr.io/liamcco`, `ghcr.io/herr-ek` and `ghcr.io/chalmers-choir`.
-GHCR packages start private even when the repository is public: make each package public, or give
-Portainer a registry token with `read:packages` ([portainer-setup.md](runbooks/portainer-setup.md)).
+GHCR packages start private even when the repository is public, and they stay that way: Portainer
+pulls every image with a registry token ([ADR 2](docs/adr/0002-portainer-registry-login.md),
+[portainer-setup.md](runbooks/portainer-setup.md#2-add-the-ghcr-registry)).
 
 The apps share one PostgreSQL server, with a database and roles of their own each
 ([ADR 3](docs/adr/0003-shared-postgres.md)). Backups and monitoring from liamcco/csk-hub#16 come

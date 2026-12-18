@@ -46,6 +46,24 @@ decide.
 If you change a stack in Portainer's editor, copy the change into a PR here straight away.
 Otherwise the next poll overwrites it.
 
+## The registry token
+
+Portainer pulls the app images with a classic token that has only `read:packages`, stored in the
+`ghcr-liamcco` registry ([ADR 2](../docs/adr/0002-portainer-registry-login.md)). When it expires,
+running stacks keep running, but the next deployment of an app with a private image fails with
+"unauthorized" or "denied".
+
+1. Its owner generates a new one: GitHub → Settings → Developer settings → **Tokens (classic)**,
+   only `read:packages`, with an expiry.
+2. In Portainer, **Registries → ghcr-liamcco → Edit**, paste the new token and save.
+3. Redeploy one stack with a private image (**Pull and redeploy**) to check it, then revoke the
+   old token on GitHub.
+4. Record the new expiry date.
+
+If the owner leaves, another maintainer whose account can read the packages makes a token and
+changes the registry's username as well. Once the images live under `chalmers-choir`, a machine
+account in the organisation should own it instead.
+
 ## The token that lets apps propose deployments
 
 Each app repository has a secret `CSK_INFRA_TOKEN`: a fine-grained token with access to
