@@ -21,7 +21,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-x-api-image: &api-image ghcr.io/liamcco/klokkylen-api:0.1.1@sha256:9739f777a0fca287ebe06826c0378e0a72ac1c6467b47d070b2ab0671a9c227b
+x-api-image: &api-image ghcr.io/chalmers-choir/klokkylen-api:0.1.2@sha256:ce1aced3d2276e61887a70a901a9f92e610c5fe392bef188b239013fe4b013b9
 x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
 x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
@@ -71,7 +71,7 @@ services:
 
   web:
     logging: *logging
-    image: ghcr.io/liamcco/klokkylen-web:0.1.1@sha256:1b74d1eb4ca8d08c19e06afe8e4edf486291c0c7a93aefde714de2f9e333f5c5
+    image: ghcr.io/chalmers-choir/klokkylen-web:0.1.2@sha256:2b178fbb5c6372e7333467388c51e4009d281d3b2f9cd36231f8150da94101ae
     restart: unless-stopped
     environment:
       # The traefik_proxy subnet, so rate limits see the real client. Empty trusts no proxy.
