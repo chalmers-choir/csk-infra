@@ -22,7 +22,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-x-image: &image ghcr.io/liamcco/chalmers-sangkor:0.0.3@sha256:3efd2e44061a270e5a23fec00b62e5cbd52a94c33f907163271acde61f6fb3b9
+x-image: &image ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
 x-owner-url: &owner-url postgres://csk_sangkor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_sangkor
 x-app-url: &app-url postgres://csk_sangkor_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_sangkor
 
