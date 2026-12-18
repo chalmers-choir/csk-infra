@@ -8,7 +8,7 @@ Three things are added in Portainer:
 
 | What | Where in Portainer | Used for |
 | --- | --- | --- |
-| Git source for `liamcco/csk-infra` | **App Delivery → Sources → Add new** ("Add a new Git Repository source") | Where the stack's Compose file comes from, and how Portainer notices new commits |
+| Git source for `chalmers-choir/csk-infra` | **App Delivery → Sources → Add new** ("Add a new Git Repository source") | Where the stack's Compose file comes from, and how Portainer notices new commits |
 | GHCR registry | **Registries → Add registry** (under Administration/Settings), not under Sources | Pulling the private app images |
 | The `csk-hub` stack | **Stacks → Add stack → Git Repository** | Running the app |
 
@@ -20,12 +20,11 @@ list of the stacks that deploy from Git.
 
 - csk-hub v0.1.0 is released and pinned in `production/csk-hub/compose.yml`. Later releases
   follow [deployment.md](deployment.md).
-- You need two GitHub tokens, owned by a maintainer. Record who owns them and when they expire.
-  - **Git token (read-only):** GitHub → Settings → Developer settings → **Fine-grained tokens**.
-    Repository access: *Only select repositories* → `liamcco/csk-infra`. Permissions:
-    *Contents: Read-only* (*Metadata: Read-only* is added automatically).
-  - **Registry token (pull):** **Tokens (classic)**, with only the `read:packages` scope. GHCR
-    doesn't accept fine-grained tokens. The images are private.
+- You need one GitHub token, owned by a maintainer. Record who owns it and when it expires.
+  - **Registry token (pull):** GitHub → Settings → Developer settings → **Tokens (classic)**,
+    with only the `read:packages` scope. GHCR doesn't accept fine-grained tokens. The app images
+    are private.
+- csk-infra itself is public, so Portainer reads it without a token.
 
 ## 1. Add the Git source
 
@@ -34,19 +33,20 @@ list of the stacks that deploy from Git.
 | Field | Value |
 | --- | --- |
 | Source Name | `csk-infra` |
-| Repository URL | `https://github.com/liamcco/csk-infra` |
+| Repository URL | `https://github.com/chalmers-choir/csk-infra` |
 | Skip TLS Verification | off |
-| Authentication | on |
-| Use a shared credential | off (enter the token below) |
-| Git provider | GitHub |
-| Username | `liamcco` |
-| Personal Access Token / Password | the read-only Git token |
+| Authentication | off: the repository is public |
 | Enable polling | on |
 | Fetch interval | `5m` |
 
-Portainer tests the connection at the bottom of the form. If it fails, check the URL and that the
-token can see `csk-infra`. Choose **Continue**. On the access step, pick **Administrators**, then
-**Create**.
+Portainer tests the connection at the bottom of the form. If it fails, check the URL. Choose
+**Continue**. On the access step, pick **Administrators**, then **Create**.
+
+**Already set up with `liamcco/csk-infra`?** Open the source under **App Delivery → Sources**,
+choose **Edit**, change the Repository URL to `https://github.com/chalmers-choir/csk-infra`, turn
+Authentication off, and **Save Changes**. Then use **Test Connection**. The stack keeps its
+settings; check under **App Delivery → Workflows** that csk-hub syncs again. GitHub redirects the
+old URL for now, but don't rely on that. Afterwards, delete the old read-only token on GitHub.
 
 Every app stack can use this one source.
 

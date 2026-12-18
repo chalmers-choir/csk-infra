@@ -54,8 +54,11 @@ It can't push code or merge PRs. The workflow itself opens the PR with csk-infra
 `GITHUB_TOKEN`.
 
 1. GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*.
-   Name it `csk-infra propose deployments` and pick an expiry. Repository access: *Only select
-   repositories* → `csk-infra`. Permissions: *Actions: Read and write*.
+   Name it `csk-infra propose deployments` and pick an expiry. **Resource owner:**
+   `chalmers-choir`. Repository access: *Only select repositories* → `csk-infra`. Permissions:
+   *Actions: Read and write*. If the organisation requires approval for fine-grained tokens, an
+   owner approves it under the organisation's **Settings → Personal access tokens → Pending
+   requests**.
 2. Store it in each app repository. Every command prompts for the value:
 
    ```bash
@@ -64,12 +67,16 @@ It can't push code or merge PRs. The workflow itself opens the PR with csk-infra
    done
    ```
 
+   When an app moves to `chalmers-choir`, set the secret on its new repository, or make it an
+   organisation secret shared with the app repositories.
 3. Note the owner and expiry date. When it expires, generate a new one and run step 2 again.
-   Until then, releases log "CSK_INFRA_TOKEN is not set or invalid" and you propose by hand.
+   Without the secret, a published release logs "CSK_INFRA_TOKEN is not set". With an expired or
+   unapproved one, the app's Propose deployment run fails. Either way, propose by hand.
 
-In this repository, **Settings → Actions → General → Workflow permissions** must allow
-GitHub Actions to create pull requests.
+Each app finds this repository through its variable `CSK_INFRA_REPO`
+(`chalmers-choir/csk-infra`), and falls back to `liamcco/csk-infra`. Apps already in
+`chalmers-choir` can drop the variable once their workflow's default is updated.
 
-If csk-infra moves (for example to `chalmers-choir`), issue a new token for the new repository.
-Set the variable `CSK_INFRA_REPO` (such as `chalmers-choir/csk-infra`) in each app that hasn't
-moved yet.
+In this repository, **Settings → Actions → General → Workflow permissions** must allow GitHub
+Actions to create pull requests. The organisation's own Actions settings can block this, so an
+organisation owner may need to allow it there first.
