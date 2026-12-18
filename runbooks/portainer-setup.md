@@ -4,22 +4,27 @@ Steps 1–7 set up csk-hub and run once per environment; step 8 adds the other a
 ([deployment.md](deployment.md)). Field names below follow Portainer 2.4x. If your screen
 differs, look for the closest match.
 
-Two things are added in Portainer:
+Three things are added in Portainer:
 
 | What | Where in Portainer | Used for |
 | --- | --- | --- |
 | Git source for `chalmers-choir/csk-infra` | **App Delivery → Sources → Add new** ("Add a new Git Repository source") | Where the stack's Compose file comes from, and how Portainer notices new commits |
+| GHCR registry | **Registries → Add registry** (under Administration/Settings), not under Sources | Pulling the app images, which start private |
 | One stack per app | **Stacks → Add stack → Git Repository** | Running each app |
 
 The **Add new** page under Sources, which you reached as "Add GitOps Sources", only adds Git
-repositories. **App Delivery → Workflows** is a read-only list of the stacks that deploy from Git.
-No registry is needed: the app images are public ([ADR 2](../docs/adr/0002-public-app-images.md)).
+repositories. The registry goes under **Registries**. **App Delivery → Workflows** is a read-only
+list of the stacks that deploy from Git.
 
 ## 0. Before you start
 
 - csk-hub v0.1.0 is released and pinned in `production/csk-hub/compose.yml`. Later releases
   follow [deployment.md](deployment.md).
-- csk-infra and the app images are public, so Portainer needs no GitHub token.
+- You need one GitHub token, owned by a maintainer. Record who owns it and when it expires.
+  - **Registry token (pull):** GitHub → Settings → Developer settings → **Tokens (classic)**,
+    with only the `read:packages` scope. GHCR doesn't accept fine-grained tokens. New app images
+    are private ([ADR 2](../docs/adr/0002-portainer-registry-login.md)), so every stack needs it.
+- csk-infra itself is public, so Portainer reads it without a token.
 
 ## 1. Add the Git source
 
@@ -45,24 +50,24 @@ old URL for now, but don't rely on that. Afterwards, delete the old read-only to
 
 Every app stack can use this one source.
 
-## 2. Check that the images are public
+## 2. Add the GHCR registry
 
-Every image a stack pins must be public. This prints `public` or `PRIVATE` for each image a
-stack pins (here csk-hub's):
+**Registries → Add registry**. Depending on the version, Registries sits under *Administration*
+or *Settings* in the left menu.
 
-```bash
-grep -ohE 'ghcr\.io/[a-z0-9-]+/[a-z0-9-]+' production/csk-hub/compose.yml | sort -u | while read -r ref; do
-  repo="${ref#ghcr.io/}"
-  curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" >/dev/null 2>&1 \
-    && echo "public  $repo" || echo "PRIVATE $repo"
-done
-```
+| Field | Value |
+| --- | --- |
+| Provider | **GitHub** (GitHub container registry) if offered, otherwise **Custom registry** with URL `ghcr.io` |
+| Name | `ghcr-liamcco` |
+| Username | `liamcco` |
+| Personal Access Token / Password | the `read:packages` token |
+| Organisation registry | off: the images are under the user `liamcco` |
 
-Make a private one public: `https://github.com/users/<owner>/packages/container/<image>/settings`
-→ **Danger Zone** → **Change visibility** → **Public**. This can't be undone.
+Save it. Add only one ghcr.io registry: with several, Docker can pick the wrong credentials.
 
-**Already have a `ghcr-liamcco` registry** from an earlier version of this runbook? Once every
-stack pulls without it, remove it under **Registries** and revoke its token on GitHub.
+Public images pull even without a working login, so they prove nothing. To check the login,
+deploy a stack with a private image, such as `csk-bookie`; Bookie's and Chalmers Sångkör's images
+are private. To renew the token, see [deployment.md](deployment.md#the-registry-token).
 
 ## 3. Retire GUD's hand-made stack
 
@@ -86,6 +91,7 @@ stack works, remove the old stack and its `db_data` volume.
 | Fetch interval | `5m` |
 | Re-pull image | off: images are pinned by digest, so a new release is a new commit |
 | Force redeployment | off: Portainer redeploys only when the repository changes |
+| Registry (if asked) | `ghcr-liamcco` from step 2 |
 
 **Environment variables:** use **Load variables from .env file** with the generated, gitignored
 `.secrets/csk-hub.env` from your csk-infra checkout. Then set `TRUSTED_PROXIES` to the Traefik
@@ -100,8 +106,9 @@ the web image has it built in. The generated file already matches. Keep a copy o
 password manager.
 
 **Deploy the stack.** Then check **Containers**: postgres and redis healthy, `migrate` exited with
-code 0, api healthy, web running. If a pull fails with "denied" or "unauthorized", an image is
-still private: see step 2.
+code 0, api healthy, web running. If a pull fails with "denied" or "unauthorized", Portainer
+pulled without the login: check that the registry from step 2 exists, that its token hasn't
+expired, and that its owner can see the package on GitHub.
 
 ## 5. DNS
 
@@ -138,8 +145,8 @@ counting. Then do a real deployment PR.
 
 ## 8. Add the other apps
 
-Each app is its own stack from the same `csk-infra` source. Check its images as in step 2, then
-repeat step 4 for each with these values, then add its DNS record as in step 5.
+Each app is its own stack from the same `csk-infra` source and `ghcr-liamcco` registry. Repeat
+step 4 for each with these values, then add its DNS record as in step 5.
 
 | Stack name | Compose path | Variables | Host | Hub client callback |
 | --- | --- | --- | --- | --- |

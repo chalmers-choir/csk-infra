@@ -32,16 +32,6 @@ An app without a compose file under `production/` gets no PR. Add its stack firs
 5. Check the result: the stack's containers are running, `migrate` exited 0, the site loads, you
    can sign in, and one real workflow works. If something is wrong, roll back.
 
-## A new image
-
-GHCR makes a package private when it's first pushed, so a new app's first release, or a release
-that adds an image, pushes a package Portainer can't pull. The deployment PR then says
-**Private** under *Images*. Before merging, make each one public:
-`https://github.com/users/<owner>/packages/container/<image>/settings` → **Danger Zone** →
-**Change visibility** → **Public**. This can't be undone, so check the image holds no secrets
-([ADR 2](../docs/adr/0002-public-app-images.md)). Then rerun the deployment's workflow, or check
-by hand as in [portainer-setup.md step 2](portainer-setup.md#2-check-that-the-images-are-public).
-
 ## Roll back
 
 Revert the deployment PR and merge the revert; Portainer redeploys the previous images.
@@ -55,6 +45,24 @@ decide.
 
 If you change a stack in Portainer's editor, copy the change into a PR here straight away.
 Otherwise the next poll overwrites it.
+
+## The registry token
+
+Portainer pulls the app images with a classic token that has only `read:packages`, stored in the
+`ghcr-liamcco` registry ([ADR 2](../docs/adr/0002-portainer-registry-login.md)). When it expires,
+running stacks keep running, but the next deployment of an app with a private image fails with
+"unauthorized" or "denied".
+
+1. Its owner generates a new one: GitHub → Settings → Developer settings → **Tokens (classic)**,
+   only `read:packages`, with an expiry.
+2. In Portainer, **Registries → ghcr-liamcco → Edit**, paste the new token and save.
+3. Redeploy one stack with a private image (**Pull and redeploy**) to check it, then revoke the
+   old token on GitHub.
+4. Record the new expiry date.
+
+If the owner leaves, another maintainer whose account can read the packages makes a token and
+changes the registry's username as well. Once the images live under `chalmers-choir`, a machine
+account in the organisation should own it instead.
 
 ## The token that lets apps propose deployments
 
