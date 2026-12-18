@@ -59,9 +59,22 @@ databases=""
 storage_buckets=""
 new_vapid=""
 
+# An app's entry in the storage stack's current STORAGE_BUCKETS, or nothing.
+old_bucket() { value "$out/storage.env" STORAGE_BUCKETS | tr ' ' '\n' | grep "^$1," || true; }
+
 # What to put in an empty variable: a generated secret, a derived value, or nothing.
 fill() {
-  local stack="$1" key="$2"
+  local stack="$1" key="$2" bucket
+  # Utantill's bucket key was generated here before its stack had one: adopt it, don't replace it.
+  case "$stack/$key" in
+    utantill/S3_ACCESS_KEY_ID | utantill/S3_SECRET_ACCESS_KEY)
+      bucket="$(old_bucket utantill)"
+      if [ -n "$bucket" ]; then
+        if [ "$key" = S3_ACCESS_KEY_ID ]; then echo "$bucket" | cut -d, -f2; else echo "$bucket" | cut -d, -f3; fi
+        return
+      fi
+      ;;
+  esac
   case "$key" in
     POSTGRES_PASSWORD | POSTGRES_APP_PASSWORD | POSTGRES_ADMIN_PASSWORD | BETTER_AUTH_SECRET | GARAGE_RPC_SECRET | S3_SECRET_ACCESS_KEY) hex32 ;;
     GARAGE_ADMIN_TOKEN | KLOKKYLEN_COOKIE_SECRET | KLOKKYLEN_HUB_TOKEN_KEY) base64_32 ;;
@@ -157,9 +170,7 @@ $stacks
 EOF
 databases="${databases# }"
 
-# Buckets: Chalmers Sångkör's key comes from its stack; Utantill's bucket waits for its move to S3,
-# so its key lives only here. Keep an existing Utantill entry.
-old_bucket() { value "$out/storage.env" STORAGE_BUCKETS | tr ' ' '\n' | grep "^$1," || true; }
+# Buckets: each app's key comes from its own stack.
 
 # Sångkör's CORS origins: the ones already in its entry (such as a temporary host's and the final
 # one), plus https://<PUBLIC_HOST> if it's missing.
@@ -169,8 +180,8 @@ host_origin="https://$(value "$sangkor" PUBLIC_HOST)"
 case " $origins " in *" $host_origin "*) ;; *) origins="$origins $host_origin" ;; esac
 origins="$(echo "$origins" | awk '{ $1 = $1; gsub(/ /, ","); print }')"
 storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),$origins"
-utantill_bucket="$(old_bucket utantill)"
-storage_buckets="$storage_buckets ${utantill_bucket:-utantill,$(s3_key_id),$(hex32)}"
+utantill="$out/utantill.env"
+storage_buckets="$storage_buckets utantill,$(value "$utantill" S3_ACCESS_KEY_ID),$(value "$utantill" S3_SECRET_ACCESS_KEY)"
 
 render postgres infrastructure/postgres
 render storage infrastructure/storage

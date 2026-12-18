@@ -65,6 +65,28 @@ If the upload fails:
   is a change to this repository.
 - **403 when uploading:** the key in the site's stack doesn't match its `STORAGE_BUCKETS` entry.
 
+## Connect Utantill
+
+Utantill keeps uploaded source archives (`sources/<sha256>.zip`) in its bucket; its server reads and
+writes them, so the entry has no CORS origins. Releases before the S3 move kept them on the
+stack's `blobs` volume. In this order:
+
+1. **Check for existing files** before deploying the S3 release: open the current utantill `app`
+   container's **Console** and run `ls -la /app/.data/blobs/sources`. If it's missing or empty,
+   there is nothing to copy; skip step 4.
+2. The `utantill` entry is in the storage stack's `STORAGE_BUCKETS` (`scripts/generate-secrets.sh`
+   adds it), and the storage stack has been updated since. Set `S3_ACCESS_KEY_ID` and
+   `S3_SECRET_ACCESS_KEY` in the utantill stack to that entry's key id and secret.
+3. Merge the deployment PR that pins the S3 release. It also runs migrations with
+   `bun run db:migrate`: the image runs on Bun and has no `npm`.
+4. **Only if step 1 found files:** copy them into the bucket under the same keys before anyone
+   uploads again, for example from a one-off container that mounts the old volume (Portainer
+   names it `utantill_blobs`):
+   `docker run --rm -v utantill_blobs:/data:ro -e AWS_ACCESS_KEY_ID=<key id> -e AWS_SECRET_ACCESS_KEY=<secret> amazon/aws-cli s3 cp --recursive /data/sources s3://utantill/sources --endpoint-url https://s3.chalmerssangkor.se --region garage`.
+   That needs host access; ask GUD if Portainer won't create the container. Removing the volume
+   from the compose file leaves the volume itself on the host, so the files wait until copied.
+5. As an editor, open a song's source archive download. It comes from the bucket now.
+
 ## Give an app a bucket
 
 1. Generate a key: `echo "GK$(openssl rand -hex 12),$(openssl rand -hex 32)"`.
