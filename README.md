@@ -36,6 +36,7 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 | csk-bookie | bookie.chalmerssangkor.se | csk-bookie-api, csk-bookie-web | v0.0.2 pinned |
 | klokkylen | klokkylen.chalmerssangkor.se | klokkylen-api, klokkylen-web | v0.1.1 pinned |
 | utantill | utantill.chalmerssangkor.se | utantill | v0.0.2 pinned |
+| storage | s3.chalmerssangkor.se | dxflrs/garage (S3 for every app; [ADR 1](docs/adr/0001-object-storage.md)) | not deployed |
 | chalmers-sangkor | chalmerssangkor.se (still on Vercel) | chalmers-sangkor (builds on first start) | v0.0.2 pinned |
 
 Each app gets its own Portainer stack and Compose file here, its own `PUBLIC_HOST`, and a

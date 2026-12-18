@@ -148,6 +148,7 @@ step 4 for each with these values, then add its DNS record as in step 5.
 | `utantill` | `production/utantill/compose.yml` | `.secrets/utantill.env` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
 | `klokkylen` | `production/klokkylen/compose.yml` | `.secrets/klokkylen.env` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback` |
 | `csk-bookie` | `production/csk-bookie/compose.yml` | `.secrets/csk-bookie.env` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
+| `storage` | `production/storage/compose.yml` | `.secrets/storage.env` | `s3.chalmerssangkor.se` | none, see [storage.md](storage.md) |
 | `chalmers-sangkor` | `production/chalmers-sangkor/compose.yml` | `.secrets/chalmers-sangkor.env` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
 
 Each folder's `stack.env.example` explains every variable. The generated files hold the random
