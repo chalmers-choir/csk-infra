@@ -22,7 +22,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-x-image: &image ghcr.io/liamcco/utantill:0.0.2@sha256:e29cb7216638f917354e7d140aa4ba0c3ca5be13fb66eec8867239e578b69060
+x-image: &image ghcr.io/liamcco/utantill:0.0.3@sha256:4696a042c12fa04937de78ef1d965002d50099a7e4d78d760bae8584a0239421
 x-owner-url: &owner-url postgres://csk_utantill:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_utantill
 x-app-url: &app-url postgres://csk_utantill_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_utantill
 
