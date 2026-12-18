@@ -11,7 +11,7 @@ production/
   csk-hub/compose.yml          Hub: postgres, redis, migrate, api, web (Traefik → web)
   csk-hub/stack.env.example    the variables to set in Portainer
 runbooks/
-  portainer-setup.md           first-time setup: sources, the stack, DNS
+  portainer-setup.md           first-time setup: Git source, registry, stack, DNS
   deployment.md                promote a release, roll back
 ```
 
