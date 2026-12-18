@@ -7,9 +7,9 @@ and roles on it. Why: [ADR 3](../docs/adr/0003-shared-postgres.md).
 | --- | --- | --- | --- |
 | `csk_hub` | `csk_hub` | `csk_hub_app` | csk-hub: migrate, api |
 | `csk_bookie` | `csk_bookie` | `csk_bookie_app` | csk-bookie: migrate, api |
-| `csk_klokkylen` | `csk_klokkylen` | none yet | klokkylen: migrate and api |
-| `csk_utantill` | `csk_utantill` | none yet | utantill: app (it migrates when it starts) |
-| `csk_sangkor` | `csk_sangkor` | none yet | chalmers-sangkor: migrate and app |
+| `csk_klokkylen` | `csk_klokkylen` | `csk_klokkylen_app` | klokkylen: migrate, api |
+| `csk_utantill` | `csk_utantill` | none: it migrates when it starts | utantill: app |
+| `csk_sangkor` | `csk_sangkor` | `csk_sangkor_app` | chalmers-sangkor: migrate, app (including its first-start build) |
 
 Apps connect to `csk-postgres:5432` on the `csk-database` Docker network. No port is published on
 the host. Only containers that use the database join that network: migrate jobs, APIs and the
@@ -24,8 +24,10 @@ role). The `provision` job reads `DATABASES` on every deploy and makes the serve
 
 - it creates any database or role that is missing,
 - sets every role's password, so a password change is a variable change,
-- revokes access for everyone else and grants the app role read and write access to rows in the
-  public schema, including tables the owner creates later.
+- revokes access for everyone else and grants the app role read and write access to rows in every
+  schema of the database, including schemas and tables the owner creates later (Klokkylen keeps
+  its tables in a `klokkylen` schema). The exception is `drizzle`, which holds the migration
+  ledger: `provision` creates that schema itself, so the app role never gets access to it.
 
 It never drops anything. To retire a database, back it up, then drop it by hand.
 

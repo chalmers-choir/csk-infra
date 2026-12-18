@@ -7,7 +7,8 @@
 #
 # The database is csk_sangkor on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached as
 # csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
-# its csk_sangkor role, which migrate and app share for now.
+# both roles: csk_sangkor owns the schema and migrate applies migrations with it; csk_sangkor_app
+# reads and writes rows only, and app connects with it, including for its first-start build.
 #
 # migrate applies pending Drizzle migrations and exits; app starts only after it succeeds. The
 # app builds the site from the database when its container is first created (a few minutes;
@@ -22,7 +23,8 @@ x-logging: &logging
     max-file: "5"
 
 x-image: &image ghcr.io/liamcco/chalmers-sangkor:0.0.2@sha256:0c3c5f77646588a7cf3a4ddea3d3dc541aaf313245b7cb8bb0cfdb0a9ce10967
-x-database-url: &database-url postgres://csk_sangkor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_sangkor
+x-owner-url: &owner-url postgres://csk_sangkor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_sangkor
+x-app-url: &app-url postgres://csk_sangkor_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_sangkor
 
 services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
@@ -42,7 +44,7 @@ services:
     command: ["npx", "drizzle-kit", "migrate"]
     restart: "no"
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *owner-url
     # default as well: npx may reach the npm registry.
     networks: [default, database]
     healthcheck:
@@ -56,7 +58,7 @@ services:
     image: *image
     restart: unless-stopped
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *app-url
       SITE_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. chalmerssangkor.se}
       # Concerts and tickets come from Bookie.
       BOOKIE_URL: ${BOOKIE_URL:?Set BOOKIE_URL, e.g. https://bookie.chalmerssangkor.se}

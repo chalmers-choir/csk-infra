@@ -7,7 +7,8 @@
 #
 # The database is csk_klokkylen on the shared PostgreSQL (infrastructure/postgres, ADR 3), reached
 # as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
-# its csk_klokkylen role, which migrate and api share for now.
+# both roles: csk_klokkylen owns the schema and migrate applies migrations with it; csk_klokkylen_app
+# reads and writes rows only, and api connects with it.
 #
 # migrate applies pending migrations and exits; api starts only after it succeeds. web (Caddy)
 # serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
@@ -21,7 +22,8 @@ x-logging: &logging
     max-file: "5"
 
 x-api-image: &api-image ghcr.io/liamcco/klokkylen-api:0.1.1@sha256:9739f777a0fca287ebe06826c0378e0a72ac1c6467b47d070b2ab0671a9c227b
-x-database-url: &database-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
+x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
+x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
 services:
   # Compose can't wait for a service in another stack, so this waits up to two minutes for the
@@ -41,7 +43,7 @@ services:
     command: ["bun", "run", "db:migrate"]
     restart: "no"
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *owner-url
     networks: [database]
     healthcheck:
       disable: true
@@ -54,7 +56,7 @@ services:
     image: *api-image
     restart: unless-stopped
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: *app-url
       KLOKKYLEN_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
       # Hub sign-in: set all five together, or none (the API then starts without sign-in).
       KLOKKYLEN_HUB_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}

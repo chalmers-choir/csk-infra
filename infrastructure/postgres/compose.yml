@@ -68,9 +68,10 @@ configs:
       # For each entry <database>,<owner password>[,<app password>]:
       #   - a role named after the database, which owns it and its public schema. The app's migrate
       #     job connects as this role. It cannot create databases or roles.
-      #   - with an app password, a role <database>_app that can read and write rows in the public
-      #     schema, including tables the owner creates later, but cannot change the schema.
-      #   - nobody else can connect to the database or use its public schema.
+      #   - with an app password, a role <database>_app that can read and write rows in every schema
+      #     of the database, including schemas and tables the owner creates later, but cannot change
+      #     them. The exception is the drizzle schema, which holds the migration ledger.
+      #   - nobody else can connect to the database or use its schemas.
       # Passwords are set on every run, so changing one here (and in the app's stack) rotates it.
       set -eu
       export PGHOST=csk-postgres PGUSER=postgres PGDATABASE=postgres PGPASSWORD="$$POSTGRES_ADMIN_PASSWORD"
@@ -116,13 +117,19 @@ configs:
 
       \connect :"db"
       REVOKE ALL ON SCHEMA public FROM PUBLIC;
+      -- The migration ledger. Drizzle creates this schema only if it's missing, so creating it here
+      -- first keeps it out of the app role's reach.
+      CREATE SCHEMA IF NOT EXISTS drizzle AUTHORIZATION :"db";
+      REVOKE ALL ON SCHEMA drizzle FROM PUBLIC;
       \if :has_app
-      GRANT USAGE ON SCHEMA public TO :"app";
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO :"app";
-      -- Tables that already exist, such as restored ones.
-      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app";
-      GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO :"app";
+      REVOKE ALL ON SCHEMA drizzle FROM :"app";
+      -- Schemas, tables and sequences the owner creates later, such as Klokkylen's klokkylen schema.
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT USAGE ON SCHEMAS TO :"app";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO :"app";
+      -- Ones that already exist, such as restored ones: every schema but the ledger.
+      SELECT format('GRANT USAGE ON SCHEMA %1$$I TO %2$$I; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %1$$I TO %2$$I; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %1$$I TO %2$$I', nspname, :'app')
+        FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
       \endif
       SQL
         if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi

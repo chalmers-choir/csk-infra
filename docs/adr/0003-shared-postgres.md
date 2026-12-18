@@ -33,9 +33,10 @@ needs a database follows the same convention:
 - **An owner role named after the database.** It owns the database and its schema and runs the
   app's migrations. It can't create databases or roles, and nobody else can connect.
 - **An app role `<database>_app`** where the app migrates in a separate job: it reads and writes
-  rows, including in tables the owner creates later, and can't change the schema or read the
-  migration ledger. Hub and Bookie have one now; Klokkylen, Utantill and Sångkör share the owner
-  role between migrations and serving until each splits them.
+  rows in every schema of its database, including schemas and tables the owner creates later. It
+  can't change the schema or read the migration ledger (drizzle's `drizzle` schema). Hub, Bookie,
+  Klokkylen and Sångkör have one. Utantill runs its migrations when it starts, so it uses the owner
+  role until it has a migrate job of its own.
 - **Databases are declared, not clicked.** Each is an entry in the stack's `DATABASES`. A
   `provision` job creates whatever is missing and sets every password and grant on every deploy.
   It never drops anything. Passwords live only in Portainer: in `DATABASES` and in the app's own
