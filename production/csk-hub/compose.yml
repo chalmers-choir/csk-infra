@@ -11,8 +11,8 @@
 # API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes
 # PUBLIC_HOST to web; nothing publishes a host port.
 
-x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.1.0
-x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.1.0
+x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.1.0@sha256:a2fb1949b69b3e6c76197842b5c7f5db10d3cefc24eb9e9ba01b184e3189a269
+x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.1.0@sha256:87f9aeda8dfd57f1fdfa0369f75b80e596370b58485baae57da3f3b03c7a92b6
 
 # The schema owner: only migrate connects with it. The runtime role is data-only; migrate creates
 # it and sets its password.

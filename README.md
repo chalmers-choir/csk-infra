@@ -31,7 +31,7 @@ See [runbooks/deployment.md](runbooks/deployment.md).
 
 | Stack | Host | Images | Status |
 | --- | --- | --- | --- |
-| csk-hub | portal.chalmerssangkor.se | csk-hub-api, csk-hub-web | ready for the first release |
+| csk-hub | portal.chalmerssangkor.se | csk-hub-api, csk-hub-web | v0.1.0 pinned |
 | csk-bookie | | csk-bookie-api, csk-bookie-web | release workflow in review |
 | klokkylen | | klokkylen-api, klokkylen-web | release workflow in review |
 | utantill | | utantill | release workflow in review |
