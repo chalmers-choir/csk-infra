@@ -96,8 +96,6 @@ services:
     environment:
       SITE_ADDRESS: http://:8443
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-    volumes:
-      - caddy_data:/data
     networks:
       - default
       - traefik_proxy
@@ -120,4 +118,3 @@ volumes:
   # Persistent, but not a backup.
   postgres_data:
   redis_data:
-  caddy_data:
