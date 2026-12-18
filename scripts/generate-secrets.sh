@@ -159,9 +159,17 @@ databases="${databases# }"
 
 # Buckets: Chalmers Sångkör's key comes from its stack; Utantill's bucket waits for its move to S3,
 # so its key lives only here. Keep an existing Utantill entry.
+old_bucket() { value "$out/storage.env" STORAGE_BUCKETS | tr ' ' '\n' | grep "^$1," || true; }
+
+# Sångkör's CORS origins: the ones already in its entry (such as a temporary host's and the final
+# one), plus https://<PUBLIC_HOST> if it's missing.
 sangkor="$out/chalmers-sangkor.env"
-storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),https://$(value "$sangkor" PUBLIC_HOST)"
-utantill_bucket="$(value "$out/storage.env" STORAGE_BUCKETS | tr ' ' '\n' | grep '^utantill,' || true)"
+origins="$(old_bucket chalmers-sangkor | cut -d, -f4- -s | tr ',' ' ')"
+host_origin="https://$(value "$sangkor" PUBLIC_HOST)"
+case " $origins " in *" $host_origin "*) ;; *) origins="$origins $host_origin" ;; esac
+origins="$(echo "$origins" | awk '{ $1 = $1; gsub(/ /, ","); print }')"
+storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),$origins"
+utantill_bucket="$(old_bucket utantill)"
 storage_buckets="$storage_buckets ${utantill_bucket:-utantill,$(s3_key_id),$(hex32)}"
 
 render postgres infrastructure/postgres
