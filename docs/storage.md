@@ -44,8 +44,8 @@ In this order:
    deployment PR here pins the new image.
 3. Before merging that PR, set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in the
    chalmers-sangkor stack, from `.secrets/chalmers-sangkor.env`. Endpoint, region and bucket are
-   already in its compose file. Remove `BLOB_READ_WRITE_TOKEN` from the compose file in the same
-   PR.
+   already in its compose file, which no longer passes `BLOB_READ_WRITE_TOKEN`: delete it from
+   the stack.
 4. Merge. The container builds the site (a few minutes), reading every published image from
    storage: a fresh database has none, so this can't fail on images yet.
 5. In the site's admin, upload one image. It must reach **ready**. That proves the browser's

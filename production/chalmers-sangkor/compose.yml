@@ -22,7 +22,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-x-image: &image ghcr.io/liamcco/chalmers-sangkor:0.0.2@sha256:0c3c5f77646588a7cf3a4ddea3d3dc541aaf313245b7cb8bb0cfdb0a9ce10967
+x-image: &image ghcr.io/liamcco/chalmers-sangkor:0.0.3@sha256:3efd2e44061a270e5a23fec00b62e5cbd52a94c33f907163271acde61f6fb3b9
 x-owner-url: &owner-url postgres://csk_sangkor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_sangkor
 x-app-url: &app-url postgres://csk_sangkor_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_sangkor
 
@@ -67,14 +67,12 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       REVALIDATION_TOKEN_ISSUER: ${HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}
-      # Media: the site's bucket on the storage stack (docs/storage.md). Releases before the S3 change still
-      # read BLOB_READ_WRITE_TOKEN; drop it once one of them is deployed.
+      # Media: the site's bucket on the storage stack (docs/storage.md).
       S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}
       S3_REGION: garage
       S3_BUCKET: chalmers-sangkor
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
-      BLOB_READ_WRITE_TOKEN: ${BLOB_READ_WRITE_TOKEN:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
       NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}
       NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-}
     depends_on:
