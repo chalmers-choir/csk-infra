@@ -156,9 +156,11 @@ Hub sends no email until SMTP is set: with `EMAIL_MODE=log` it writes invites to
 ## 8. The other apps
 
 Create each as in step 4, add its DNS record as in step 7, and then its Hub sign-in client: in
-Hub, **Admin → OIDC clients**, a client with the callback `https://<host><callback>`. Paste its
-client ID and secret into the app's stack and update it. Until then each app runs with sign-in
-turned off.
+Hub, **Admin → OIDC clients**, a client with the callback `https://<host><callback>`. Until then
+each app runs with sign-in turned off, so leave its issuer, client ID and secret empty: Utantill,
+Klokkylen and Bookie refuse to start with only some of them, and their API then stays
+*unhealthy*. Once the client exists, set all three in the app's stack (the issuer is
+`https://portal.chalmerssangkor.se/api/auth`) and update it.
 
 | Stack | Compose path | Host | Hub client callback |
 | --- | --- | --- | --- |
@@ -175,7 +177,8 @@ turned off.
   point `chalmerssangkor.se` here only once this stack has the content. It stores media in its
   bucket ([storage.md](storage.md#connect-chalmers-sångkör)).
 - **Bookie** needs Mollie keys and SMTP before it sells tickets
-  ([credentials.md](credentials.md#outside-accounts)).
+  ([credentials.md](credentials.md#outside-accounts)). Leave every `SMTP_*` empty until the mail
+  server is ready: `SMTP_PORT` on its own stops the API.
 
 ## 9. Adding a new app later
 
