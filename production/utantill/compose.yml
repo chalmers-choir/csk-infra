@@ -11,7 +11,8 @@
 # reads and writes rows only, and app connects with it.
 #
 # migrate applies pending migrations, seeds the example song into an empty library and exits; app
-# starts only after it succeeds and serves the web app and API on 4174.
+# starts only after it succeeds and serves the web app and API on 4174. Uploaded source archives
+# are private objects in the utantill bucket on the storage stack (docs/storage.md).
 # Traefik (GUD's reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it;
 # nothing publishes a host port.
 
@@ -22,7 +23,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-x-image: &image ghcr.io/chalmers-choir/utantill:0.0.4@sha256:caf6fcbd5a4c68680d215a4b4c2248dadd76a54b574803563be7878d6983b6f8
+x-image: &image ghcr.io/chalmers-choir/utantill:0.0.5@sha256:40b2f60d7e17a09646078783d08b71ea506763745c5560b505cfebb67c696db6
 x-owner-url: &owner-url postgres://csk_utantill:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_utantill
 x-app-url: &app-url postgres://csk_utantill_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_utantill
 
@@ -41,7 +42,7 @@ services:
   migrate:
     logging: *logging
     image: *image
-    command: ["npm", "run", "db:migrate"]
+    command: ["bun", "run", "db:migrate"]
     restart: "no"
     environment:
       DATABASE_URL: *owner-url
@@ -64,15 +65,17 @@ services:
       UTANTILL_HUB_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
       UTANTILL_HUB_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
       UTANTILL_BOOTSTRAP_EDITOR_EMAIL: ${UTANTILL_BOOTSTRAP_EDITOR_EMAIL:-}
-      # Uploaded source archives live on the blobs volume.
-      UTANTILL_BLOB_DIR: /app/.data/blobs
-    volumes:
-      - blobs:/app/.data/blobs
+      # Source archives: the utantill bucket on the storage stack (docs/storage.md).
+      S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}
+      S3_REGION: garage
+      S3_BUCKET: utantill
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
     depends_on:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4174/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4174/api/health'); if (!r.ok) process.exit(1)"]
       interval: 10s
       timeout: 5s
       start_period: 30s
@@ -95,7 +98,3 @@ networks:
     name: csk-database
   traefik_proxy:
     external: true
-
-volumes:
-  # Persistent, but not a backup: back up the uploaded sources along with the csk_utantill database.
-  blobs:

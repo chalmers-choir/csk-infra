@@ -89,7 +89,7 @@ loses the data. The plan:
   app. `pg_dumpall --globals-only` is a cheap extra for a full rebuild.
 - A restore rehearsal into a scratch database, timed, before Bookie sells real tickets. Evaluate
   WAL archiving and point-in-time recovery before payments and purchases go live.
-- Utantill's `blobs` volume and the storage stack's volumes need backing up alongside.
+- The storage stack's volumes, which hold every app's files, need backing up alongside.
 
 Until then, dump by hand before risky changes:
 `docker exec <postgres container> pg_dump -Fc -U postgres -d <database> > <database>.dump`.
