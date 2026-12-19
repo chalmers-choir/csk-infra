@@ -4,8 +4,8 @@
 # the two. Set the variables in stack.env.example under the stack's "Environment variables". See
 # docs/setup.md and docs/staging.md.
 #
-# This file has no image references. The pins files set `image` on every service that runs Hub
-# (migrate, api, web), pinned by digest. Deploying a release = changing a pins file: a reviewed PR
+# Portainer checks each Compose file on its own, so migrate, api and web name a placeholder image
+# here (tag `unpinned`, never published). The pins files override it, pinned by digest. Deploying a release = changing a pins file: a reviewed PR
 # for production, an automatic commit for staging (docs/releases.md).
 #
 # The database is csk_hub on the environment's PostgreSQL (infrastructure/postgres, docs/postgres.md),
@@ -57,6 +57,8 @@ services:
       retries: 20
 
   migrate:
+    # Overridden by the pins file. Never published, so a stack without one fails to pull.
+    image: ghcr.io/liamcco/csk-hub-api:unpinned
     logging: *logging
     command: ["bun", "cli.js", "migrate", "--yes"]
     restart: "no"
@@ -70,6 +72,8 @@ services:
         condition: service_completed_successfully
 
   api:
+    # Overridden by the pins file. Never published, so a stack without one fails to pull.
+    image: ghcr.io/liamcco/csk-hub-api:unpinned
     logging: *logging
     command: ["bun", "api.js"]
     restart: unless-stopped
@@ -101,6 +105,8 @@ services:
   # Caddy: the SPA, with /api and /.well-known proxied to api:3000. Plain http on 8443 behind
   # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
   web:
+    # Overridden by the pins file. Never published, so a stack without one fails to pull.
+    image: ghcr.io/liamcco/csk-hub-web:unpinned
     logging: *logging
     restart: unless-stopped
     environment:

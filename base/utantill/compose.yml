@@ -4,6 +4,10 @@
 # the two. Set the variables in stack.env.example under the stack's "Environment variables". See
 # docs/setup.md and docs/staging.md.
 #
+# Portainer checks each Compose file on its own, so the services the app's images run name a
+# placeholder image here (tag `unpinned`, never published). The pins files override it, pinned by
+# digest.
+#
 # The database is csk_utantill on the environment's PostgreSQL (infrastructure/postgres,
 # docs/postgres.md), reached as csk-postgres on its environment's database network. Deploy that
 # stack first; it creates the database and both roles: csk_utantill owns the schema and migrate
@@ -38,6 +42,8 @@ services:
       disable: true
 
   migrate:
+    # Overridden by the pins file. Never published, so a stack without one fails to pull.
+    image: ghcr.io/chalmers-choir/utantill:unpinned
     logging: *logging
     command: ["bun", "run", "db:migrate"]
     restart: "no"
@@ -51,6 +57,8 @@ services:
         condition: service_completed_successfully
 
   app:
+    # Overridden by the pins file. Never published, so a stack without one fails to pull.
+    image: ghcr.io/chalmers-choir/utantill:unpinned
     logging: *logging
     restart: unless-stopped
     environment:
