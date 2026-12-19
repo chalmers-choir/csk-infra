@@ -33,15 +33,14 @@ Ask for these first. Nothing below works without them.
    shared ones matching ([scripts/README.md](../scripts/README.md)). If it made a new VAPID pair
    for Hub, do what it prints before deploying Hub.
 2. **Create the GitHub tokens and settings** listed under *GitHub* in
-   [credentials.md](credentials.md): the registry token for Portainer, `CSK_INFRA_TOKEN` and
-   `CSK_INFRA_REPO` in each app repository, and permission for this repository's Actions to open
-   PRs.
+   [credentials.md](credentials.md): `CSK_INFRA_TOKEN` in each app repository, and permission for
+   this repository's Actions to open PRs.
 3. **Copy everything to the password manager**, with each credential's owner and expiry date.
 
-## 3. Portainer: Git source and registry
+## 3. Portainer: Git source
 
 **App Delivery → Sources → Add new** ("Add a new Git Repository source"). Sources only adds Git
-repositories; the registry is under Registries.
+repositories. No registry is needed: every image is public.
 
 | Field | Value |
 | --- | --- |
@@ -54,20 +53,6 @@ repositories; the registry is under Registries.
 
 Portainer tests the connection at the bottom of the form. Choose **Continue**, pick
 **Administrators** on the access step, then **Create**. Every stack uses this one source.
-
-**Registries → Add registry** (under *Administration* or *Settings*, depending on the version):
-
-| Field | Value |
-| --- | --- |
-| Provider | **GitHub** (GitHub container registry) if offered, otherwise **Custom registry** with URL `ghcr.io` |
-| Name | `ghcr-liamcco` |
-| Username | `liamcco` |
-| Personal Access Token / Password | the registry token |
-| Organisation registry | off: the images are under the user `liamcco` |
-
-Add only one ghcr.io registry: with several, Docker can pick the wrong credentials. Public images
-pull even without a working login, so check the login with a stack whose images are private, such
-as `csk-bookie`.
 
 ## 4. How to create a stack
 
@@ -84,15 +69,13 @@ Repository**:
 | GitOps updates | on, mechanism **Polling**, fetch interval `5m` |
 | Re-pull image | off: images are pinned by digest, so a new release is a new commit |
 | Force redeployment | off: Portainer redeploys only when the repository changes |
-| Registry (if asked) | `ghcr-liamcco` |
 
 **Environment variables:** **Load variables from .env file** with the stack's
 `.secrets/<stack>.env`, then fill in anything still empty that the stack's `stack.env.example`
 marks as required. Then **Deploy the stack**.
 
-If a pull fails with "denied" or "unauthorized", Portainer pulled without the login: check that
-the registry exists, that its token hasn't expired, and that its owner can see the package on
-GitHub.
+If a pull fails with "denied" or "unauthorized", the image's package is private: make it public
+on GitHub (**Package settings → Change visibility**) and deploy again.
 
 ## 5. The shared PostgreSQL
 
@@ -173,12 +156,11 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
 
 - **Chalmers Sångkör** builds the site from its database the first time it starts, which takes a
   few minutes (the container shows *starting*); on a fresh database the site is empty until
-  content is imported. While the site still runs on Vercel, use a temporary `PUBLIC_HOST` and
-  point `chalmerssangkor.se` here only once this stack has the content. It stores media in its
-  bucket ([storage.md](storage.md#connect-chalmers-sångkör)).
+  content is imported. It stores media in its bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
 - **Bookie** needs Mollie keys and SMTP before it sells tickets
   ([credentials.md](credentials.md#outside-accounts)). Leave every `SMTP_*` empty until the mail
-  server is ready: `SMTP_PORT` on its own stops the API.
+  server is ready: until `SMTP_SERVER`, `SMTP_PORT` and both `TICKET_*` values are set, ticket mail
+  stays off and deliveries wait in a queue.
 
 ## 9. Adding a new app later
 
@@ -190,6 +172,7 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
    `PUBLIC_HOST`. Add it to the app list and image list in
    `.github/workflows/propose-deployment.yml`, and to the stack list in
    `scripts/generate-secrets.sh`.
-3. Its database: an entry in the postgres stack's `DATABASES` ([postgres.md](postgres.md#give-an-app-a-database)).
-   If it stores files, a bucket ([storage.md](storage.md#give-an-app-a-bucket)).
+3. Its database: a line in the stack list of `scripts/generate-secrets.sh`, which adds it to
+   `DATABASES` ([postgres.md](postgres.md#give-an-app-a-database)). If it stores files, a bucket
+   ([storage.md](storage.md#give-an-app-a-bucket)).
 4. Then step 8 for the stack itself.

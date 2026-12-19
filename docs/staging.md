@@ -27,21 +27,6 @@ Names that would collide between the two environments are variables whose defaul
 production's: `DATABASE_NETWORK` (the database network), `TRAEFIK_ROUTER` (the router name on
 GUD's Traefik) and, for the postgres stack, `POSTGRES_VOLUME`. Production leaves them empty.
 
-## Move the production stacks to base + pins (once)
-
-Merging the split changes the file each app's production stack points at, and Portainer's next
-poll would redeploy it with only the pins file. So:
-
-1. In Portainer, turn **GitOps updates** off on the `csk-hub`, `csk-bookie`, `klokkylen`,
-   `utantill` and `chalmers-sangkor` stacks.
-2. Merge the PR.
-3. For each of those stacks: **Compose path** `base/<app>/compose.yml`, **Additional paths**
-   `production/<app>/compose.yml`. Keep the environment variables as they are. **Pull and
-   redeploy**, check the containers as after a release, then turn GitOps updates back on.
-
-The rendered stacks are the same as before, so nothing restarts for any other reason. The
-`postgres` and `storage` stacks keep their paths; their new variables default to today's names.
-
 ## Set up staging's shared stacks (once)
 
 Create through Portainer, or through GUD if it can't:

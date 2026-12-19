@@ -47,8 +47,8 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
                        csk-database network ◀──────────────────────────┤
                        PostgreSQL: csk_hub, csk_bookie, …              │
                                                                        │
-                       https://s3.chalmerssangkor.se (through Traefik) ◀┘
-                       Garage: a bucket per app
+                      https://s3.chalmerssangkor.se (through Traefik) ◀┘
+                      Garage: a bucket per app
 ```
 
 - **The host is GUD's.** GUD runs Docker, Portainer and Traefik. Traefik terminates HTTPS on the
@@ -60,9 +60,9 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
   commit here, reviewed in a PR. Nothing deploys from a tag, a moving image tag or a published
   release alone.
 - **Images come from GHCR** (`ghcr.io/<owner>/<image>`), built by each app's release workflow.
-  GHCR makes new packages private, so Portainer pulls every image with one registry login, a
-  classic token with only `read:packages`. That avoids an extra, irreversible "make it public"
-  step for every new image, at the cost of a token someone owns and renews.
+  Every image is public, so Portainer pulls without a registry login and no token has to be
+  owned or renewed. GHCR makes a new package private, so a new image is made public once on
+  GitHub (the package's **Package settings → Change visibility**) before its first deploy.
 - **One PostgreSQL server for every app**, with a database per app (`csk_<app>`) and two roles
   each: an owner that runs migrations, and `<database>_app`, which the running app uses to read
   and write rows but not change the schema. Databases and roles are declared in the postgres

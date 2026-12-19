@@ -78,7 +78,7 @@ There are three kinds, each with its own home:
 
 | Kind | Example | Source of truth | Lives in production in |
 | --- | --- | --- | --- |
-| **Runtime** | `MOLLIE_LIVE_API_KEY`, `PUBLIC_HOST` | the app's config code and its `.env.example` | the Portainer stack, declared in `production/<app>/compose.yml` (or `base/<app>/compose.yml`) and its `stack.env.example` |
+| **Runtime** | `MOLLIE_LIVE_API_KEY`, `PUBLIC_HOST` | the app's config code and its `.env.example` | the Portainer stack, declared in `base/<app>/compose.yml` (or `infrastructure/<stack>/compose.yml`) and its `stack.env.example` |
 | **Wired by this repository** | the database URLs built from `POSTGRES_PASSWORD`, `S3_ENDPOINT` | `compose.yml` here | the Portainer stack (the passwords) and `compose.yml` (the rest) |
 | **Build time** | Hub's `VITE_VAPID_PUBLIC_KEY` | the app's release workflow (`build-args`) | the app repository's Actions variables, baked into the image |
 
@@ -89,8 +89,9 @@ There are three kinds, each with its own home:
    says where the value comes from (generated, an outside account, or derived).
 2. **In the deployment PR here**, whose *Variables* line lists what changed (below), push a commit
    before merging that:
-   - adds or changes the variable in `production/<app>/compose.yml` (or `base/<app>/compose.yml`) (`${NAME:?Set NAME}` for a
-     required one, so a missing value fails the deploy instead of starting a broken app);
+   - adds or changes the variable in `base/<app>/compose.yml` (`${NAME:?Set NAME}` for a required
+     one, so a missing value fails the deploy instead of starting a broken app). The pins files under
+     `production/` and `staging/` read no variables, and `scripts/check-env.sh` fails if they do;
    - adds it to `stack.env.example` with a comment saying what it is and where it comes from;
    - if it's a random secret, teaches `scripts/generate-secrets.sh` to generate it (its `fill`
      function).
