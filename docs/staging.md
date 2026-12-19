@@ -91,7 +91,8 @@ Each one is a stack named `<app>-staging`, Compose path `base/<app>/compose.yml`
 
 Staging Hub's issuer is `https://staging-portal.chalmerssangkor.se/api/auth`. Register each
 staging app's OIDC client there, with the same callback path as in
-[setup.md](setup.md#8-the-other-apps) on the staging host, never in production Hub.
+[setup.md](setup.md#8-the-other-apps) on the staging host, never in production Hub:
+`scripts/wizard-hub-clients.sh --staging` walks you through them.
 
 **Check** each stack as for production, then create a test organisation and admin in staging Hub.
 

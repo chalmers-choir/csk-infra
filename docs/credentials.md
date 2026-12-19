@@ -58,7 +58,8 @@ repeated in two stacks change together ([environment.md](environment.md#values-s
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | klokkylen | changing the token key signs members out |
 
 Hub sign-in clients are also secrets: each app's client ID and secret, created in Hub under
-**Admin → OIDC clients** and pasted into the app's stack. To rotate one, create a new secret for
+**Admin → OIDC clients** and pasted into the app's stack; `scripts/wizard-hub-clients.sh` walks you
+through it. To rotate one, create a new secret for
 the client in Hub, then update the app's stack.
 
 ## Outside accounts
