@@ -57,7 +57,7 @@ typed into the variable by hand is dropped the next time it runs. Add the app th
 3. **Run the script** (and with `--staging`), then update the postgres stack with the new
    `DATABASES`. `provision` logs `Ready: <database>`.
 4. In the app's Compose file, join the `csk-database` network (external) with the services that
-   query the database, add a `wait-for-db` service like the other stacks', and connect to
+   query the database, give `migrate` the other stacks' `entrypoint: *wait-for-db`, and connect to
    `postgres://<database>:<owner password>@csk-postgres:5432/<database>`; the app role is
    `<database>_app`.
 
@@ -78,7 +78,7 @@ In Portainer, open the `postgres` container's **Console** (`/bin/sh`), then
 ## Upgrades and outages
 
 Every app depends on this server: when it stops, every app's API stops working, and an app
-stack deployed meanwhile fails at `wait-for-db`. Plan around that:
+stack deployed meanwhile fails at `migrate`, after it waits two minutes. Plan around that:
 
 - **Minor versions** (17.x): the `postgres:17-alpine` tag moves. Pull and redeploy the stack at a
   quiet time; the restart takes seconds, and apps reconnect on their own or after a restart.

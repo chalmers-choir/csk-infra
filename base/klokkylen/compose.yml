@@ -28,18 +28,25 @@ x-logging: &logging
 x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
 x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
-services:
-  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
-  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
-  wait-for-db:
-    logging: *logging
-    image: postgres:17-alpine
-    restart: "no"
-    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_klokkylen && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
-    networks: [database]
-    healthcheck:
-      disable: true
+# Compose can't wait for a service in another stack, so migrate's entrypoint first waits up to two
+# minutes for the shared PostgreSQL to accept connections, using the Bun or Node.js its image
+# already has, and fails visibly if it never does. Then it runs migrate's command. An open port
+# doesn't prove PostgreSQL is ready: while it's still starting, migrate fails with PostgreSQL's
+# error, and redeploying the stack retries.
+x-wait-for-db: &wait-for-db
+  - sh
+  - -c
+  - >-
+    $$(command -v bun || command -v node) -e 'const net = require("net"); let tries = 0;
+    const attempt = () => { const socket = net.connect(5432, "csk-postgres");
+    socket.setTimeout(2000, () => socket.destroy(new Error("timeout")));
+    socket.on("connect", () => { socket.end(); process.exit(0); });
+    socket.on("error", () => { if (++tries >= 60) { console.error("csk-postgres did not answer;
+    deploy the postgres stack first"); process.exit(1); } setTimeout(attempt, 2000); }); };
+    attempt();' && exec "$$@"
+  - wait-for-db
 
+services:
   migrate:
     # Overridden by the pins file. Never published, so a stack without one fails to pull.
     image: ghcr.io/chalmers-choir/klokkylen-api:unpinned
@@ -51,9 +58,7 @@ services:
     networks: [database]
     healthcheck:
       disable: true
-    depends_on:
-      wait-for-db:
-        condition: service_completed_successfully
+    entrypoint: *wait-for-db
 
   api:
     # Overridden by the pins file. Never published, so a stack without one fails to pull.
