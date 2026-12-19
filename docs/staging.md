@@ -10,14 +10,17 @@ production's. The plan is [issue 24](https://github.com/chalmers-choir/csk-infra
 Every app keeps one Compose file for both environments and a small pins file per environment:
 
 ```text
-base/<app>/compose.yml        services, networks, health checks, labels; no image references
+base/<app>/compose.yml        services, networks, health checks, labels; placeholder images only
 base/<app>/stack.env.example  the variables, for both environments
 production/<app>/compose.yml  production's image pins
 staging/<app>/compose.yml     staging's image pins, plus a memory cap on each service
 ```
 
 Each Portainer stack uses `base/<app>/compose.yml` as its **Compose path** and its environment's
-pins file as an **Additional path**; Compose merges them. CI renders the base file with each pins
+pins file as an **Additional path**; Compose merges them. Keep that order: the pins file must come second to
+override the base file's placeholder images. Portainer checks each file on its own before merging,
+which is why the base file names an image at all (`<image>:unpinned`, a tag that's never
+published, so a stack missing its pins file fails to pull instead of running something). CI renders the base file with each pins
 file, so a broken merge fails in the PR.
 
 Names that would collide between the two environments are variables whose default is
