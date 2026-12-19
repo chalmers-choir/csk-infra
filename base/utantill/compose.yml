@@ -73,7 +73,6 @@ services:
       UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
       UTANTILL_HUB_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
       UTANTILL_HUB_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
-      UTANTILL_BOOTSTRAP_EDITOR_EMAIL: ${UTANTILL_BOOTSTRAP_EDITOR_EMAIL:-}
       # Source archives: the utantill bucket on the storage stack (docs/storage.md).
       S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}
       S3_REGION: garage

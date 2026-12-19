@@ -43,7 +43,7 @@ are the one path the apps' automated tests don't cover, so upload one file by ha
 
 - **A CORS error in the browser console:** the app's origin (`https://<PUBLIC_HOST>`, exactly,
   with no trailing slash) is missing from its entry in `STORAGE_BUCKETS`. For Chalmers Sångkör,
-  rerun `scripts/generate-secrets.sh`, which adds `https://<PUBLIC_HOST>`; for another app, add the
+  rerun `scripts/generate-secrets.sh`, which sets it to `https://<PUBLIC_HOST>`; for another app, add the
   origin in the script. Then update the storage stack.
 - **The app's server can't reach storage** (a 503 from its image or file service, or a build that
   fails reading images): apps use the public hostname even on the same host, so the host must be

@@ -86,7 +86,7 @@ staging_default() {
     postgres/POSTGRES_VOLUME) echo csk-staging-postgres-data ;;
     */TRAEFIK_ROUTER) echo "$stack-staging" ;;
     */S3_ENDPOINT) echo "https://staging-s3.$domain" ;;
-    chalmers-sangkor/HUB_ISSUER) echo "https://staging-portal.$domain/api/auth" ;;
+    */HUB_ISSUER | */*_HUB_ISSUER) echo "https://staging-portal.$domain/api/auth" ;;
     chalmers-sangkor/BOOKIE_URL) echo "https://staging-bookie.$domain" ;;
     csk-bookie/CHOIR_WEBSITE_URL) echo "https://staging.$domain" ;;
   esac
@@ -214,14 +214,9 @@ databases="${databases# }"
 
 # Buckets: each app's key comes from its own stack.
 
-# Sångkör's CORS origins: the ones already in its entry (such as a temporary host's and the final
-# one), plus https://<PUBLIC_HOST> if it's missing.
+# Sångkör's CORS origin is its PUBLIC_HOST.
 sangkor="$(env_file chalmers-sangkor)"
-origins="$(old_bucket chalmers-sangkor | cut -d, -f4- -s | tr ',' ' ')"
-host_origin="https://$(value "$sangkor" PUBLIC_HOST)"
-case " $origins " in *" $host_origin "*) ;; *) origins="$origins $host_origin" ;; esac
-origins="$(echo "$origins" | awk '{ $1 = $1; gsub(/ /, ","); print }')"
-storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),$origins"
+storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),https://$(value "$sangkor" PUBLIC_HOST)"
 utantill="$(env_file utantill)"
 storage_buckets="$storage_buckets utantill,$(value "$utantill" S3_ACCESS_KEY_ID),$(value "$utantill" S3_SECRET_ACCESS_KEY)"
 
