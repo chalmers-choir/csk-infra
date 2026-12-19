@@ -7,11 +7,11 @@
 
 services:
   migrate:
-    image: ghcr.io/chalmers-choir/klokkylen-api:0.1.3@sha256:1b20b84a6b7d6f52d2a4e9df728f702b8f27931bfd3aa9148e08d6bb369fb1ad
+    image: ghcr.io/chalmers-choir/klokkylen-api:0.2.0@sha256:00a06f4dc1063465f2f3665d207cd5c62e2e837f60ba3583971c174ed81ed694
     mem_limit: 512m
   api:
-    image: ghcr.io/chalmers-choir/klokkylen-api:0.1.3@sha256:1b20b84a6b7d6f52d2a4e9df728f702b8f27931bfd3aa9148e08d6bb369fb1ad
+    image: ghcr.io/chalmers-choir/klokkylen-api:0.2.0@sha256:00a06f4dc1063465f2f3665d207cd5c62e2e837f60ba3583971c174ed81ed694
     mem_limit: 512m
   web:
-    image: ghcr.io/chalmers-choir/klokkylen-web:0.1.3@sha256:4506494dec9b6b219a985bf8f250da8e8647e993497591897a71f06257f64ea3
+    image: ghcr.io/chalmers-choir/klokkylen-web:0.2.0@sha256:3c5097d11c9d49c54d8e1a1bfa064e2cbdcfee229845564df8b2fa4147598024
     mem_limit: 128m
