@@ -42,7 +42,6 @@ Not secrets, but setup needs them:
 | --- | --- | --- |
 | `CSK_INFRA_REPO` variable | any app repository, optional | every app already defaults to `chalmers-choir/csk-infra`. Set it only if this repository moves: `gh variable set CSK_INFRA_REPO -R <owner>/<app> --body <owner>/csk-infra`. |
 | Workflow permissions | this repository: **Settings → Actions → General** | allow GitHub Actions to create pull requests. The organisation's own Actions settings can block this, so an organisation owner may need to allow it there first. |
-| `VAPID_PUBLIC_KEY` variable | `liamcco/csk-hub` | the public half of Hub's VAPID pair, built into its web image (see below) |
 
 ## Stack secrets
 
@@ -56,7 +55,7 @@ repeated in two stacks change together ([environment.md](environment.md#values-s
 | Garage: `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | storage | change it and update the stack |
 | S3 keys: each app's entry in `STORAGE_BUCKETS`, repeated as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` | storage and the app | [storage.md](storage.md#change-or-remove-access) |
 | `BETTER_AUTH_SECRET` | csk-hub | changing it signs everyone out |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | csk-hub | the public key is built into Hub's web image, so a new pair means: set the repository variable, release Hub, then set both in the stack as you deploy that release. Existing push subscriptions stop working. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | csk-hub | change both in the stack and update it; no release needed. Existing push subscriptions stop working. |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | klokkylen | changing the token key signs members out |
 
 Hub sign-in clients are also secrets: each app's client ID and secret, created in Hub under

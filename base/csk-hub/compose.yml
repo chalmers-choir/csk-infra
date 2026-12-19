@@ -95,8 +95,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
-      # The web image has the public key built in (csk-hub's VAPID_PUBLIC_KEY repository variable);
-      # this must be the same key, so staging uses production's pair too (docs/staging.md).
+      # The API serves the public key to browsers; each environment has its own pair.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?Set VAPID_PUBLIC_KEY}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?Set VAPID_PRIVATE_KEY}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-webmaster@choir.chs.chalmers.se}

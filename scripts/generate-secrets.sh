@@ -16,9 +16,8 @@
 # Variables that are no longer in a stack's example are dropped; the old file is kept as a .bak.
 #
 # Staging generates its own value for every secret and fills in staging's hosts and names instead
-# of the examples' production defaults. Two values must equal production's and are copied from
-# .secrets/csk-hub.env, so run it for production first: csk-hub's VAPID pair (built into the web
-# image both environments run) and TRUSTED_PROXIES (the same Traefik network).
+# of the examples' production defaults. TRUSTED_PROXIES must equal production's (the same Traefik
+# network) and is copied from .secrets/<app>.env, so run it for production first.
 #
 # Needs bash and openssl. Never commit .secrets/: it's gitignored.
 
@@ -143,7 +142,6 @@ render() {
     case "$stack/$key" in
       postgres/DATABASES) new="$databases" ;;
       storage/STORAGE_BUCKETS) new="$storage_buckets" ;;
-      csk-hub/VAPID_PUBLIC_KEY | csk-hub/VAPID_PRIVATE_KEY) if $staging; then new="$(value "$out/csk-hub.env" "$key")"; else new="${old:-$(fill "$stack" "$key")}"; [ -z "$old" ] && generated="$generated $key"; fi ;;
       */TRUSTED_PROXIES) if $staging && [ -z "$old" ]; then new="$(value "$out/$stack.env" "$key")"; else new="$old"; fi ;;
       *)
         if [ -n "$old" ]; then new="$old"
@@ -155,7 +153,7 @@ render() {
         fi
         ;;
     esac
-    if [ "$key" = DATABASES ] || [ "$key" = STORAGE_BUCKETS ] || { $staging && [ "${key#VAPID_}" != "$key" ]; }; then
+    if [ "$key" = DATABASES ] || [ "$key" = STORAGE_BUCKETS ]; then
       [ -n "$old" ] && [ "$old" != "$new" ] && derived_changed="$derived_changed $key"
     fi
     [ -z "$new" ] && empty="$empty $key"
@@ -186,14 +184,12 @@ render() {
 
 if $staging; then echo "Writing $out/*-staging.env"; else echo "Writing $out/"; fi
 
-# csk-hub's VAPID pair is built into its web image, so it's generated only when both halves are
-# missing, never replaced. Staging copies production's.
-hub="$out/csk-hub.env"
+# csk-hub's VAPID pair: generated only when both halves are missing, never replaced, since a new
+# pair stops every existing push subscription.
+hub="$(env_file csk-hub)"
 hub_public="$(value "$hub" VAPID_PUBLIC_KEY)"
 hub_private="$(value "$hub" VAPID_PRIVATE_KEY)"
-if $staging; then
-  [ -n "$hub_public" ] && [ -n "$hub_private" ] || die "$hub has no VAPID key pair for staging to copy. Run $0 without --staging first."
-elif [ -z "$hub_public" ] && [ -z "$hub_private" ]; then
+if [ -z "$hub_public" ] && [ -z "$hub_private" ]; then
   new_vapid="$(vapid_pair)"
 elif [ -z "$hub_public" ] || [ -z "$hub_private" ]; then
   die "$hub has only half of the VAPID key pair. Restore the other half, or remove both to generate a new pair."
@@ -231,15 +227,6 @@ storage_buckets="$storage_buckets utantill,$(value "$utantill" S3_ACCESS_KEY_ID)
 
 render postgres infrastructure/postgres
 render storage infrastructure/storage
-
-if [ -n "$new_vapid" ]; then
-  cat <<EOF
-
-csk-hub got a new VAPID key pair. Its web image has the public key built in, so before deploying:
-  gh variable set VAPID_PUBLIC_KEY -R liamcco/csk-hub --body '${new_vapid% *}'
-then release csk-hub, so the new image carries the same key.
-EOF
-fi
 
 cat <<EOF
 
