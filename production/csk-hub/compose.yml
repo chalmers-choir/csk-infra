@@ -7,8 +7,8 @@
 
 services:
   migrate:
-    image: ghcr.io/liamcco/csk-hub-api:0.3.0@sha256:2b49ff89f755220705b3b4588f48552276c24c646e17b198099f91b61944e40a
+    image: ghcr.io/liamcco/csk-hub-api:0.3.1@sha256:231597be6b53324928ea7758df610dbbf2b5761f5305a4a50e4f0eab4c36121a
   api:
-    image: ghcr.io/liamcco/csk-hub-api:0.3.0@sha256:2b49ff89f755220705b3b4588f48552276c24c646e17b198099f91b61944e40a
+    image: ghcr.io/liamcco/csk-hub-api:0.3.1@sha256:231597be6b53324928ea7758df610dbbf2b5761f5305a4a50e4f0eab4c36121a
   web:
-    image: ghcr.io/liamcco/csk-hub-web:0.3.0@sha256:5cc23538cd7161275e581e6be97f4c384e4417fb3498c8c43a4b5e07e87cbbfa
+    image: ghcr.io/liamcco/csk-hub-web:0.3.1@sha256:4b0f893fbc03f42da5e9360ffd170846256ea054b5ee797c2a230744d1f8474f
