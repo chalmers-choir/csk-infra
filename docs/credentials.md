@@ -21,13 +21,14 @@ opens the PR with its own `GITHUB_TOKEN`.
   repository (each command prompts for the value):
 
   ```bash
-  for repo in csk-hub utantill csk-bookie klokkylen chalmers-sangkor; do
-    gh secret set CSK_INFRA_TOKEN -R liamcco/$repo
+  for repo in liamcco/csk-hub chalmers-choir/utantill chalmers-choir/csk-bookie \
+    chalmers-choir/klokkylen chalmers-choir/chalmers-sangkor; do
+    gh secret set CSK_INFRA_TOKEN -R "$repo"
   done
   ```
 
-  An app that moves to `chalmers-choir` gets it on its new repository, or an organisation secret
-  shared with the app repositories.
+  An organisation secret shared with the `chalmers-choir` app repositories works too; csk-hub,
+  still under `liamcco`, needs its own copy until it moves.
 - **Renew:** generate a new one and store it again.
 - **When it's missing or expired:** a published release logs "CSK_INFRA_TOKEN is not set", or the
   app's *Propose deployment* run fails. Nothing deploys; propose by hand
@@ -39,7 +40,7 @@ Not secrets, but setup needs them:
 
 | Setting | Where | Value |
 | --- | --- | --- |
-| `CSK_INFRA_REPO` variable | each app repository | `chalmers-choir/csk-infra`: `gh variable set CSK_INFRA_REPO -R liamcco/<app> --body chalmers-choir/csk-infra`. Apps fall back to `liamcco/csk-infra` without it; the shared workflow's default is already right. |
+| `CSK_INFRA_REPO` variable | any app repository, optional | every app already defaults to `chalmers-choir/csk-infra`. Set it only if this repository moves: `gh variable set CSK_INFRA_REPO -R <owner>/<app> --body <owner>/csk-infra`. |
 | Workflow permissions | this repository: **Settings → Actions → General** | allow GitHub Actions to create pull requests. The organisation's own Actions settings can block this, so an organisation owner may need to allow it there first. |
 | `VAPID_PUBLIC_KEY` variable | `liamcco/csk-hub` | the public half of Hub's VAPID pair, built into its web image (see below) |
 

@@ -33,15 +33,14 @@ Ask for these first. Nothing below works without them.
    shared ones matching ([scripts/README.md](../scripts/README.md)). If it made a new VAPID pair
    for Hub, do what it prints before deploying Hub.
 2. **Create the GitHub tokens and settings** listed under *GitHub* in
-   [credentials.md](credentials.md): the registry token for Portainer, `CSK_INFRA_TOKEN` and
-   `CSK_INFRA_REPO` in each app repository, and permission for this repository's Actions to open
-   PRs.
+   [credentials.md](credentials.md): `CSK_INFRA_TOKEN` in each app repository, and permission for
+   this repository's Actions to open PRs.
 3. **Copy everything to the password manager**, with each credential's owner and expiry date.
 
-## 3. Portainer: Git source and registry
+## 3. Portainer: Git source
 
 **App Delivery → Sources → Add new** ("Add a new Git Repository source"). Sources only adds Git
-repositories; the registry is under Registries.
+repositories. No registry is needed: every image is public.
 
 | Field | Value |
 | --- | --- |
@@ -54,20 +53,6 @@ repositories; the registry is under Registries.
 
 Portainer tests the connection at the bottom of the form. Choose **Continue**, pick
 **Administrators** on the access step, then **Create**. Every stack uses this one source.
-
-**Registries → Add registry** (under *Administration* or *Settings*, depending on the version):
-
-| Field | Value |
-| --- | --- |
-| Provider | **GitHub** (GitHub container registry) if offered, otherwise **Custom registry** with URL `ghcr.io` |
-| Name | `ghcr-liamcco` |
-| Username | `liamcco` |
-| Personal Access Token / Password | the registry token |
-| Organisation registry | off: the images are under the user `liamcco` |
-
-Add only one ghcr.io registry: with several, Docker can pick the wrong credentials. Public images
-pull even without a working login, so check the login with a stack whose images are private, such
-as `csk-bookie`.
 
 ## 4. How to create a stack
 
@@ -84,15 +69,13 @@ Repository**:
 | GitOps updates | on, mechanism **Polling**, fetch interval `5m` |
 | Re-pull image | off: images are pinned by digest, so a new release is a new commit |
 | Force redeployment | off: Portainer redeploys only when the repository changes |
-| Registry (if asked) | `ghcr-liamcco` |
 
 **Environment variables:** **Load variables from .env file** with the stack's
 `.secrets/<stack>.env`, then fill in anything still empty that the stack's `stack.env.example`
 marks as required. Then **Deploy the stack**.
 
-If a pull fails with "denied" or "unauthorized", Portainer pulled without the login: check that
-the registry exists, that its token hasn't expired, and that its owner can see the package on
-GitHub.
+If a pull fails with "denied" or "unauthorized", the image's package is private: make it public
+on GitHub (**Package settings → Change visibility**) and deploy again.
 
 ## 5. The shared PostgreSQL
 
