@@ -1,0 +1,115 @@
+# After a deployment, waits for each changed stack to serve the release its pins file names, loads
+# its front page, and comments the result on the PR that deployed it (scripts/check-deployment.sh).
+#
+# A production deployment is a person merging a PR, which pushes to main. Staging's PRs are merged
+# by the Propose deployment workflow with GITHUB_TOKEN, and those pushes start no workflows, so
+# staging is checked when that workflow finishes instead. Run it by hand from the Actions tab.
+
+name: Check deployment
+
+on:
+  push:
+    branches: [main]
+    paths: ["production/*/compose.yml", "staging/*/compose.yml"]
+  workflow_run:
+    workflows: [Propose deployment]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [production, staging]
+        required: true
+      app:
+        type: choice
+        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  stacks:
+    name: Stacks to check
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      stacks: ${{ steps.changed.outputs.stacks }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          APP: ${{ inputs.app }}
+          # When Propose deployment started, so only staging commits it made count.
+          SINCE: ${{ github.event.workflow_run.run_started_at }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            workflow_dispatch) files="$ENVIRONMENT/$APP/compose.yml" ;;
+            push) files="$(git diff --name-only "$BEFORE" HEAD -- 'production/*/compose.yml' 'staging/*/compose.yml')" ;;
+            workflow_run) files="$(git log --since="$SINCE" --name-only --format= -- 'staging/*/compose.yml')" ;;
+          esac
+          # [{"environment":"production","app":"csk-hub"}, …]
+          stacks="$(printf '%s\n' "$files" | sort -u | awk -F/ 'NF == 3 { print $1 "\t" $2 }' |
+            jq -Rnc '[inputs | select(length > 0) | split("\t") | {environment: .[0], app: .[1]}]')"
+          echo "stacks=$stacks" >> "$GITHUB_OUTPUT"
+          echo "Checking: $stacks"
+
+  check:
+    name: ${{ matrix.stack.environment }} ${{ matrix.stack.app }}
+    needs: stacks
+    if: needs.stacks.outputs.stacks != '[]' && needs.stacks.outputs.stacks != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(needs.stacks.outputs.stacks) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - id: check
+        env:
+          ENVIRONMENT: ${{ matrix.stack.environment }}
+          APP: ${{ matrix.stack.app }}
+        run: |
+          set -o pipefail
+          scripts/check-deployment.sh "$ENVIRONMENT" "$APP" 2>&1 | tee check.log
+
+      - name: Comment on the deployment PR
+        if: always() && steps.check.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: ${{ matrix.stack.environment }}
+          APP: ${{ matrix.stack.app }}
+          OUTCOME: ${{ steps.check.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # The PR that last changed this pins file.
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$ENVIRONMENT/$APP/compose.yml&sha=main&per_page=1" -q '.[0].sha')"
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].number // empty')"
+          [ -n "$pr" ] || { echo "No PR for $commit; not commenting."; exit 0; }
+          if [ "$OUTCOME" = success ]; then mark="✅"; else mark="❌"; fi
+          {
+            echo "$mark **Deployment check, $ENVIRONMENT $APP:** $(tail -n 1 check.log)"
+            echo
+            echo '```text'
+            cat check.log
+            echo '```'
+            echo
+            echo "[Workflow run]($RUN_URL)"
+          } > comment.md
+          gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body-file comment.md

@@ -20,7 +20,8 @@ The tag decides where a release goes:
   while staging runs `v0.4.0-rc.1` goes to production only.
 - Staging deploys without review: the workflow opens a PR changing `staging/<app>/compose.yml`
   and merges it itself, and Portainer's staging stack deploys it on its next poll
-  ([staging.md](staging.md)). The steps below are for production.
+  ([staging.md](staging.md)). *Check deployment* checks it as it does production (step 8) and
+  comments on that PR. The steps below are for production.
 
 ## The flow
 
@@ -33,7 +34,7 @@ The tag decides where a release goes:
 | 5. Deployment PR | this repository | **no person:** the app's *Propose deployment* workflow starts this repository's [propose-deployment.yml](../.github/workflows/propose-deployment.yml), which opens the PR as `github-actions[bot]` | Checks the image references (allowed owner, the app's own images, the right version, pinned by digest; [pin-release.sh](../scripts/pin-release.sh)), deploys them to staging if they're newer, and for a real release changes only that app's image pins in `production/<app>/compose.yml` and opens or updates the PR `Deploy <app> <version>`. It says whether the release changed migrations since the previous real release. |
 | 6. Review and merge | this repository | a csk-infra maintainer, not the person who released, where possible | Reads the release notes, prepares any configuration first ([environment.md](environment.md#adding-changing-or-removing-a-variable)), and merges at a quiet time: not during a concert or ticket sale. **Merging is the go-ahead for production.** |
 | 7. Deploy | Portainer | Portainer | Its next poll (within five minutes) sees the commit and redeploys that stack: `migrate`, which waits for PostgreSQL, then the app. To deploy at once: open the stack, **Pull and redeploy**. |
-| 8. Check | the site | whoever merged | The stack's containers run, `migrate` exited 0, the site loads, you can sign in, and one real user journey works. If not, roll back. |
+| 8. Check | the site | the *Check deployment* workflow, then whoever merged | The [workflow](../.github/workflows/check-deployment.yml) waits up to 20 minutes for `https://<host>/api/health` to report the new version, loads the front page, and comments ✅ or ❌ on the deployment PR ([check-deployment.sh](../scripts/check-deployment.sh)). Then you check that you can sign in and one real user journey works. If not, roll back. |
 
 Every workflow step is a script, so the whole path runs from your own machine too
 ([emergency.md](emergency.md)).

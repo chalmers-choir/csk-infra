@@ -128,7 +128,7 @@ The other apps sign in through Hub, so it comes first.
    bun cli.js admin bootstrap --email you@example.org --name "Your Name" --yes
    ```
 
-5. **Check:** `https://portal.chalmerssangkor.se/api/auth/ok` answers `{"ok":true}`, you can sign
+5. **Check:** `https://portal.chalmerssangkor.se/api/health` answers `{"status":"ok",…}`, you can sign
    in, and refreshing a deep link works.
 6. **Prove GitOps works:** merge a docs-only commit here and check that csk-hub doesn't restart
    (its containers' uptime keeps counting).
