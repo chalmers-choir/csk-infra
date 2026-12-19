@@ -158,10 +158,11 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
   few minutes (the container shows *starting*); on a fresh database the site is empty until
   content is imported. While the site still runs on Vercel, use a temporary `PUBLIC_HOST` and
   point `chalmerssangkor.se` here only once this stack has the content. It stores media in its
-  bucket ([storage.md](storage.md#connect-chalmers-sångkör)).
+  bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
 - **Bookie** needs Mollie keys and SMTP before it sells tickets
   ([credentials.md](credentials.md#outside-accounts)). Leave every `SMTP_*` empty until the mail
-  server is ready: `SMTP_PORT` on its own stops the API.
+  server is ready: until `SMTP_SERVER`, `SMTP_PORT` and both `TICKET_*` values are set, ticket mail
+  stays off and deliveries wait in a queue.
 
 ## 9. Adding a new app later
 
@@ -173,6 +174,7 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
    `PUBLIC_HOST`. Add it to the app list and image list in
    `.github/workflows/propose-deployment.yml`, and to the stack list in
    `scripts/generate-secrets.sh`.
-3. Its database: an entry in the postgres stack's `DATABASES` ([postgres.md](postgres.md#give-an-app-a-database)).
-   If it stores files, a bucket ([storage.md](storage.md#give-an-app-a-bucket)).
+3. Its database: a line in the stack list of `scripts/generate-secrets.sh`, which adds it to
+   `DATABASES` ([postgres.md](postgres.md#give-an-app-a-database)). If it stores files, a bucket
+   ([storage.md](storage.md#give-an-app-a-bucket)).
 4. Then step 8 for the stack itself.

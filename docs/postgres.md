@@ -45,19 +45,27 @@ to run again.
 
 ## Give an app a database
 
-1. Add `<database>,<owner password>` to `DATABASES`, or
-   `<database>,<owner password>,<app password>` if the app runs migrations as a separate job and
-   its server can do with read and write access to rows. Name the database `csk_<app>`.
-2. **Update the stack.** `provision` logs `Ready: <database>`.
-3. In the app's Compose file, join the `csk-database` network (external) with the services that
+`scripts/generate-secrets.sh` rebuilds `DATABASES` from the app files on every run, so an entry
+typed into the variable by hand is dropped the next time it runs. Add the app there instead:
+
+1. **In `scripts/generate-secrets.sh`:** add the app to the stack list at the top with its
+   database, named `csk_<app>`.
+2. **In the app's `stack.env.example`:** `POSTGRES_PASSWORD`, plus `POSTGRES_APP_PASSWORD` if the
+   app runs migrations as a separate job and its server can do with read and write access to rows.
+   Without an app password the entry has no `<database>_app` role.
+3. **Run the script** (and with `--staging`), then update the postgres stack with the new
+   `DATABASES`. `provision` logs `Ready: <database>`.
+4. In the app's Compose file, join the `csk-database` network (external) with the services that
    query the database, add a `wait-for-db` service like the other stacks', and connect to
    `postgres://<database>:<owner password>@csk-postgres:5432/<database>`; the app role is
    `<database>_app`.
 
 ## Rotate a password
 
-Change it in `DATABASES` and update the postgres stack: the role now has the new password and the
-app can't connect until its stack has it too. Then change it in the app's stack and update that.
+Empty the password in the app's `.secrets` file and rerun `scripts/generate-secrets.sh`: it
+generates a new one and rebuilds `DATABASES`. Update the postgres stack first: the role now has the
+new password and the app can't connect until its stack has it too. Then change it in the app's
+stack and update that.
 Expect a minute of failed connections between the two; do it at a quiet time.
 
 ## Connect by hand

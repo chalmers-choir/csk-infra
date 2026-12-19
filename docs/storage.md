@@ -13,8 +13,9 @@ Every app that stores files follows the same convention:
 - **Buckets are declared**, not clicked: each is an entry in the stack's `STORAGE_BUCKETS`, and the
   `setup` job creates whatever is missing on every deploy. It never deletes anything.
 - **The same five variables in every app:** `S3_ENDPOINT` (`https://s3.chalmerssangkor.se`),
-  `S3_REGION` (`garage`), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Use
-  path-style addressing (`https://<endpoint>/<bucket>/<key>`).
+  `S3_REGION` (`garage`), `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. The region
+  and bucket are fixed in the app's `compose.yml`; the keys, and the endpoint if it isn't the
+  default, are stack variables. Use path-style addressing (`https://<endpoint>/<bucket>/<key>`).
 - **Objects are private.** The app checks access, then streams the object or redirects to a
   short-lived presigned download URL.
 - **Browsers upload with presigned PUT URLs.** The app checks the user and the file, signs a URL
@@ -35,73 +36,49 @@ Every app that stores files follows the same convention:
 - **Traefik's 404, or no certificate:** DNS for `S3_HOST` doesn't point at the host yet, or the
   garage container isn't on `traefik_proxy`.
 
-## Connect Chalmers Sångkör
+## If uploads fail
 
-In this order:
+Check these once whenever an app starts storing files. Browser uploads through Traefik and CORS
+are the one path the apps' automated tests don't cover, so upload one file by hand.
 
-1. The `storage` stack is running and its check passes (above).
-2. Release Sångkör (the first release after v0.0.2 stores media in S3) and publish it. Its
-   deployment PR here pins the new image.
-3. Before merging that PR, set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in the
-   chalmers-sangkor stack, from `.secrets/chalmers-sangkor.env`. Endpoint, region and bucket are
-   already in its compose file, which no longer passes `BLOB_READ_WRITE_TOKEN`: delete it from
-   the stack.
-4. Merge. The container builds the site (a few minutes), reading every published image from
-   storage: a fresh database has none, so this can't fail on images yet.
-5. In the site's admin, upload one image. It must reach **ready**. That proves the browser's
-   upload through Traefik and CORS, the one path the automated tests don't cover.
-
-If the upload fails:
-
-- **In the browser console, a CORS error:** the site's origin (`https://<PUBLIC_HOST>`, exactly,
-  with no trailing slash) is missing from the `chalmers-sangkor` entry in `STORAGE_BUCKETS`.
-  Add it and update the storage stack.
-- **"Bildtjänsten kunde inte slutföra åtgärden" (503), or the build fails reading images:** the
-  site's server can't reach storage. Apps use the public hostname even on the same host, so the
-  host must be able to reach its own public address (hairpin NAT). Check from the host:
+- **A CORS error in the browser console:** the app's origin (`https://<PUBLIC_HOST>`, exactly,
+  with no trailing slash) is missing from its entry in `STORAGE_BUCKETS`. For Chalmers Sångkör,
+  rerun `scripts/generate-secrets.sh`, which adds `https://<PUBLIC_HOST>`; for another app, add the
+  origin in the script. Then update the storage stack.
+- **The app's server can't reach storage** (a 503 from its image or file service, or a build that
+  fails reading images): apps use the public hostname even on the same host, so the host must be
+  able to reach its own public address (hairpin NAT). Check from the host:
   `docker run --rm --network traefik_proxy curlimages/curl -sI https://s3.chalmerssangkor.se/`
   should answer with an HTTP status, not hang. If it hangs, ask GUD whether hairpin NAT can be
   enabled; otherwise point that host name at Traefik inside Docker (an `extra_hosts` entry), which
   is a change to this repository.
-- **403 when uploading:** the key in the site's stack doesn't match its `STORAGE_BUCKETS` entry.
-
-## Connect Utantill
-
-Utantill keeps uploaded source archives (`sources/<sha256>.zip`) in its bucket; its server reads and
-writes them, so the entry has no CORS origins. Releases before the S3 move kept them on the
-stack's `blobs` volume. In this order:
-
-1. **Check for existing files** before deploying the S3 release: open the current utantill `app`
-   container's **Console** and run `ls -la /app/.data/blobs/sources`. If it's missing or empty,
-   there is nothing to copy; skip step 4.
-2. The `utantill` entry is in the storage stack's `STORAGE_BUCKETS` (`scripts/generate-secrets.sh`
-   adds it), and the storage stack has been updated since. Set `S3_ACCESS_KEY_ID` and
-   `S3_SECRET_ACCESS_KEY` in the utantill stack to that entry's key id and secret.
-3. Merge the deployment PR that pins the S3 release. It also runs migrations with
-   `bun run db:migrate`: the image runs on Bun and has no `npm`.
-4. **Only if step 1 found files:** copy them into the bucket under the same keys before anyone
-   uploads again, for example from a one-off container that mounts the old volume (Portainer
-   names it `utantill_blobs`):
-   `docker run --rm -v utantill_blobs:/data:ro -e AWS_ACCESS_KEY_ID=<key id> -e AWS_SECRET_ACCESS_KEY=<secret> amazon/aws-cli s3 cp --recursive /data/sources s3://utantill/sources --endpoint-url https://s3.chalmerssangkor.se --region garage`.
-   That needs host access; ask GUD if Portainer won't create the container. Removing the volume
-   from the compose file leaves the volume itself on the host, so the files wait until copied.
-5. As an editor, open a song's source archive download. It comes from the bucket now.
+- **403 when uploading or reading:** the key in the app's stack doesn't match its
+  `STORAGE_BUCKETS` entry.
 
 ## Give an app a bucket
 
-1. Generate a key: `echo "GK$(openssl rand -hex 12),$(openssl rand -hex 32)"`.
-2. Add `<app>,<key id>,<secret>` to the storage stack's `STORAGE_BUCKETS` (entries are separated
-   by spaces). If the app's browsers upload directly, append its origins, such as
-   `,https://chalmerssangkor.se`.
-3. **Update the stack** in Portainer. The `setup` container runs again and logs the new bucket.
-4. In the app's stack set `S3_ENDPOINT=https://s3.chalmerssangkor.se`, `S3_REGION=garage`,
-   `S3_BUCKET=<app>`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+`scripts/generate-secrets.sh` rebuilds `STORAGE_BUCKETS` from the app files on every run, so an
+entry typed into the variable by hand is dropped the next time it runs. Add the app there instead:
+
+1. **In the app's `base/<app>/compose.yml`:** pass `S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}`,
+   `S3_REGION: garage`, `S3_BUCKET: <app>`, and `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` as
+   required variables (`${NAME:?Set NAME}`), as `base/utantill/compose.yml` does. List the three
+   variables in its `stack.env.example`.
+2. **In `scripts/generate-secrets.sh`:** add the app's entry to the `STORAGE_BUCKETS` part near the
+   end, with CORS origins only if its browsers upload directly. The script generates the key
+   (`GK` + 24 hex digits, and a 64-hex secret) the first time.
+3. **Run the script** (and with `--staging`), then update the storage stack first: its `setup`
+   container runs again and logs the new bucket. Then set the keys in the app's stack.
 
 ## Change or remove access
 
-- **CORS origins:** edit the entry and update the stack. Setup replaces the bucket's origins.
-- **Rotate a key:** setup only adds keys. Replace the entry's key with a new one, update the
-  storage stack and then the app, and delete the old key.
+- **CORS origins:** for Chalmers Sångkör, edit its entry in `.secrets/storage.env` (the script
+  keeps the origins already there); for another app, change them in the script. Rerun it and update
+  the stack. Setup replaces the bucket's origins.
+- **Rotate a key:** setup only adds keys. Empty `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in
+  the app's `.secrets` file and rerun `scripts/generate-secrets.sh`, which generates a new key and
+  rebuilds the entry. For Utantill, also delete its entry from `.secrets/storage.env`: the script
+  adopts the key it finds there. Update the storage stack and then the app, and delete the old key.
 - **Removing an entry** from `STORAGE_BUCKETS` deletes nothing. Delete a bucket deliberately, and
   only after backing it up; Garage refuses to delete a bucket that still has objects.
 
