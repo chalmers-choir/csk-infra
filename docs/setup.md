@@ -139,7 +139,9 @@ Hub sends no email until SMTP is set: with `EMAIL_MODE=log` it writes invites to
 ## 8. The other apps
 
 Create each as in step 4, add its DNS record as in step 7, and then its Hub sign-in client: in
-Hub, **Admin → OIDC clients**, a client with the callback `https://<host><callback>`. Until then
+Hub, **Admin → OIDC clients**, a client with the callback `https://<host><callback>`.
+`scripts/wizard-hub-clients.sh` walks you through all four and writes the values to `.secrets/`
+([scripts/README.md](../scripts/README.md#wizard-hub-clientssh)). Until then
 each app runs with sign-in turned off, so leave its issuer, client ID and secret empty: Utantill,
 Klokkylen and Bookie refuse to start with only some of them, and their API then stays
 *unhealthy*. Once the client exists, set all three in the app's stack (the issuer is
@@ -148,9 +150,9 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
 | Stack | Compose path (additional path: `production/<app>/compose.yml`) | Host | Hub client callback |
 | --- | --- | --- | --- |
 | `utantill` | `base/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
-| `klokkylen` | `base/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, plus its `klokkylen-access` claim group |
-| `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
-| `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
+| `klokkylen` | `base/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, Basic profile and Klokkylen access control |
+| `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback`, Basic profile and Bookie access control |
+| `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash), Basic profile and Website access control |
 
 **Check** each: `migrate` exits with code 0, then the app starts.
 
