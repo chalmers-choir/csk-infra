@@ -132,13 +132,13 @@ scripts/wizard-hub-clients.sh --staging  # staging Hub, .secrets/<app>-staging.e
 ```
 
 Run `generate-secrets.sh` first: the wizard reads each app's `PUBLIC_HOST` and Hub's host from those
-files. It needs a terminal and a Hub Admin account.
+files. It needs a terminal, a Hub Admin account, and a Hub release with Utantill access control
+(liamcco/csk-hub#31).
 
 - **Running it again is safe.** An app that already has a client in its file is skipped unless you
   ask to replace it. Leave an app's ID and secret empty to skip it; it keeps running with sign-in
   off.
-- **It writes only the client's variables**, plus Utantill's `UTANTILL_BOOTSTRAP_EDITOR_EMAIL` if
-  you give one. Written values move to the end of the file; the next `generate-secrets.sh` run puts
+- **It writes only the client's variables.** Written values move to the end of the file; the next `generate-secrets.sh` run puts
   them back in the example's order.
 - **It ends with what's left:** the stacks to update in Portainer and the values to copy to the
   password manager. Nothing reaches Portainer until you update the stack.
@@ -147,7 +147,7 @@ What each client needs, which the wizard shows:
 
 | App | Callback | Can read | Access control |
 | --- | --- | --- | --- |
-| Utantill | `/api/auth/callback` | nothing (Email address with a bootstrap editor) | none yet: Hub has no Utantill roles |
+| Utantill | `/api/auth/callback` | nothing | Utantill access control |
 | Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen access control |
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie access control |
 | Chalmers Sångkör | `/api/admin/oidc/callback/` (with the slash) | Basic profile | Website access control |
