@@ -26,10 +26,10 @@ mkdir -p "$out"
 # Stack name, its folder, and its database (- for none).
 stacks="
 csk-hub base/csk-hub csk_hub
-csk-bookie production/csk-bookie csk_bookie
-klokkylen production/klokkylen csk_klokkylen
-utantill production/utantill csk_utantill
-chalmers-sangkor production/chalmers-sangkor csk_sangkor
+csk-bookie base/csk-bookie csk_bookie
+klokkylen base/klokkylen csk_klokkylen
+utantill base/utantill csk_utantill
+chalmers-sangkor base/chalmers-sangkor csk_sangkor
 postgres infrastructure/postgres -
 storage infrastructure/storage -
 "

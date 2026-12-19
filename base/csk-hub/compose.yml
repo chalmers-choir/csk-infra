@@ -1,8 +1,8 @@
-# CSK Hub stack for Portainer, shared by production and staging: Stacks → Add stack → Repository,
-# Compose path base/csk-hub/compose.yml, plus the environment's pins file as an additional path:
-# production/csk-hub/compose.yml or staging/csk-hub/compose.yml. Compose merges the two. Set the
-# variables in stack.env.example under the stack's "Environment variables". See docs/setup.md and
-# docs/staging.md.
+# CSK Hub stack for Portainer, shared by production and staging: Stacks → Add stack →
+# Repository, Compose path base/csk-hub/compose.yml, plus the environment's pins file as an
+# additional path: production/csk-hub/compose.yml or staging/csk-hub/compose.yml. Compose merges
+# the two. Set the variables in stack.env.example under the stack's "Environment variables". See
+# docs/setup.md and docs/staging.md.
 #
 # This file has no image references. The pins files set `image` on every service that runs Hub
 # (migrate, api, web), pinned by digest. Deploying a release = changing a pins file: a reviewed PR

@@ -1,14 +1,13 @@
 # Staging
 
-Staging runs an app's releases on GUD's host before production gets them, with resources of its
-own: its own PostgreSQL, hostnames and secrets. It shares only the host and GUD's Traefik with
-production. The plan for every app is [issue 24](https://github.com/chalmers-choir/csk-infra/issues/24); CSK Hub comes first, because the other apps sign
-in through it.
+Staging runs each app's releases on GUD's host before production gets them, with resources of its
+own: its own PostgreSQL, object storage, CSK Hub, hostnames and secrets. It shares only the host
+and GUD's Traefik with production, and holds seed and test data only, never a copy of
+production's. The plan is [issue 24](https://github.com/chalmers-choir/csk-infra/issues/24).
 
 ## How a stack is split
 
-An app with staging keeps one Compose file for both environments and a small pins file per
-environment:
+Every app keeps one Compose file for both environments and a small pins file per environment:
 
 ```text
 base/<app>/compose.yml        services, networks, health checks, labels; no image references
@@ -22,62 +21,90 @@ pins file as an **Additional path**; Compose merges them. CI renders the base fi
 file, so a broken merge fails in the PR.
 
 Names that would collide between the two environments are variables whose default is
-production's: `DATABASE_NETWORK` (the database network) and `TRAEFIK_ROUTER` (the router name on
-GUD's Traefik). Production leaves them empty.
+production's: `DATABASE_NETWORK` (the database network), `TRAEFIK_ROUTER` (the router name on
+GUD's Traefik) and, for the postgres stack, `POSTGRES_VOLUME`. Production leaves them empty.
 
-## Move an existing production stack to base + pins
+## Move the production stacks to base + pins (once)
 
-Merging the split changes the file the production stack points at, and Portainer's next poll
-would redeploy it with only the pins file. So:
+Merging the split changes the file each app's production stack points at, and Portainer's next
+poll would redeploy it with only the pins file. So:
 
-1. In Portainer, open the app's stack and turn **GitOps updates** off.
+1. In Portainer, turn **GitOps updates** off on the `csk-hub`, `csk-bookie`, `klokkylen`,
+   `utantill` and `chalmers-sangkor` stacks.
 2. Merge the PR.
-3. Edit the stack: **Compose path** `base/<app>/compose.yml`, **Additional paths**
-   `production/<app>/compose.yml`. Keep the environment variables as they are.
-4. **Pull and redeploy**, check the containers as after a release, then turn GitOps updates back on.
+3. For each of those stacks: **Compose path** `base/<app>/compose.yml`, **Additional paths**
+   `production/<app>/compose.yml`. Keep the environment variables as they are. **Pull and
+   redeploy**, check the containers as after a release, then turn GitOps updates back on.
 
-The rendered stack is the same as before, so nothing restarts for any other reason.
+The rendered stacks are the same as before, so nothing restarts for any other reason. The
+`postgres` and `storage` stacks keep their paths; their new variables default to today's names.
 
-## Set up staging's PostgreSQL (once)
+## Set up staging's shared stacks (once)
 
-On the host, through GUD if Portainer can't:
+Create through Portainer, or through GUD if it can't:
 
 ```bash
 docker volume create csk-staging-postgres-data
 docker network create --internal csk-staging-database
 ```
 
-Then a stack named `postgres-staging`, as in [setup.md](setup.md#4-how-to-create-a-stack), Compose
-path `infrastructure/postgres/compose.yml`, with:
+**DNS:** each staging host below points where its production host does.
+
+| Host | Stack |
+| --- | --- |
+| `staging-s3.chalmerssangkor.se` | `storage-staging` |
+| `staging-portal.chalmerssangkor.se` | `csk-hub-staging` |
+| `staging-bookie.chalmerssangkor.se` | `csk-bookie-staging` |
+| `staging-klokkylen.chalmerssangkor.se` | `klokkylen-staging` |
+| `staging-utantill.chalmerssangkor.se` | `utantill-staging` |
+| `staging.chalmerssangkor.se` | `chalmers-sangkor-staging` |
+
+**`postgres-staging`**, as in [setup.md](setup.md#4-how-to-create-a-stack), Compose path
+`infrastructure/postgres/compose.yml`:
 
 - `POSTGRES_VOLUME=csk-staging-postgres-data`, `DATABASE_NETWORK=csk-staging-database`
 - its own `POSTGRES_ADMIN_PASSWORD`
-- `DATABASES` with an entry for each app staging runs, such as `csk_hub,<owner>,<app>`, every
-  password new (`openssl rand -hex 32`)
+- `DATABASES` with an entry for each app, the same database names as production, every password
+  new (`openssl rand -hex 32`)
 
 Its server answers as `csk-postgres` only on `csk-staging-database`, so apps need no other name.
 
-## Set up Hub's staging stack
+**`storage-staging`**, Compose path `infrastructure/storage/compose.yml`:
 
-1. **DNS:** `staging-portal.chalmerssangkor.se`, pointing where `portal.chalmerssangkor.se` does.
-2. **The `csk-hub-staging` stack:** Compose path `base/csk-hub/compose.yml`, additional path
-   `staging/csk-hub/compose.yml`. Variables, per `base/csk-hub/stack.env.example`:
-   - `PUBLIC_HOST=staging-portal.chalmerssangkor.se`
-   - `DATABASE_NETWORK=csk-staging-database`, `TRAEFIK_ROUTER=csk_hub_staging`
-   - `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`: the `csk_hub` entry in `postgres-staging`
-   - a new `BETTER_AUTH_SECRET`
-   - **production's `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.** The web image has the public key
-     built in, and staging runs the same image. Staging's subscriptions live in its own database,
-     so it can only push to browsers that subscribed on staging.
-   - `TRUSTED_PROXIES`: the same subnet as production
-   - `EMAIL_MODE=log`, or SMTP to a test inbox only. Staging never emails members.
-3. **Check** as for production ([setup.md](setup.md#7-csk-hub)), then create a test organisation
-   and admin. Staging holds seed and test data only, never a copy of production's.
+- `S3_HOST=staging-s3.chalmerssangkor.se`, `TRAEFIK_ROUTER=storage-staging`
+- its own `GARAGE_RPC_SECRET` and `GARAGE_ADMIN_TOKEN`
+- `STORAGE_BUCKETS` with new keys for `chalmers-sangkor` (CORS origin
+  `https://staging.chalmerssangkor.se`) and `utantill`. Its volumes belong to the stack, so they're
+  separate from production's already.
 
-Apps in staging register their OIDC clients in staging Hub, never in production Hub.
+## Set up each app's staging stack
+
+Each one is a stack named `<app>-staging`, Compose path `base/<app>/compose.yml`, additional path
+`staging/<app>/compose.yml`. Bring up Hub first: the other apps sign in through it. For every app:
+
+- `PUBLIC_HOST`: its staging host from the table above
+- `DATABASE_NETWORK=csk-staging-database`, `TRAEFIK_ROUTER=<app>-staging`
+- `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`: its entry in `postgres-staging`
+- every other secret new, except where the table below says otherwise
+- `TRUSTED_PROXIES`, where the app has it: the same subnet as production
+
+| Stack | What differs from production |
+| --- | --- |
+| `csk-hub-staging` | **Production's `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`**: the web image has the public key built in, and staging runs the same image. Staging's subscriptions live in its own database, so it only pushes to browsers that subscribed on staging. `EMAIL_MODE=log`, or SMTP to a test inbox only. |
+| `csk-bookie-staging` | Hub client and issuer from staging Hub. **No `MOLLIE_LIVE_API_KEY`**, only the test key. `CHOIR_WEBSITE_URL=https://staging.chalmerssangkor.se`. SMTP empty, or a test inbox. |
+| `klokkylen-staging` | Hub client and issuer from staging Hub. |
+| `utantill-staging` | Hub client and issuer from staging Hub. `S3_ENDPOINT=https://staging-s3.chalmerssangkor.se` and the `utantill` key from `storage-staging`. |
+| `chalmers-sangkor-staging` | `HUB_ISSUER` and client from staging Hub. `BOOKIE_URL=https://staging-bookie.chalmerssangkor.se`. `S3_ENDPOINT=https://staging-s3.chalmerssangkor.se` and the `chalmers-sangkor` key from `storage-staging`. PostHog empty. |
+
+Staging Hub's issuer is `https://staging-portal.chalmerssangkor.se/api/auth`. Register each
+staging app's OIDC client there, with the same callback path as in
+[setup.md](setup.md#8-the-other-apps) on the staging host, never in production Hub.
+
+**Check** each stack as for production, then create a test organisation and admin in staging Hub.
 
 ## Deploying to staging
 
-Until the deploy workflows learn the staging rule ([issue 24](https://github.com/chalmers-choir/csk-infra/issues/24)), update the pins in
+Until the deploy workflows learn the staging rule
+([issue 24](https://github.com/chalmers-choir/csk-infra/issues/24)), update the pins in
 `staging/<app>/compose.yml` by hand in a PR. A test release (`vX.Y.Z-rc.N`) publishes images like
 a real one; its draft GitHub Release lists the pinned references.

@@ -24,7 +24,7 @@ included:
 
 | File | From |
 | --- | --- |
-| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `production/<app>/stack.env.example` (`base/csk-hub/` for Hub) |
+| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `base/<app>/stack.env.example` |
 | `postgres.env` | `infrastructure/postgres/stack.env.example` |
 | `storage.env` | `infrastructure/storage/stack.env.example` |
 
@@ -95,10 +95,11 @@ run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.
 scripts/check-env.sh
 ```
 
-For every stack under `infrastructure/` and `production/`, compares the variables its
+For every stack under `infrastructure/` and `base/`, compares the variables its
 `compose.yml` reads (`${NAME}`, `${NAME:-…}`, `${NAME:?…}`; `$$` is ignored, since it's a literal
 dollar for a container's own shell) with the names its `stack.env.example` lists. It fails if
-either has one the other doesn't, naming them, and prints `✓ <stack>` for each stack that agrees.
+either has one the other doesn't, naming them, and prints `✓ <stack>` for each stack that agrees. The pins files under `production/` and
+`staging/` must read no variables of their own.
 
 It keeps the examples complete, which `generate-secrets.sh` and Portainer's setup both depend on.
 The *Checks* workflow (`.github/workflows/checks.yml`) runs it on every pull request and on

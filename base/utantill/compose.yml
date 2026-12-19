@@ -1,0 +1,97 @@
+# Utantill stack for Portainer, shared by production and staging: Stacks → Add stack → Git
+# Repository, Compose path base/utantill/compose.yml, plus the environment's pins file as an
+# additional path: production/utantill/compose.yml or staging/utantill/compose.yml. Compose merges
+# the two. Set the variables in stack.env.example under the stack's "Environment variables". See
+# docs/setup.md and docs/staging.md.
+#
+# The database is csk_utantill on the environment's PostgreSQL (infrastructure/postgres,
+# docs/postgres.md), reached as csk-postgres on its environment's database network. Deploy that
+# stack first; it creates the database and both roles: csk_utantill owns the schema and migrate
+# applies migrations with it; csk_utantill_app reads and writes rows only, and app connects with it.
+#
+# migrate applies pending migrations, seeds the example song into an empty library and exits; app
+# starts only after it succeeds and serves the web app and API on 4174. Uploaded source archives are
+# private objects in the utantill bucket on the storage stack (docs/storage.md). Traefik (GUD's
+# reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it; nothing
+# publishes a host port.
+
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-owner-url: &owner-url postgres://csk_utantill:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_utantill
+x-app-url: &app-url postgres://csk_utantill_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_utantill
+
+services:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_utantill && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
+    healthcheck:
+      disable: true
+
+  migrate:
+    logging: *logging
+    command: ["bun", "run", "db:migrate"]
+    restart: "no"
+    environment:
+      DATABASE_URL: *owner-url
+    networks: [database]
+    healthcheck:
+      disable: true
+    depends_on:
+      wait-for-db:
+        condition: service_completed_successfully
+
+  app:
+    logging: *logging
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *app-url
+      UTANTILL_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
+      # Hub sign-in: set the issuer, client ID and secret together, or none for guest playback only.
+      UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
+      UTANTILL_HUB_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
+      UTANTILL_HUB_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
+      UTANTILL_BOOTSTRAP_EDITOR_EMAIL: ${UTANTILL_BOOTSTRAP_EDITOR_EMAIL:-}
+      # Source archives: the utantill bucket on the storage stack (docs/storage.md).
+      S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}
+      S3_REGION: garage
+      S3_BUCKET: utantill
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4174/api/health'); if (!r.ok) process.exit(1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - default
+      - database
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.${TRAEFIK_ROUTER:-utantill}.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-utantill}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-utantill}.tls.certresolver=letsencrypt
+      - traefik.http.services.${TRAEFIK_ROUTER:-utantill}.loadbalancer.server.port=4174
+
+networks:
+  # The environment's database network: the one its postgres stack joins.
+  database:
+    external: true
+    name: ${DATABASE_NETWORK:-csk-database}
+  traefik_proxy:
+    external: true

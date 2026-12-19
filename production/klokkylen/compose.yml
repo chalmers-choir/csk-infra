@@ -1,98 +1,14 @@
-# Klokkylen production stack for Portainer: Stacks → Add stack → Git Repository, Compose path
-# production/klokkylen/compose.yml. Set the variables in stack.env.example under the stack's
-# "Environment variables". See docs/setup.md.
+# Klokkylen: production's image pins, merged over base/klokkylen/compose.yml (the Portainer stack's
+# additional path). Everything else is in the base file. See docs/staging.md.
 #
-# Deploying a release = changing the image references below in a reviewed PR, usually the one
-# opened automatically when Klokkylen publishes a release. Pin by digest; never use a moving tag.
-#
-# The database is csk_klokkylen on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached
-# as csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
-# both roles: csk_klokkylen owns the schema and migrate applies migrations with it; csk_klokkylen_app
-# reads and writes rows only, and api connects with it.
-#
-# migrate applies pending migrations and exits; api starts only after it succeeds. web (Caddy)
-# serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
-# PUBLIC_HOST to web; nothing publishes a host port.
-
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "5"
-
-x-api-image: &api-image ghcr.io/chalmers-choir/klokkylen-api:0.1.3@sha256:1b20b84a6b7d6f52d2a4e9df728f702b8f27931bfd3aa9148e08d6bb369fb1ad
-x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
-x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
+# Deploying a release = changing these references in a reviewed PR, usually the one the release
+# opens (docs/releases.md). Services that share an image carry the same pin. Pin by digest; never
+# use a moving tag.
 
 services:
-  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
-  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
-  wait-for-db:
-    logging: *logging
-    image: postgres:17-alpine
-    restart: "no"
-    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_klokkylen && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
-    networks: [database]
-    healthcheck:
-      disable: true
-
   migrate:
-    logging: *logging
-    image: *api-image
-    command: ["bun", "run", "db:migrate"]
-    restart: "no"
-    environment:
-      DATABASE_URL: *owner-url
-    networks: [database]
-    healthcheck:
-      disable: true
-    depends_on:
-      wait-for-db:
-        condition: service_completed_successfully
-
+    image: ghcr.io/chalmers-choir/klokkylen-api:0.1.3@sha256:1b20b84a6b7d6f52d2a4e9df728f702b8f27931bfd3aa9148e08d6bb369fb1ad
   api:
-    logging: *logging
-    image: *api-image
-    restart: unless-stopped
-    environment:
-      DATABASE_URL: *app-url
-      KLOKKYLEN_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
-      # Hub sign-in: set all five together, or none (the API then starts without sign-in).
-      KLOKKYLEN_HUB_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
-      KLOKKYLEN_HUB_CLIENT_ID: ${KLOKKYLEN_HUB_CLIENT_ID:-}
-      KLOKKYLEN_HUB_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
-      KLOKKYLEN_COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
-      KLOKKYLEN_HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
-    networks: [default, database]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-
+    image: ghcr.io/chalmers-choir/klokkylen-api:0.1.3@sha256:1b20b84a6b7d6f52d2a4e9df728f702b8f27931bfd3aa9148e08d6bb369fb1ad
   web:
-    logging: *logging
     image: ghcr.io/chalmers-choir/klokkylen-web:0.1.3@sha256:4506494dec9b6b219a985bf8f250da8e8647e993497591897a71f06257f64ea3
-    restart: unless-stopped
-    environment:
-      # The traefik_proxy subnet, so rate limits see the real client. Empty trusts no proxy.
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-    depends_on:
-      api:
-        condition: service_healthy
-    networks:
-      - default
-      - traefik_proxy
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=traefik_proxy
-      - traefik.http.routers.klokkylen.rule=Host(`${PUBLIC_HOST}`)
-      - traefik.http.routers.klokkylen.entrypoints=websecure
-      - traefik.http.routers.klokkylen.tls.certresolver=letsencrypt
-      - traefik.http.services.klokkylen.loadbalancer.server.port=8080
-
-networks:
-  database:
-    external: true
-    name: csk-database
-  traefik_proxy:
-    external: true

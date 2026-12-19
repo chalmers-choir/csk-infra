@@ -15,12 +15,14 @@ changed.
 infrastructure/              shared services, deployed before any app
   postgres/                  one PostgreSQL 17 server: a database and roles per app
   storage/                   Garage, an S3-compatible object store: a bucket per app
-production/                  one stack per app
+base/                        one stack per app, shared by production and staging
   csk-hub/                   CSK Hub: web, API, migrate, Redis
   csk-bookie/                Bookie: web, API, migrate
   klokkylen/                 Klokkylen: web, API, migrate
   utantill/                  Utantill: app, migrate
   chalmers-sangkor/          the choir's website: app, migrate
+production/<app>/            production's image pins for each app (docs/staging.md)
+staging/<app>/               staging's image pins and memory caps for each app
 docs/                        how to set up, release and operate it (start at docs/README.md)
 scripts/                     generate-secrets.sh and check-env.sh (scripts/README.md)
 .github/workflows/
