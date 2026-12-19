@@ -1,5 +1,6 @@
-# Runs on every pull request and on main: checks that each stack's Compose file is valid and names
-# the same variables as its stack.env.example, and that the scripts pass shellcheck.
+# Runs on every pull request and on main: checks that each stack's Compose files are valid and name
+# the same variables as its stack.env.example, and that the scripts pass shellcheck. Each step is a
+# script that runs the same locally.
 
 name: Checks
 
@@ -22,42 +23,8 @@ jobs:
       - name: Variables match each stack.env.example
         run: scripts/check-env.sh
 
-      - name: Compose files are valid
-        run: |
-          set -euo pipefail
-          # Give every variable a placeholder so required ones (${NAME:?…}) don't stop the check.
-          placeholders() { sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=placeholder/p' "$1/stack.env.example" > /tmp/placeholders.env; }
-          for file in infrastructure/*/compose.yml production/*/compose.yml staging/*/compose.yml; do
-            [ -f "$file" ] || continue
-            app="$(basename "$(dirname "$file")")"
-            case "$file" in
-              infrastructure/*) placeholders "$(dirname "$file")"; docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet ;;
-              *)
-                if [ -d "base/$app" ]; then
-                  # A pins file: render it merged over the base file, as Portainer does.
-                  placeholders "base/$app"
-                  docker compose -f "base/$app/compose.yml" -f "$file" --env-file /tmp/placeholders.env config --quiet
-                else
-                  placeholders "$(dirname "$file")"
-                  docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet
-                fi
-                ;;
-            esac
-            echo "✓ $file"
-          done
-
-      - name: Each base and pins file is valid on its own
-        run: |
-          set -euo pipefail
-          # Portainer checks every file of a stack on its own before merging them, so a service
-          # in a pins file needs an image there, and the base file needs placeholder images.
-          for file in base/*/compose.yml production/*/compose.yml staging/*/compose.yml; do
-            [ -f "$file" ] || continue
-            app="$(basename "$(dirname "$file")")"
-            sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=placeholder/p' "base/$app/stack.env.example" > /tmp/placeholders.env
-            docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet
-            echo "✓ $file on its own"
-          done
+      - name: Compose files are valid, merged and on their own
+        run: scripts/check-stacks.sh
 
       - name: Scripts pass shellcheck
         run: shellcheck scripts/*.sh

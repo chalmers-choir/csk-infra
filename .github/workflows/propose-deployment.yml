@@ -12,6 +12,8 @@
 # Staging never moves back: a hotfix 0.3.1 released while staging runs 0.4.0-rc.1 updates
 # production only. Production: it only proposes; merging the PR is what deploys. It edits nothing
 # but the named app's own image references in its pins files (scripts/pin-release.sh).
+#
+# All of it is scripts/deploy-release.sh, which runs the same from a laptop (docs/emergency.md).
 
 name: Propose deployment
 
@@ -50,22 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Check the release
-        id: check
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
-          # A plain X.Y.Z is a real release; anything with a -suffix is a test release, staging only.
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "real=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "real=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::$VERSION is a test release: staging only, no production PR."
-          fi
-
-      - name: Deploy to staging if newer
+      - name: Deploy to staging, propose production
         env:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ inputs.app }}
@@ -74,143 +61,5 @@ jobs:
           RELEASE_URL: ${{ inputs.release_url }}
           MIGRATIONS: ${{ inputs.migrations }}
         run: |
-          set -euo pipefail
-          file="staging/$APP/compose.yml"
-          if [ ! -f "$file" ]; then
-            echo "::notice::$APP has no staging stack ($file) yet; skipping staging."
-            exit 0
-          fi
-          current="$(scripts/pin-release.sh --current "$file" "$APP")"
-          if [ -n "$current" ] && ! scripts/version-newer.sh "$VERSION" "$current"; then
-            echo "::notice::Staging runs $APP $current; $VERSION isn't newer, so staging stays."
-            exit 0
-          fi
-          # shellcheck disable=SC2086 # IMAGES is a space-separated list
-          if ! out="$(scripts/pin-release.sh "$file" "$APP" "$VERSION" $IMAGES 2>&1)"; then
-            echo "::error::$out"; exit 1
-          fi
-          git diff --quiet && { echo "::notice::$file already pins $APP $VERSION."; exit 0; }
-
-          # main takes changes only through PRs, so open one and merge it at once.
-          branch="deploy-staging/$APP-$VERSION"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git commit -qam "Deploy $APP $VERSION to staging" -m "Release: $RELEASE_URL"
-          git push -f origin "$branch"
-          {
-            echo "Deploys [$APP $VERSION]($RELEASE_URL) to staging (was ${current:-nothing}). Opened and merged automatically: staging takes every release newer than the one it runs."
-            echo
-            echo "- **Migrations:** ${MIGRATIONS:-unknown}. Staging applies them on its next poll."
-          } > staging-body.md
-          if [ "$(gh pr view "$branch" --json state -q .state 2>/dev/null || true)" != OPEN ]; then
-            gh pr create --base main --head "$branch" --title "Deploy $APP $VERSION to staging" --body-file staging-body.md
-          fi
-          if ! gh pr merge "$branch" --squash --delete-branch; then
-            echo "::error::Couldn't merge the staging PR for $APP $VERSION; merge it by hand. main's rules may require a review."
-            exit 1
-          fi
-          echo "Staging: $APP ${current:-nothing} → $VERSION."
-          # The production PR starts from main as it is now, without the staging branch.
-          git switch -q main
-          git pull -q --ff-only origin main
-
-      - name: Pin the release in production
-        id: pin
-        if: steps.check.outputs.real == 'true'
-        env:
-          APP: ${{ inputs.app }}
-          VERSION: ${{ inputs.version }}
-          IMAGES: ${{ inputs.images }}
-        run: |
-          set -euo pipefail
-          file="production/$APP/compose.yml"
-          if [ ! -f "$file" ]; then
-            echo "::notice::$APP has no production stack ($file) yet; nothing to propose."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # shellcheck disable=SC2086 # IMAGES is a space-separated list
-          if ! out="$(scripts/pin-release.sh "$file" "$APP" "$VERSION" $IMAGES 2>&1)"; then
-            echo "::error::$out"; exit 1
-          fi
-          if git diff --quiet; then
-            echo "::notice::$file already pins $APP $VERSION."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Open or update the production PR
-        if: steps.check.outputs.real == 'true' && steps.pin.outputs.skip != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APP: ${{ inputs.app }}
-          VERSION: ${{ inputs.version }}
-          RELEASE_URL: ${{ inputs.release_url }}
-          MIGRATIONS: ${{ inputs.migrations }}
-        run: |
-          set -euo pipefail
-          branch="deploy/$APP-$VERSION"
-          file="production/$APP/compose.yml"
-          diff="$(git diff -U0 -- "$file" | grep -E '^[-+][^-+]' || true)"
-
-          # Variables the app added or removed between the version production runs and this one,
-          # read from the env example files in the app's repository at both tags (docs/releases.md).
-          # It reports; it never blocks the PR.
-          env_names() { # <repo> <tag>: every NAME= in the app's env examples, commented-out ones too
-            local example
-            for example in .env.example deploy/.env.example deploy/stack.env.example; do
-              gh api "repos/$1/contents/$example?ref=$2" --jq .content 2>/dev/null | base64 -d 2>/dev/null |
-                sed -nE 's/^#? ?(export )?([A-Z][A-Z0-9_]*)=.*/\2/p' || true
-            done | sort -u
-          }
-          code_list() { sed '/^$/d' | awk -v q='`' '{ printf "%s%s%s%s", (NR > 1 ? ", " : ""), q, $0, q }'; }
-          app_repo="$(sed -nE 's#^https://github\.com/([^/]+/[^/]+)/releases/.*#\1#p' <<<"$RELEASE_URL")"
-          deployed="$(sed -nE 's/^-.*:([0-9][^@]*)@sha256:.*/\1/p' <<<"$diff" | head -n 1)"
-          variables="Unknown: couldn't compare the app's env examples. Read the release notes."
-          if [ -n "$app_repo" ] && [ -n "$deployed" ]; then
-            old_names="$(env_names "$app_repo" "v$deployed")"
-            new_names="$(env_names "$app_repo" "v$VERSION")"
-            if [ -n "$old_names" ] || [ -n "$new_names" ]; then
-              added="$(comm -13 <(printf '%s\n' "$old_names") <(printf '%s\n' "$new_names") | code_list)"
-              removed="$(comm -23 <(printf '%s\n' "$old_names") <(printf '%s\n' "$new_names") | code_list)"
-              if [ -z "$added" ] && [ -z "$removed" ]; then
-                variables="No changes in the app's env examples since v$deployed, the version production runs."
-              else
-                variables="**Changed** in the app's env examples since v$deployed, the version production runs."
-                [ -n "$added" ] && variables="$variables Added: $added."
-                [ -n "$removed" ] && variables="$variables Removed: $removed."
-                variables="$variables Bring \`$file\`, its \`stack.env.example\` and the Portainer stack in line before merging; a removed variable leaves the stack only after this release is deployed."
-              fi
-            fi
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git commit -qam "Deploy $APP $VERSION" -m "Release: $RELEASE_URL"
-          git push -f origin "$branch"
-
-          case "$MIGRATIONS" in
-            yes) migrations="**Yes.** This release adds database migrations. A revert won't undo them: read the release notes and have a backup before merging." ;;
-            no) migrations="None." ;;
-            *) migrations="Unknown: check the release notes." ;;
-          esac
-          {
-            echo "Deploys [$APP $VERSION]($RELEASE_URL). Opened automatically when the release was published."
-            echo
-            echo '```diff'
-            echo "$diff"
-            echo '```'
-            echo
-            echo "- **Migrations:** $migrations"
-            echo "- **Variables:** $variables"
-            echo "- **Configuration:** read the release notes for new or changed environment variables, and add them to the Portainer stack *before* merging."
-            echo
-            echo "Merging deploys on Portainer's next poll. Merge at a quiet time, then check the stack ([docs/releases.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/releases.md))."
-          } > body.md
-
-          state="$(gh pr view "$branch" --json state -q .state 2>/dev/null || true)"
-          if [ "$state" = OPEN ]; then
-            gh pr edit "$branch" --body-file body.md
-          else
-            gh pr create --base main --head "$branch" --title "Deploy $APP $VERSION" --body-file body.md
-          fi
+          scripts/deploy-release.sh --app "$APP" --version "$VERSION" --release-url "$RELEASE_URL" \
+            --migrations "${MIGRATIONS:-unknown}" "$IMAGES"

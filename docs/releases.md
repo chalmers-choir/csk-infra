@@ -35,6 +35,9 @@ The tag decides where a release goes:
 | 7. Deploy | Portainer | Portainer | Its next poll (within five minutes) sees the commit and redeploys that stack: `wait-for-db`, then `migrate`, then the app. To deploy at once: open the stack, **Pull and redeploy**. |
 | 8. Check | the site | whoever merged | The stack's containers run, `migrate` exited 0, the site loads, you can sign in, and one real user journey works. If not, roll back. |
 
+Every workflow step is a script, so the whole path runs from your own machine too
+([emergency.md](emergency.md)).
+
 The app's workflow can only *ask* for a deployment: its `CSK_INFRA_TOKEN` may start this
 repository's workflow and nothing else ([credentials.md](credentials.md#github)). This
 repository's workflow opens the PR with its own token and checks everything it's given, so an app
