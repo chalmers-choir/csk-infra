@@ -70,8 +70,8 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
   upgrade and monitor; the cost is that an outage or major upgrade stops every app at once, and
   isolation rests on roles rather than separate servers. Apps reach it as `csk-postgres` on the
   internal `csk-database` network; no port is published.
-- **Every app stack starts the same way:** `wait-for-db` waits for the shared server (Compose
-  can't depend on another stack), `migrate` applies migrations as the owner role and exits, and
+- **Every app stack starts the same way:** `migrate` waits for the shared server (Compose
+  can't depend on another stack), applies migrations as the owner role and exits, and
   only then does the app start, as the app role. A failed migration stops the deploy before the
   app runs on a half-migrated schema.
 - **One S3-compatible store for files**, Garage, with a bucket and an access key per app. Objects

@@ -114,8 +114,8 @@ The other apps sign in through Hub, so it comes first.
    docker network inspect traefik_proxy -f '{{(index .IPAM.Config 0).Subnet}}'
    ```
 
-2. **Check:** `wait-for-db` and `migrate` exit with code 0, redis and api are healthy, web is
-   running. If `wait-for-db` exits with 1, the `postgres` stack isn't running or the
+2. **Check:** `migrate` exits with code 0, redis and api are healthy, web is running. If
+   `migrate` logs `csk-postgres did not answer`, the `postgres` stack isn't running or the
    `csk-database` network is missing.
 3. **DNS:** a CNAME `portal.chalmerssangkor.se → portainer.chs.se`, or an A record for
    `129.16.159.15`. Until it resolves, add `129.16.159.15 portal.chalmerssangkor.se` to
@@ -152,7 +152,7 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
 | `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
 | `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
 
-**Check** each: `wait-for-db` and `migrate` exit with code 0, then the app starts.
+**Check** each: `migrate` exits with code 0, then the app starts.
 
 - **Chalmers Sångkör** builds the site from its database the first time it starts, which takes a
   few minutes (the container shows *starting*); on a fresh database the site is empty until
