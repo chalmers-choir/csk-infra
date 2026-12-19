@@ -108,7 +108,12 @@ staging app's OIDC client there, with the same callback path as in
 
 ## Deploying to staging
 
-Until the deploy workflows learn the staging rule
-([issue 24](https://github.com/chalmers-choir/csk-infra/issues/24)), update the pins in
-`staging/<app>/compose.yml` by hand in a PR. A test release (`vX.Y.Z-rc.N`) publishes images like
-a real one; its draft GitHub Release lists the pinned references.
+Automatic. Publishing an app's release, test (`vX.Y.Z-rc.N`) or real (`vX.Y.Z`), deploys it to
+staging if its version is newer than the one staging runs
+([releases.md](releases.md#test-release-or-real-release)). The workflow opens the PR
+`Deploy <app> <version> to staging` and merges it itself; Portainer's staging stack deploys it on
+its next poll.
+
+To put an older version back on staging, change the pins in `staging/<app>/compose.yml` by hand in
+a PR: the workflow only ever moves staging forward. If the workflow couldn't merge its PR (it says
+so in the run), merge that PR by hand.

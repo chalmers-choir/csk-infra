@@ -26,7 +26,7 @@ staging/<app>/               staging's image pins and memory caps for each app
 docs/                        how to set up, release and operate it (start at docs/README.md)
 scripts/                     generate-secrets.sh and check-env.sh (scripts/README.md)
 .github/workflows/
-  propose-deployment.yml     opens the PR that deploys an app's new release
+  propose-deployment.yml     deploys an app's new release to staging, and opens its production PR
   checks.yml                 on every PR: compose files valid and matching their examples, scripts lint-free
 ```
 

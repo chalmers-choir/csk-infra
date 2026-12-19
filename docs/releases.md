@@ -1,18 +1,36 @@
 # Releases and deployments
 
 How a change gets from an app's repository to production, who does each step, and what to do when
-it goes wrong. The short version: **an app release builds images; a merged PR here deploys
-them.**
+it goes wrong. The short version: **an app release builds images; staging takes them
+automatically, and a merged PR here deploys them to production.**
+
+## Test release or real release
+
+The tag decides where a release goes:
+
+| Tag | Shape | Goes to |
+| --- | --- | --- |
+| `v0.3.0-rc.1`, `v0.3.0-beta.2` | has a `-suffix` | staging only |
+| `v0.3.0` | plain `vX.Y.Z` | staging, and a deployment PR for production |
+
+- The word after the hyphen doesn't matter. Don't rely on GitHub's *pre-release* flag: the
+  release workflow marks every 0.x version as one.
+- **Staging never moves back.** A release updates staging only if its version is newer than the
+  one staging runs, by semver: `0.3.1` < `0.4.0-rc.1` < `0.4.0`. So a hotfix `v0.3.1` released
+  while staging runs `v0.4.0-rc.1` goes to production only.
+- Staging deploys without review: the workflow opens a PR changing `staging/<app>/compose.yml`
+  and merges it itself, and Portainer's staging stack deploys it on its next poll
+  ([staging.md](staging.md)). The steps below are for production.
 
 ## The flow
 
 | Step | Where | Who | What happens |
 | --- | --- | --- | --- |
 | 1. Release PR | app repository | an app maintainer | Moves the changelog's *Unreleased* entries to `## vX.Y.Z — YYYY-MM-DD`, following the app's own contributing guide. Anything production needs (migrations, new or changed variables, breaking changes) goes under *Before upgrading*. |
-| 2. Tag | app repository | the same maintainer | `git tag -a vX.Y.Z -m "<App> vX.Y.Z" && git push origin vX.Y.Z` on the merged release commit. |
+| 2. Tag | app repository | the same maintainer | `git tag -a vX.Y.Z -m "<App> vX.Y.Z" && git push origin vX.Y.Z` on the merged release commit. A test release for staging is tagged `vX.Y.Z-rc.N` the same way. |
 | 3. Images and draft release | app repository's Actions | the app's release workflow | Runs the app's checks on the tagged commit, builds each image once for `linux/amd64`, pushes it as `ghcr.io/<owner>/<image>:<version>` and `sha-<commit>`, and drafts a GitHub Release with the changelog section and each image pinned by digest. 0.x and `-rc` versions are pre-releases. |
 | 4. Publish | app repository | an app maintainer | Reviews the draft and publishes it. Publishing deploys nothing. |
-| 5. Deployment PR | this repository | **no person:** the app's *Propose deployment* workflow starts this repository's [propose-deployment.yml](../.github/workflows/propose-deployment.yml), which opens the PR as `github-actions[bot]` | Checks the image references (allowed owner, the app's own images, the right version, pinned by digest), changes only that app's image pins in `production/<app>/compose.yml`, and opens or updates the PR `Deploy <app> <version>`. It says whether the release changed migrations. |
+| 5. Deployment PR | this repository | **no person:** the app's *Propose deployment* workflow starts this repository's [propose-deployment.yml](../.github/workflows/propose-deployment.yml), which opens the PR as `github-actions[bot]` | Checks the image references (allowed owner, the app's own images, the right version, pinned by digest; [pin-release.sh](../scripts/pin-release.sh)), deploys them to staging if they're newer, and for a real release changes only that app's image pins in `production/<app>/compose.yml` and opens or updates the PR `Deploy <app> <version>`. It says whether the release changed migrations since the previous real release. |
 | 6. Review and merge | this repository | a csk-infra maintainer, not the person who released, where possible | Reads the release notes, prepares any configuration first (*Environment variables* below), and merges at a quiet time: not during a concert or ticket sale. **Merging is the go-ahead for production.** |
 | 7. Deploy | Portainer | Portainer | Its next poll (within five minutes) sees the commit and redeploys that stack: `wait-for-db`, then `migrate`, then the app. To deploy at once: open the stack, **Pull and redeploy**. |
 | 8. Check | the site | whoever merged | The stack's containers run, `migrate` exited 0, the site loads, you can sign in, and one real user journey works. If not, roll back. |
