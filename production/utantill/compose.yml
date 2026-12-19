@@ -7,6 +7,6 @@
 
 services:
   migrate:
-    image: ghcr.io/chalmers-choir/utantill:0.0.5@sha256:40b2f60d7e17a09646078783d08b71ea506763745c5560b505cfebb67c696db6
+    image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
   app:
-    image: ghcr.io/chalmers-choir/utantill:0.0.5@sha256:40b2f60d7e17a09646078783d08b71ea506763745c5560b505cfebb67c696db6
+    image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
