@@ -46,5 +46,18 @@ jobs:
             echo "✓ $file"
           done
 
+      - name: Each base and pins file is valid on its own
+        run: |
+          set -euo pipefail
+          # Portainer checks every file of a stack on its own before merging them, so a service
+          # in a pins file needs an image there, and the base file needs placeholder images.
+          for file in base/*/compose.yml production/*/compose.yml staging/*/compose.yml; do
+            [ -f "$file" ] || continue
+            app="$(basename "$(dirname "$file")")"
+            sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=placeholder/p' "base/$app/stack.env.example" > /tmp/placeholders.env
+            docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet
+            echo "✓ $file on its own"
+          done
+
       - name: Scripts pass shellcheck
         run: shellcheck scripts/*.sh

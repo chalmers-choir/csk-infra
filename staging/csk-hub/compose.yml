@@ -1,18 +1,14 @@
 # CSK Hub's staging image pins and limits, merged over base/csk-hub/compose.yml (the Portainer
 # stack's additional path). Everything else is in the base file. See docs/staging.md.
 #
-# Every Hub release, test (vX.Y.Z-rc.N) or real, updates these pins automatically if its version
-# is newer than the one here; staging never moves back. migrate runs the API image, so it carries
-# the same pin. Pin by digest.
+# Every Hub release, test (vX.Y.Z-rc.N) or real, updates these pins automatically if its version is
+# newer than the one here; staging never moves back. migrate runs the API image, so it carries the
+# same pin. Pin by digest.
 #
-# Staging shares GUD's host with production, so each service has a memory cap: a bad build gets
-# killed instead of taking memory from production.
+# Staging shares GUD's host with production, so each app container has a memory cap: a bad build
+# gets killed instead of taking memory from production.
 
 services:
-  wait-for-db:
-    mem_limit: 64m
-  redis:
-    mem_limit: 128m
   migrate:
     image: ghcr.io/liamcco/csk-hub-api:0.1.1@sha256:6fae33c9c2ce687c88840cd1a77b6fdc70b18a8d6d832747db2b3a51d06eddff
     mem_limit: 512m
