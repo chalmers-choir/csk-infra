@@ -2,12 +2,10 @@
 # stack's additional path). Everything else is in the base file. See docs/staging.md.
 #
 # Updated to each release newer than the one here; staging never moves back. Services that share an
-# image carry the same pin. Pin by digest. Each service has a memory cap, so a bad build is killed
-# instead of taking memory from production on the shared host.
+# image carry the same pin. Pin by digest. Each service an app image runs has a memory cap, so a bad
+# build is killed instead of taking memory from production on the shared host.
 
 services:
-  wait-for-db:
-    mem_limit: 64m
   migrate:
     image: ghcr.io/chalmers-choir/utantill:0.0.5@sha256:40b2f60d7e17a09646078783d08b71ea506763745c5560b505cfebb67c696db6
     mem_limit: 512m
