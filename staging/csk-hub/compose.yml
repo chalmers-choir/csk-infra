@@ -5,7 +5,7 @@
 # newer than the one here; staging never moves back. migrate runs the API image, so it carries the
 # same pin. Pin by digest.
 #
-# Staging shares GUD's host with production, so each service has a memory cap: a bad build gets
+# Staging shares GUD's host with production, so each app container has a memory cap: a bad build gets
 # killed instead of taking memory from production.
 
 services:
