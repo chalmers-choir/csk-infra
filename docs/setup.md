@@ -156,9 +156,7 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
 
 - **Chalmers Sångkör** builds the site from its database the first time it starts, which takes a
   few minutes (the container shows *starting*); on a fresh database the site is empty until
-  content is imported. While the site still runs on Vercel, use a temporary `PUBLIC_HOST` and
-  point `chalmerssangkor.se` here only once this stack has the content. It stores media in its
-  bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
+  content is imported. It stores media in its bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
 - **Bookie** needs Mollie keys and SMTP before it sells tickets
   ([credentials.md](credentials.md#outside-accounts)). Leave every `SMTP_*` empty until the mail
   server is ready: until `SMTP_SERVER`, `SMTP_PORT` and both `TICKET_*` values are set, ticket mail
