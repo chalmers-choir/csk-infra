@@ -29,15 +29,15 @@ x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGR
 x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
 
 # Compose can't wait for a service in another stack, so migrate's entrypoint first waits up to two
-# minutes for the shared PostgreSQL to accept connections, using the Bun or Node.js its image
-# already has, and fails visibly if it never does. Then it runs migrate's command. An open port
+# minutes for the shared PostgreSQL to accept connections, using the Bun every app image has, and
+# fails visibly if it never does. Then it runs migrate's command. An open port
 # doesn't prove PostgreSQL is ready: while it's still starting, migrate fails with PostgreSQL's
 # error, and redeploying the stack retries.
 x-wait-for-db: &wait-for-db
   - sh
   - -c
   - >-
-    $$(command -v bun || command -v node) -e 'const net = require("net"); let tries = 0;
+    bun -e 'const net = require("net"); let tries = 0;
     const attempt = () => { const socket = net.connect(5432, "csk-postgres");
     socket.setTimeout(2000, () => socket.destroy(new Error("timeout")));
     socket.on("connect", () => { socket.end(); process.exit(0); });

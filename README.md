@@ -74,6 +74,15 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
   can't depend on another stack), applies migrations as the owner role and exits, and
   only then does the app start, as the app role. A failed migration stops the deploy before the
   app runs on a half-migrated schema.
+- **What every app image provides,** so the base files and checks need no special cases. Each
+  app keeps its own code for these; the contract is what's shared:
+  - Bun, which `migrate`'s wait for PostgreSQL runs on.
+  - `bun run db:migrate`: applies pending migrations with `DATABASE_URL` (csk-hub: `POSTGRES_URL`)
+    and exits. `scripts/check-stacks.sh` checks that every `migrate` runs it.
+  - `GET /api/health`: 200 with `{"status":"ok","version":"<version>"}` once the app's database
+    answers, 503 with `"status":"unavailable"` before, never cached and never behind sign-in.
+    `version` comes from the `APP_VERSION` build argument, which the shared release workflow sets
+    to the release's version. The containers' healthchecks and the post-deploy check use it.
 - **One S3-compatible store for files**, Garage, with a bucket and an access key per app. Objects
   are private: apps check access and hand out short-lived presigned URLs, and browsers upload
   directly with presigned PUTs. Apps use the standard S3 clients, so moving to another S3 service
@@ -82,6 +91,9 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
   session-style state, not data worth sharing or centralising.
 - **Logs** stay in Docker: in Portainer, **Containers →** the container **→ Logs**. Every service
   rotates them (the `x-logging` anchor in each Compose file), keeping about 50 MB per container.
+- **Each deployment is checked:** the *Check deployment* workflow waits until the stack serves the
+  release its pins file names, loads the front page, and comments the result on the PR that
+  deployed it ([releases.md](docs/releases.md#the-flow)).
 - **Not yet in place:** backups (the PostgreSQL volume and Garage's volumes are the only copy) and
   monitoring. [docs/postgres.md](docs/postgres.md#backups-next-step) describes the plan.
 

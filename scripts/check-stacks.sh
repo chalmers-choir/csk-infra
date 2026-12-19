@@ -6,7 +6,8 @@
 # - each infrastructure/ stack is valid on its own;
 # - each app's base file merged with each of its pins files is valid, as Portainer deploys it;
 # - every base and pins file is valid on its own too, because Portainer checks each file of a stack
-#   separately before merging them (docs/staging.md).
+#   separately before merging them (docs/staging.md);
+# - every app's migrate runs `bun run db:migrate`, the command every app image provides (README.md).
 #
 # Required variables get a placeholder, so ${NAME:?…} doesn't stop the check. Needs docker compose.
 
@@ -44,6 +45,12 @@ for dir in base/*/; do
   app="${dir#base/}"
   use_example "$dir"
   check "$dir on its own" "$dir/compose.yml"
+  if grep -qF 'command: ["bun", "run", "db:migrate"]' "$dir/compose.yml"; then
+    echo "✓ $dir: migrate runs bun run db:migrate"
+  else
+    echo "✖ $dir: migrate doesn't run bun run db:migrate"
+    failed=1
+  fi
   for env in production staging; do
     pins="$env/$app/compose.yml"
     [ -f "$pins" ] || continue

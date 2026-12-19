@@ -5,7 +5,8 @@
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
 | [deploy-release.sh](deploy-release.sh) | Deploys a release to staging and opens its production PR: everything the deploy workflow does, runnable by hand ([emergency.md](../docs/emergency.md)). |
-| [check-stacks.sh](check-stacks.sh) | Checks every Compose file on its own and merged, as Portainer reads them. CI runs it. |
+| [check-stacks.sh](check-stacks.sh) | Checks every Compose file on its own and merged, as Portainer reads them, and that every `migrate` runs `bun run db:migrate`. CI runs it. |
+| [check-deployment.sh](check-deployment.sh) | Waits for a stack to serve the release its pins file names, and loads its front page. The *Check deployment* workflow runs it after each deployment. |
 | [pin-release.sh](pin-release.sh) | Checks a release's image references and pins them in a pins file. The deploy workflow runs it. |
 | [version-newer.sh](version-newer.sh) | Compares two versions by semver, so the deploy workflow never moves staging back. |
 
