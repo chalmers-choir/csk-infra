@@ -55,8 +55,7 @@ Two variables are **always rebuilt from the app files**, so both sides of a shar
 - **`DATABASES`** in `postgres.env`: one `<database>,<owner password>,<app password>` entry per app,
   from each app's `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD`.
 - **`STORAGE_BUCKETS`** in `storage.env`: Chalmers Sångkör's entry uses the key in its own file,
-  and keeps the CORS origins already in the entry, adding `https://<PUBLIC_HOST>` if it's missing
-  (so a temporary host and the final one can both be allowed). Utantill's entry (an empty bucket
+  with `https://<PUBLIC_HOST>` as its CORS origin. Utantill's entry (an empty bucket
   until Utantill moves to S3) is kept, or generated once.
 
 ### Staging
@@ -72,7 +71,8 @@ with three differences:
 - **Every secret is its own.** Staging never reuses a production password or key; its
   `DATABASES` and `STORAGE_BUCKETS` are rebuilt from the staging app files.
 - **Staging's hosts and names** replace the examples' production defaults: each `PUBLIC_HOST`,
-  `S3_HOST`, `S3_ENDPOINT`, staging Hub as the website's `HUB_ISSUER`, the website's and Bookie's
+  `S3_HOST`, `S3_ENDPOINT`, staging Hub as every app's Hub issuer (`HUB_ISSUER`,
+  `BOOKIE_HUB_ISSUER`, `KLOKKYLEN_HUB_ISSUER`, `UTANTILL_HUB_ISSUER`), the website's and Bookie's
   links to each other, `DATABASE_NETWORK`, `POSTGRES_VOLUME` and `TRAEFIK_ROUTER`
   ([staging.md](../docs/staging.md)).
 - **`TRUSTED_PROXIES` is copied from production's files**, the same Traefik network, so run it
