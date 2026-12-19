@@ -59,6 +59,10 @@ docker network create --internal csk-staging-database
 | `staging-utantill.chalmerssangkor.se` | `utantill-staging` |
 | `staging.chalmerssangkor.se` | `chalmers-sangkor-staging` |
 
+**Secrets:** `scripts/generate-secrets.sh --staging` writes `.secrets/<stack>-staging.env` for
+every stack below, with new secrets and the staging hosts and names already filled in
+([scripts/README.md](../scripts/README.md#staging)). Load each file into its stack.
+
 **`postgres-staging`**, as in [setup.md](setup.md#4-how-to-create-a-stack), Compose path
 `infrastructure/postgres/compose.yml`:
 

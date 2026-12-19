@@ -54,6 +54,29 @@ Two variables are **always rebuilt from the app files**, so both sides of a shar
   (so a temporary host and the final one can both be allowed). Utantill's entry (an empty bucket
   until Utantill moves to S3) is kept, or generated once.
 
+### Staging
+
+```bash
+scripts/generate-secrets.sh --staging
+```
+
+writes the same files for the staging stacks as `.secrets/<stack>-staging.env`, named like the
+Portainer stacks (`csk-hub-staging.env`, `postgres-staging.env`, …), following the same rules
+with three differences:
+
+- **Every secret is its own.** Staging never reuses a production password or key; its
+  `DATABASES` and `STORAGE_BUCKETS` are rebuilt from the staging app files.
+- **Staging's hosts and names** replace the examples' production defaults: each `PUBLIC_HOST`,
+  `S3_HOST`, `S3_ENDPOINT`, staging Hub as the website's `HUB_ISSUER`, the website's and Bookie's
+  links to each other, `DATABASE_NETWORK`, `POSTGRES_VOLUME` and `TRAEFIK_ROUTER`
+  ([staging.md](../docs/staging.md)).
+- **Two values are copied from production's files**, so run it without `--staging` first: Hub's
+  VAPID pair, because the web image both environments run has the public key built in, and
+  `TRUSTED_PROXIES`, the same Traefik network. The VAPID pair always follows production's.
+
+The values that come from elsewhere stay empty as for production. Register the Hub sign-in
+clients in staging Hub, and give Bookie only `MOLLIE_TEST_API_KEY`.
+
 ### Hub's VAPID pair
 
 The public key is built into Hub's web image from the `VAPID_PUBLIC_KEY` variable in
