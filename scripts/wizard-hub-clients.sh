@@ -226,14 +226,13 @@ copy() {
   note "(the callback is on your clipboard)"
 }
 
-# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP [BEFORE]
+# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP
 #
 # One stage: shows what to enter in Hub's "Create client" form for STACK, then writes the issuer,
 # client ID and secret into STACK's .secrets file. SCOPES are the form's checkbox labels besides
-# sign-in; CLAIM_GROUP is the access-control checkbox, or -. BEFORE names a function to run before
-# the form is shown; it can add to SCOPES.
+# sign-in; CLAIM_GROUP is the access-control checkbox, or -.
 client() {
-  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8" before="${9:-}"
+  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8"
   local host callback id secret
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
@@ -246,8 +245,6 @@ client() {
     say "$name already has a client in $ENV_FILE ($id)."
     if ! confirm "Register a new one and replace it?"; then return 0; fi
   fi
-
-  [ -n "$before" ] && "$before"
 
   say "In Hub's OIDC clients page ($admin_url), click Create client and fill in:"
   printf '\n'
@@ -306,21 +303,8 @@ step "Sign in as a Hub Admin, so you see the OIDC clients page."
 step "If an app already has a client there, leave it: the wizard asks before replacing one."
 pause "Signed in?"
 
-# Hub has no Utantill access control yet, so editors come from one bootstrap address, which needs
-# the email scope (Utantill's README). Runs inside client(), so it can add to its scopes.
-utantill_editor() {
-  note "Hub doesn't send Utantill roles yet, so nobody can edit songs. To let one editor in,"
-  note "give their verified address: the client then also needs the email scope."
-  ask UTANTILL_BOOTSTRAP_EDITOR_EMAIL "Editor's email (Enter to skip):"
-  if [ -n "$UTANTILL_BOOTSTRAP_EDITOR_EMAIL" ]; then
-    write_env UTANTILL_BOOTSTRAP_EDITOR_EMAIL "$UTANTILL_BOOTSTRAP_EDITOR_EMAIL"
-    scopes="Email address"
-  fi
-  printf '\n'
-}
-
 client utantill "Utantill" UTANTILL_HUB_ISSUER UTANTILL_HUB_CLIENT_ID UTANTILL_HUB_CLIENT_SECRET \
-  /api/auth/callback "" - utantill_editor
+  /api/auth/callback "" "Utantill access control"
 client klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
   /api/auth/callback "Basic profile" "Klokkylen access control"
 client csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \

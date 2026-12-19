@@ -149,7 +149,7 @@ before deploying. Leave the Hub client credentials empty until the client exists
 
 | Stack | Compose path (additional path: `production/<app>/compose.yml`) | Host | Hub client callback |
 | --- | --- | --- | --- |
-| `utantill` | `base/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
+| `utantill` | `base/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` and Utantill access control |
 | `klokkylen` | `base/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, Basic profile and Klokkylen access control |
 | `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback`, Basic profile and Bookie access control |
 | `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash), Basic profile and Website access control |
