@@ -21,7 +21,8 @@ network.
 
 Only in Portainer. The postgres stack's `DATABASES` variable holds every role's password, and each
 app's stack holds its own (`POSTGRES_PASSWORD`, plus `POSTGRES_APP_PASSWORD` for apps with an app
-role). The `provision` job reads `DATABASES` on every deploy and makes the server match:
+role). `generate-secrets.sh` writes both sides from one value
+([environment.md](environment.md#values-shared-between-stacks)). The `provision` job reads `DATABASES` on every deploy and makes the server match:
 
 - it creates any database or role that is missing,
 - sets every role's password, so a password change is a variable change,

@@ -66,6 +66,6 @@ done
 
 if [ "$failed" -ne 0 ]; then
   echo
-  echo "Make compose.yml and stack.env.example agree (docs/releases.md#environment-variables)."
+  echo "Make compose.yml and stack.env.example agree (docs/environment.md#adding-changing-or-removing-a-variable)."
   exit 1
 fi

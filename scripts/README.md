@@ -104,7 +104,7 @@ follow the stacks as they change.
 
 - **Setting up**, before creating any stack ([docs/setup.md](../docs/setup.md#2-credentials)).
 - **After a stack gains or loses a variable**: pull, run it, fill in what's new, and update the
-  Portainer stack ([docs/releases.md](../docs/releases.md#environment-variables)).
+  Portainer stack ([docs/environment.md](../docs/environment.md#adding-changing-or-removing-a-variable)).
 
 ### Changing it
 

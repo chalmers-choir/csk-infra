@@ -94,4 +94,6 @@ because the repository is public.
 This repository is public, so **never commit a secret**: passwords, keys and tokens go in the
 Portainer stack's environment variables and the maintainers' password manager. The gitignored
 `.secrets/` folder holds generated values on your own machine. Pinned versions and hostnames are
-visible to anyone. Every credential is listed in [docs/credentials.md](docs/credentials.md).
+visible to anyone. How variables flow from here to Portainer is in
+[docs/environment.md](docs/environment.md); every credential is listed in
+[docs/credentials.md](docs/credentials.md).

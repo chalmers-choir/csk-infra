@@ -47,9 +47,10 @@ docker network create --internal csk-staging-database
 | `staging-utantill.chalmerssangkor.se` | `utantill-staging` |
 | `staging.chalmerssangkor.se` | `chalmers-sangkor-staging` |
 
-**Secrets:** `scripts/generate-secrets.sh --staging` writes `.secrets/<stack>-staging.env` for
+**Variables:** `scripts/generate-secrets.sh --staging` writes `.secrets/<stack>-staging.env` for
 every stack below, with new secrets and the staging hosts and names already filled in
-([scripts/README.md](../scripts/README.md#staging)). Load each file into its stack.
+([environment.md](environment.md#staging)). Load each file into its stack; the lists below say
+what the files hold, so you only fill in what's still empty.
 
 **`postgres-staging`**, as in [setup.md](setup.md#4-how-to-create-a-stack), Compose path
 `infrastructure/postgres/compose.yml`:
@@ -57,7 +58,7 @@ every stack below, with new secrets and the staging hosts and names already fill
 - `POSTGRES_VOLUME=csk-staging-postgres-data`, `DATABASE_NETWORK=csk-staging-database`
 - its own `POSTGRES_ADMIN_PASSWORD`
 - `DATABASES` with an entry for each app, the same database names as production, every password
-  new (`openssl rand -hex 32`)
+  new
 
 Its server answers as `csk-postgres` only on `csk-staging-database`, so apps need no other name.
 

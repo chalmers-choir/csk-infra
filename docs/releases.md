@@ -31,7 +31,7 @@ The tag decides where a release goes:
 | 3. Images and draft release | app repository's Actions | the app's release workflow | Runs the app's checks on the tagged commit, builds each image once for `linux/amd64`, pushes it as `ghcr.io/<owner>/<image>:<version>` and `sha-<commit>`, and drafts a GitHub Release with the changelog section and each image pinned by digest. 0.x and `-rc` versions are pre-releases. |
 | 4. Publish | app repository | an app maintainer | Reviews the draft and publishes it. Publishing deploys nothing. |
 | 5. Deployment PR | this repository | **no person:** the app's *Propose deployment* workflow starts this repository's [propose-deployment.yml](../.github/workflows/propose-deployment.yml), which opens the PR as `github-actions[bot]` | Checks the image references (allowed owner, the app's own images, the right version, pinned by digest; [pin-release.sh](../scripts/pin-release.sh)), deploys them to staging if they're newer, and for a real release changes only that app's image pins in `production/<app>/compose.yml` and opens or updates the PR `Deploy <app> <version>`. It says whether the release changed migrations since the previous real release. |
-| 6. Review and merge | this repository | a csk-infra maintainer, not the person who released, where possible | Reads the release notes, prepares any configuration first (*Environment variables* below), and merges at a quiet time: not during a concert or ticket sale. **Merging is the go-ahead for production.** |
+| 6. Review and merge | this repository | a csk-infra maintainer, not the person who released, where possible | Reads the release notes, prepares any configuration first ([environment.md](environment.md#adding-changing-or-removing-a-variable)), and merges at a quiet time: not during a concert or ticket sale. **Merging is the go-ahead for production.** |
 | 7. Deploy | Portainer | Portainer | Its next poll (within five minutes) sees the commit and redeploys that stack: `wait-for-db`, then `migrate`, then the app. To deploy at once: open the stack, **Pull and redeploy**. |
 | 8. Check | the site | whoever merged | The stack's containers run, `migrate` exited 0, the site loads, you can sign in, and one real user journey works. If not, roll back. |
 
@@ -70,62 +70,9 @@ to the others.
 ## Environment variables
 
 Variables are where an app and this repository most easily drift: an app starts reading a new
-variable, and production doesn't have it. The rule is that **the app repository says what the app
-reads, and the deployment PR here brings production in line, in the same change that pins the
-release.**
-
-There are three kinds, each with its own home:
-
-| Kind | Example | Source of truth | Lives in production in |
-| --- | --- | --- | --- |
-| **Runtime** | `MOLLIE_LIVE_API_KEY`, `PUBLIC_HOST` | the app's config code and its `.env.example` | the Portainer stack, declared in `base/<app>/compose.yml` (or `infrastructure/<stack>/compose.yml`) and its `stack.env.example` |
-| **Wired by this repository** | the database URLs built from `POSTGRES_PASSWORD`, `S3_ENDPOINT` | `compose.yml` here | the Portainer stack (the passwords) and `compose.yml` (the rest) |
-| **Build time** | Hub's `VITE_VAPID_PUBLIC_KEY` | the app's release workflow (`build-args`) | the app repository's Actions variables, baked into the image |
-
-### When an app adds, changes or removes a variable
-
-1. **In the app's PR:** update its config code and `.env.example`, and add a changelog entry under
-   *Before upgrading* that names the variable, says whether it's required, gives its default, and
-   says where the value comes from (generated, an outside account, or derived).
-2. **In the deployment PR here**, whose *Variables* line lists what changed (below), push a commit
-   before merging that:
-   - adds or changes the variable in `base/<app>/compose.yml` (`${NAME:?Set NAME}` for a required
-     one, so a missing value fails the deploy instead of starting a broken app). The pins files under
-     `production/` and `staging/` read no variables, and `scripts/check-env.sh` fails if they do;
-   - adds it to `stack.env.example` with a comment saying what it is and where it comes from;
-   - if it's a random secret, teaches `scripts/generate-secrets.sh` to generate it (its `fill`
-     function).
-
-   Running *Propose deployment* again for the same version force-pushes its branch and drops
-   this commit, so add it after the PR has settled, or put the configuration change in its own
-   PR merged first.
-3. **Locally:** pull, rerun `scripts/generate-secrets.sh` (it adds the new variable to
-   `.secrets/<app>.env`, generated or empty), fill in anything empty, and save it to the password
-   manager.
-4. **In Portainer, before merging:** add the variable to the stack (**Environment variables**),
-   without redeploying. Then merge.
-5. **Removing a variable:** only after the release that stops reading it is deployed, remove it
-   from `compose.yml` and `stack.env.example`. The next `generate-secrets.sh` run drops it from
-   your `.secrets` file, and you remove it from the Portainer stack.
-
-**Build-time variables** change in the app repository: set or change the Actions variable, then
-release, because the value is in the image. Hub's VAPID public key must match the private key in
-its stack ([credentials.md](credentials.md#stack-secrets)).
-
-### What checks it
-
-- **Every deployment PR lists variable changes.** Its *Variables* line compares the variable names
-  in the app's env examples (`.env.example`, `deploy/.env.example`, `deploy/stack.env.example`,
-  commented-out names included) between the version production runs and the new one, and names
-  what was added or removed. It reports and never blocks, so it's still worth reading the
-  changelog: a variable whose meaning changed keeps its name.
-- **CI fails when a stack disagrees with its example.** `scripts/check-env.sh` runs on every PR
-  here and fails when a `compose.yml` reads a variable its `stack.env.example` doesn't list, or the
-  example lists one nothing reads. So step 2's two files can't drift apart, and
-  `generate-secrets.sh`, which follows the examples, picks up every variable.
-
-Neither can see whether Portainer has the value: a required variable (`${NAME:?…}`) missing there
-fails the deploy with its message, which is why step 4 comes before merging.
+variable, and production doesn't have it. The app repository says what the app reads, and the
+deployment PR here brings production in line before it's merged. The steps, and what checks them,
+are in [environment.md](environment.md#adding-changing-or-removing-a-variable).
 
 ## Proposing by hand
 
