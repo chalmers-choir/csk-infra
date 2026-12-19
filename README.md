@@ -28,6 +28,7 @@ scripts/                     generate-secrets.sh and check-env.sh (scripts/READM
 .github/workflows/
   propose-deployment.yml     deploys an app's new release to staging, and opens its production PR
   checks.yml                 on every PR: compose files valid and matching their examples, scripts lint-free
+                             (each workflow is a thin wrapper around scripts/: docs/emergency.md)
 ```
 
 **Every stack is a folder, and the folder is the source of truth.** Each holds:

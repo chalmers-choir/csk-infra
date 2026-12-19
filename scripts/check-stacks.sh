@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Checks every stack's Compose files the way Portainer and CI read them. CI runs it on every PR.
+#
+#   scripts/check-stacks.sh
+#
+# - each infrastructure/ stack is valid on its own;
+# - each app's base file merged with each of its pins files is valid, as Portainer deploys it;
+# - every base and pins file is valid on its own too, because Portainer checks each file of a stack
+#   separately before merging them (docs/staging.md).
+#
+# Required variables get a placeholder, so ${NAME:?…} doesn't stop the check. Needs docker compose.
+
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+placeholders="$(mktemp)"
+trap 'rm -f "$placeholders"' EXIT
+failed=0
+
+# Every variable its stack.env.example lists, set to "placeholder".
+use_example() { sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=placeholder/p' "$1/stack.env.example" >"$placeholders"; }
+
+check() { # <label> <compose file>...
+  local label="$1" args=() file
+  shift
+  for file in "$@"; do args+=(-f "$file"); done
+  if out="$(docker compose "${args[@]}" --env-file "$placeholders" config --quiet 2>&1)"; then
+    echo "✓ $label"
+  else
+    echo "✖ $label: $out"
+    failed=1
+  fi
+}
+
+for dir in infrastructure/*/; do
+  dir="${dir%/}"
+  use_example "$dir"
+  check "$dir" "$dir/compose.yml"
+done
+
+for dir in base/*/; do
+  dir="${dir%/}"
+  app="${dir#base/}"
+  use_example "$dir"
+  check "$dir on its own" "$dir/compose.yml"
+  for env in production staging; do
+    pins="$env/$app/compose.yml"
+    [ -f "$pins" ] || continue
+    check "$pins on its own" "$pins"
+    check "$dir + $pins" "$dir/compose.yml" "$pins"
+  done
+done
+
+# An app not split into base/ yet: its production file is the whole stack.
+for dir in production/*/; do
+  dir="${dir%/}"
+  app="${dir#production/}"
+  [ -d "base/$app" ] && continue
+  use_example "$dir"
+  check "$dir" "$dir/compose.yml"
+done
+
+exit "$failed"
