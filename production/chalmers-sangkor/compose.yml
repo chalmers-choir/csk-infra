@@ -7,6 +7,6 @@
 
 services:
   migrate:
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.6@sha256:d971cdacaf3964a8cb011e4a50accb46fde73b4cb2ff634dcdde3ccbb0922e04
   app:
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.6@sha256:d971cdacaf3964a8cb011e4a50accb46fde73b4cb2ff634dcdde3ccbb0922e04
