@@ -6,26 +6,6 @@ repository is public, so names and dates don't go here.
 
 ## GitHub
 
-### Registry token
-
-Portainer pulls the app images with it, through the `ghcr-liamcco` registry
-([setup.md](setup.md#3-portainer-git-source-and-registry)). GHCR makes new packages private, so
-every stack needs it.
-
-- **Kind:** a classic personal token with only `read:packages`. GHCR doesn't accept fine-grained
-  tokens. It reads every package its owner can read, not only these.
-- **Create:** its owner, whose account can read the packages: GitHub → Settings → Developer
-  settings → **Tokens (classic)**, only `read:packages`, with an expiry. Put it in the registry in
-  Portainer.
-- **Renew:** generate a new one, then **Registries → ghcr-liamcco → Edit**, paste it and save.
-  Redeploy a stack with a private image (**Pull and redeploy** on `csk-bookie`) to check it, then
-  revoke the old token.
-- **When it expires:** running stacks keep running, but the next deployment of an app with a
-  private image fails with "unauthorized" or "denied". Public images still pull, so they hide it.
-- **When its owner leaves:** another maintainer makes a token and changes the registry's username
-  too. Once the images live under `chalmers-choir`, a machine account in the organisation should
-  own it instead, and the registry is renamed to match. Keep a single ghcr.io registry.
-
 ### `CSK_INFRA_TOKEN`
 
 Lets an app's published release start this repository's *Propose deployment* workflow

@@ -47,8 +47,8 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
                        csk-database network ◀──────────────────────────┤
                        PostgreSQL: csk_hub, csk_bookie, …              │
                                                                        │
-                       https://s3.chalmerssangkor.se (through Traefik) ◀┘
-                       Garage: a bucket per app
+                      https://s3.chalmerssangkor.se (through Traefik) ◀┘
+                      Garage: a bucket per app
 ```
 
 - **The host is GUD's.** GUD runs Docker, Portainer and Traefik. Traefik terminates HTTPS on the
