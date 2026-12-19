@@ -30,8 +30,7 @@ Ask for these first. Nothing below works without them.
    ```
 
    It writes `.secrets/<stack>.env` for every stack, with every random value generated and the
-   shared ones matching ([scripts/README.md](../scripts/README.md)). If it made a new VAPID pair
-   for Hub, do what it prints before deploying Hub.
+   shared ones matching ([scripts/README.md](../scripts/README.md)).
 2. **Create the GitHub tokens and settings** listed under *GitHub* in
    [credentials.md](credentials.md): `CSK_INFRA_TOKEN` in each app repository, and permission for
    this repository's Actions to open PRs.

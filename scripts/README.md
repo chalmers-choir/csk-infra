@@ -75,22 +75,24 @@ with three differences:
   `S3_HOST`, `S3_ENDPOINT`, staging Hub as the website's `HUB_ISSUER`, the website's and Bookie's
   links to each other, `DATABASE_NETWORK`, `POSTGRES_VOLUME` and `TRAEFIK_ROUTER`
   ([staging.md](../docs/staging.md)).
-- **Two values are copied from production's files**, so run it without `--staging` first: Hub's
-  VAPID pair, because the web image both environments run has the public key built in, and
-  `TRUSTED_PROXIES`, the same Traefik network. The VAPID pair always follows production's.
+- **`TRUSTED_PROXIES` is copied from production's files**, the same Traefik network, so run it
+  without `--staging` first.
 
 The values that come from elsewhere stay empty as for production. Register the Hub sign-in
 clients in staging Hub, and give Bookie only `MOLLIE_TEST_API_KEY`.
 
 ### Hub's VAPID pair
 
-The public key is built into Hub's web image from the `VAPID_PUBLIC_KEY` variable in
-`liamcco/csk-hub`, so the pair is handled carefully:
+Hub's API serves the public key to browsers, so the pair is an ordinary stack secret: changing it
+needs no release. A new pair stops every existing push subscription, though, so the script:
 
-- generated only when **both** halves are missing, never replaced;
-- if only one half is there, the script stops: restore the other half, or remove both;
-- after making a new pair, it prints the `gh variable set` command. Run it and release Hub before
-  deploying, so the image and the stack hold the same key.
+- generates it only when **both** halves are missing, never replaces it;
+- stops if only one half is there: restore the other half, or remove both.
+
+Staging used to copy production's pair, when Hub's web image had the key built in (before Hub
+0.3.0). A staging file made then still holds production's pair, and keeps it. To give staging its
+own, empty both halves in `.secrets/csk-hub-staging.env`, rerun with `--staging` and update the
+stack; browsers subscribed on staging subscribe again.
 
 ### What it prints
 

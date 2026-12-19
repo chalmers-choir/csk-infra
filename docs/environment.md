@@ -44,7 +44,7 @@ Values in Portainer are plain text: anyone who can open the stack, read `portain
 | --- | --- | --- | --- |
 | **Runtime** | `MOLLIE_LIVE_API_KEY`, `PUBLIC_HOST` | the app's config code and its `.env.example` | the Portainer stack, declared in the stack's `compose.yml` and `stack.env.example` |
 | **Wired by this repository** | `DATABASE_URL` built from `POSTGRES_PASSWORD`, `BOOKIE_ORIGIN` from `PUBLIC_HOST`, `S3_BUCKET` | `compose.yml` here | the Portainer stack (the ingredients, such as passwords) and `compose.yml` (the rest) |
-| **Build time** | Hub's `VITE_VAPID_PUBLIC_KEY` | the app's release workflow (`build-args`) | the app repository's Actions variables, baked into the image |
+| **Build time** | none today | the app's release workflow (`build-args`) | the app repository's Actions variables, baked into the image |
 
 A build-time value changes only with a new release of the app, never in Portainer.
 
@@ -76,12 +76,11 @@ every change in `.secrets` and rerun it rather than editing one side in Portaine
 | --- | --- | --- |
 | An app's database passwords | the app's `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` | the postgres stack's `DATABASES` |
 | An app's S3 key | the app's `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` | the storage stack's `STORAGE_BUCKETS` |
-| Hub's VAPID public key | csk-hub's `VAPID_PUBLIC_KEY` | `liamcco/csk-hub`'s `VAPID_PUBLIC_KEY` Actions variable, built into Hub's web image |
 
 To change a database password or S3 key: empty it in the app's `.secrets` file, rerun the script,
 update the **infrastructure stack first** (postgres or storage), then the app's stack. Between the
 two the app can't connect for a minute. Details: [postgres.md](postgres.md#rotate-a-password) and
-[storage.md](storage.md#change-or-remove-access). A new VAPID pair needs a Hub release first
+[storage.md](storage.md#change-or-remove-access). A new VAPID pair stops existing push subscriptions
 ([scripts README](../scripts/README.md#hubs-vapid-pair)).
 
 `DATABASES` and `STORAGE_BUCKETS` are rebuilt from the app files on every run, so an entry typed
@@ -138,7 +137,6 @@ a list each app publishes.
 ## Staging
 
 `scripts/generate-secrets.sh --staging` writes `.secrets/<stack>-staging.env` with its own value
-for every secret and staging's hosts and names filled in. Two values are copied from production:
-Hub's VAPID pair, because both environments run the same web image, and `TRUSTED_PROXIES`, the same
-Traefik network. What else differs per stack, such as Hub clients registered in staging Hub and no
+for every secret and staging's hosts and names filled in. `TRUSTED_PROXIES` is copied from
+production, the same Traefik network. What else differs per stack, such as Hub clients registered in staging Hub and no
 live Mollie key, is in [staging.md](staging.md#set-up-each-apps-staging-stack).
