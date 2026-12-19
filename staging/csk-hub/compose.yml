@@ -10,11 +10,11 @@
 
 services:
   migrate:
-    image: ghcr.io/liamcco/csk-hub-api:0.2.0-beta.1@sha256:664d81d2fa7f2e2871fc233c9b139f2de3e78c4a447b18aedb541882fe1b7a4a
+    image: ghcr.io/liamcco/csk-hub-api:0.2.0@sha256:d21ee08fa0b7069fe52706b16744a5eddd395f936cb4ab584fc4dbab8e8fb06c
     mem_limit: 512m
   api:
-    image: ghcr.io/liamcco/csk-hub-api:0.2.0-beta.1@sha256:664d81d2fa7f2e2871fc233c9b139f2de3e78c4a447b18aedb541882fe1b7a4a
+    image: ghcr.io/liamcco/csk-hub-api:0.2.0@sha256:d21ee08fa0b7069fe52706b16744a5eddd395f936cb4ab584fc4dbab8e8fb06c
     mem_limit: 512m
   web:
-    image: ghcr.io/liamcco/csk-hub-web:0.2.0-beta.1@sha256:c9fb364ab04ffad05ddd05e534ae4d090f949e522e8b2400d46068bfc9a866ad
+    image: ghcr.io/liamcco/csk-hub-web:0.2.0@sha256:a1725d6442ffbc3c217b394ef839954d4be2522e92fd163ae4d4157958f94f73
     mem_limit: 128m
