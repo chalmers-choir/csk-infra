@@ -7,8 +7,8 @@
 
 services:
   migrate:
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.6@sha256:01865e212bf92353983f40c422ad377aa6ddcf7d6d0d91aa5eb0174aaaffacca
   api:
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.6@sha256:01865e212bf92353983f40c422ad377aa6ddcf7d6d0d91aa5eb0174aaaffacca
   web:
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.0.5@sha256:49f71539c492bcdf6169a2c41681f370f55ac630e96a3d0cebb25466f3f8eeac
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.0.6@sha256:493583420e85ad6d9e33d5e5921a110887b391a0bc83755c42d62ccdb36518e9
