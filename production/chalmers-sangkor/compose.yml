@@ -1,98 +1,12 @@
-# Chalmers Sångkör's website, production stack for Portainer: Stacks → Add stack → Git
-# Repository, Compose path production/chalmers-sangkor/compose.yml. Set the variables in
-# stack.env.example under the stack's "Environment variables". See docs/setup.md.
+# Chalmers Sångkör's website: production's image pins, merged over base/chalmers-sangkor/compose.yml
+# (the Portainer stack's additional path). Everything else is in the base file. See docs/staging.md.
 #
-# Deploying a release = changing both image references below (the same value) in a reviewed PR,
-# usually the one opened automatically when the site publishes a release. Pin by digest.
-#
-# The database is csk_sangkor on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached as
-# csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
-# both roles: csk_sangkor owns the schema and migrate applies migrations with it; csk_sangkor_app
-# reads and writes rows only, and app connects with it, including for its first-start build.
-#
-# migrate applies pending Drizzle migrations and exits; app starts only after it succeeds. The
-# app builds the site from the database when its container is first created (a few minutes;
-# the healthcheck allows ten) and reuses that build on restarts. Traefik routes PUBLIC_HOST to
-# port 3000; nothing publishes a host port.
-
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "5"
-
-x-image: &image ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
-x-owner-url: &owner-url postgres://csk_sangkor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_sangkor
-x-app-url: &app-url postgres://csk_sangkor_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_sangkor
+# Deploying a release = changing these references in a reviewed PR, usually the one the release
+# opens (docs/releases.md). Services that share an image carry the same pin. Pin by digest; never
+# use a moving tag.
 
 services:
-  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
-  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
-  wait-for-db:
-    logging: *logging
-    image: postgres:17-alpine
-    restart: "no"
-    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_sangkor && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
-    networks: [database]
-    healthcheck:
-      disable: true
-
   migrate:
-    logging: *logging
-    image: *image
-    command: ["npx", "drizzle-kit", "migrate"]
-    restart: "no"
-    environment:
-      DATABASE_URL: *owner-url
-    # default as well: npx may reach the npm registry.
-    networks: [default, database]
-    healthcheck:
-      disable: true
-    depends_on:
-      wait-for-db:
-        condition: service_completed_successfully
-
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
   app:
-    logging: *logging
-    image: *image
-    restart: unless-stopped
-    environment:
-      DATABASE_URL: *app-url
-      SITE_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. chalmerssangkor.se}
-      # Concerts and tickets come from Bookie.
-      BOOKIE_URL: ${BOOKIE_URL:?Set BOOKIE_URL, e.g. https://bookie.chalmerssangkor.se}
-      # Hub sign-in for the site's admin pages, and Hub-signed revalidation requests.
-      OIDC_ISSUER: ${HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
-      REVALIDATION_TOKEN_ISSUER: ${HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}
-      # Media: the site's bucket on the storage stack (docs/storage.md).
-      S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}
-      S3_REGION: garage
-      S3_BUCKET: chalmers-sangkor
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
-      NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}
-      NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-}
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    networks:
-      - default
-      - database
-      - traefik_proxy
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=traefik_proxy
-      - traefik.http.routers.chalmers-sangkor.rule=Host(`${PUBLIC_HOST}`)
-      - traefik.http.routers.chalmers-sangkor.entrypoints=websecure
-      - traefik.http.routers.chalmers-sangkor.tls.certresolver=letsencrypt
-      - traefik.http.services.chalmers-sangkor.loadbalancer.server.port=3000
-
-networks:
-  database:
-    external: true
-    name: csk-database
-  traefik_proxy:
-    external: true
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227

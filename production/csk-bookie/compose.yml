@@ -1,114 +1,14 @@
-# CSK Bookie production stack for Portainer: Stacks → Add stack → Git Repository, Compose path
-# production/csk-bookie/compose.yml. Set the variables in stack.env.example under the stack's
-# "Environment variables". See docs/setup.md.
+# CSK Bookie: production's image pins, merged over base/csk-bookie/compose.yml (the Portainer
+# stack's additional path). Everything else is in the base file. See docs/staging.md.
 #
-# Deploying a release = changing the image references below in a reviewed PR, usually the one
-# opened automatically when Bookie publishes a release. Pin by digest; never use a moving tag.
-#
-# The database is csk_bookie on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached as
-# csk-postgres on the csk-database network. Deploy that stack first: its provision job creates the
-# database and both roles, csk_bookie (owns the schema; migrate applies pending migrations with it
-# and exits) and csk_bookie_app (data only; the API). They replace the csk_migrator and csk_api
-# roles of Bookie's own init-db.sh, which the shared server doesn't run.
-#
-# api starts only after migrate succeeds. web (Caddy) serves the app on plain http :80 and proxies
-# the API's routes to it. Traefik terminates TLS and routes PUBLIC_HOST to web; nothing publishes a
-# host port. Only web joins traefik_proxy; only migrate and api join csk-database.
-
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "5"
-
-x-api-image: &api-image ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
+# Deploying a release = changing these references in a reviewed PR, usually the one the release
+# opens (docs/releases.md). Services that share an image carry the same pin. Pin by digest; never
+# use a moving tag.
 
 services:
-  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
-  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
-  wait-for-db:
-    logging: *logging
-    image: postgres:17-alpine
-    restart: "no"
-    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_bookie && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
-    networks: [database]
-    healthcheck:
-      disable: true
-
   migrate:
-    logging: *logging
-    image: *api-image
-    command: ["bun", "run", "db:migrate"]
-    restart: "no"
-    networks: [database]
-    environment:
-      DATABASE_URL: postgres://csk_bookie:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_bookie
-    healthcheck:
-      disable: true
-    depends_on:
-      wait-for-db:
-        condition: service_completed_successfully
-
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
   api:
-    logging: *logging
-    image: *api-image
-    restart: unless-stopped
-    networks: [default, database]
-    environment:
-      API_HOST: 0.0.0.0
-      DATABASE_URL: postgres://csk_bookie_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_bookie
-      BOOKIE_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. bookie.chalmerssangkor.se}
-      # Hub sign-in for staff: set all three together, or none.
-      BOOKIE_HUB_ISSUER: ${BOOKIE_HUB_ISSUER:-}
-      BOOKIE_HUB_CLIENT_ID: ${BOOKIE_HUB_CLIENT_ID:-}
-      BOOKIE_HUB_CLIENT_SECRET: ${BOOKIE_HUB_CLIENT_SECRET:-}
-      # The choir website Bookie asks to revalidate concerts. Needs Hub sign-in. Empty turns it off.
-      CHOIR_WEBSITE_URL: ${CHOIR_WEBSITE_URL:-}
-      # A live key enables real SEK checkout; a test key only enables the organizer demo.
-      MOLLIE_LIVE_API_KEY: ${MOLLIE_LIVE_API_KEY:-}
-      MOLLIE_TEST_API_KEY: ${MOLLIE_TEST_API_KEY:-}
-      MOLLIE_RETURN_ORIGIN: https://${PUBLIC_HOST}
-      MOLLIE_WEBHOOK_ORIGIN: https://${PUBLIC_HOST}
-      SMTP_SERVER: ${SMTP_SERVER:-}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_PORT: ${SMTP_PORT:-}
-      TICKET_MAIL_FROM: ${TICKET_MAIL_FROM:-}
-      TICKET_SUPPORT_EMAIL: ${TICKET_SUPPORT_EMAIL:-}
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/api/health'); if (!r.ok) process.exit(1)"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
   web:
-    logging: *logging
     image: ghcr.io/chalmers-choir/csk-bookie-web:0.0.5@sha256:49f71539c492bcdf6169a2c41681f370f55ac630e96a3d0cebb25466f3f8eeac
-    restart: unless-stopped
-    environment:
-      # Plain http: Traefik terminates TLS.
-      SITE_ADDRESS: ":80"
-    depends_on:
-      api:
-        condition: service_healthy
-    networks:
-      - default
-      - traefik_proxy
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=traefik_proxy
-      - traefik.http.routers.csk-bookie.rule=Host(`${PUBLIC_HOST}`)
-      - traefik.http.routers.csk-bookie.entrypoints=websecure
-      - traefik.http.routers.csk-bookie.tls.certresolver=letsencrypt
-      - traefik.http.services.csk-bookie.loadbalancer.server.port=80
-
-networks:
-  database:
-    external: true
-    name: csk-database
-  traefik_proxy:
-    external: true

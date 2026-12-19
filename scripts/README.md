@@ -4,6 +4,8 @@
 | --- | --- |
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
+| [pin-release.sh](pin-release.sh) | Checks a release's image references and pins them in a pins file. The deploy workflow runs it. |
+| [version-newer.sh](version-newer.sh) | Compares two versions by semver, so the deploy workflow never moves staging back. |
 
 ## generate-secrets.sh
 
@@ -24,7 +26,7 @@ included:
 
 | File | From |
 | --- | --- |
-| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `production/<app>/stack.env.example` |
+| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `base/<app>/stack.env.example` |
 | `postgres.env` | `infrastructure/postgres/stack.env.example` |
 | `storage.env` | `infrastructure/storage/stack.env.example` |
 
@@ -53,6 +55,29 @@ Two variables are **always rebuilt from the app files**, so both sides of a shar
   and keeps the CORS origins already in the entry, adding `https://<PUBLIC_HOST>` if it's missing
   (so a temporary host and the final one can both be allowed). Utantill's entry (an empty bucket
   until Utantill moves to S3) is kept, or generated once.
+
+### Staging
+
+```bash
+scripts/generate-secrets.sh --staging
+```
+
+writes the same files for the staging stacks as `.secrets/<stack>-staging.env`, named like the
+Portainer stacks (`csk-hub-staging.env`, `postgres-staging.env`, …), following the same rules
+with three differences:
+
+- **Every secret is its own.** Staging never reuses a production password or key; its
+  `DATABASES` and `STORAGE_BUCKETS` are rebuilt from the staging app files.
+- **Staging's hosts and names** replace the examples' production defaults: each `PUBLIC_HOST`,
+  `S3_HOST`, `S3_ENDPOINT`, staging Hub as the website's `HUB_ISSUER`, the website's and Bookie's
+  links to each other, `DATABASE_NETWORK`, `POSTGRES_VOLUME` and `TRAEFIK_ROUTER`
+  ([staging.md](../docs/staging.md)).
+- **Two values are copied from production's files**, so run it without `--staging` first: Hub's
+  VAPID pair, because the web image both environments run has the public key built in, and
+  `TRUSTED_PROXIES`, the same Traefik network. The VAPID pair always follows production's.
+
+The values that come from elsewhere stay empty as for production. Register the Hub sign-in
+clients in staging Hub, and give Bookie only `MOLLIE_TEST_API_KEY`.
 
 ### Hub's VAPID pair
 
@@ -95,10 +120,11 @@ run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.
 scripts/check-env.sh
 ```
 
-For every stack under `infrastructure/` and `production/`, compares the variables its
+For every stack under `infrastructure/` and `base/`, compares the variables its
 `compose.yml` reads (`${NAME}`, `${NAME:-…}`, `${NAME:?…}`; `$$` is ignored, since it's a literal
 dollar for a container's own shell) with the names its `stack.env.example` lists. It fails if
-either has one the other doesn't, naming them, and prints `✓ <stack>` for each stack that agrees.
+either has one the other doesn't, naming them, and prints `✓ <stack>` for each stack that agrees. The pins files under `production/` and
+`staging/` must read no variables of their own.
 
 It keeps the examples complete, which `generate-secrets.sh` and Portainer's setup both depend on.
 The *Checks* workflow (`.github/workflows/checks.yml`) runs it on every pull request and on

@@ -79,8 +79,8 @@ Repository**:
 | Name | the stack's folder name, such as `postgres` or `csk-hub` |
 | Source | `csk-infra` |
 | Repository reference | `refs/heads/main` |
-| Compose path | the folder's `compose.yml`, such as `production/csk-hub/compose.yml` |
-| Additional paths | none |
+| Compose path | the folder's `compose.yml`: `infrastructure/<stack>/compose.yml`, or for an app `base/<app>/compose.yml` |
+| Additional paths | none for `infrastructure/`; for an app, its production pins file `production/<app>/compose.yml` |
 | GitOps updates | on, mechanism **Polling**, fetch interval `5m` |
 | Re-pull image | off: images are pinned by digest, so a new release is a new commit |
 | Force redeployment | off: Portainer redeploys only when the repository changes |
@@ -123,9 +123,9 @@ GitHub.
 
 The other apps sign in through Hub, so it comes first.
 
-1. **The `csk-hub` stack**, as in step 4, Compose path `production/csk-hub/compose.yml`. Before
-   deploying, set `TRUSTED_PROXIES` to the Traefik network's subnet, shown under **Networks →
-   traefik_proxy**, or on the host:
+1. **The `csk-hub` stack**, as in step 4, Compose path `base/csk-hub/compose.yml` and additional
+   path `production/csk-hub/compose.yml`. Before deploying, set `TRUSTED_PROXIES` to the Traefik
+   network's subnet, shown under **Networks → traefik_proxy**, or on the host:
 
    ```bash
    docker network inspect traefik_proxy -f '{{(index .IPAM.Config 0).Subnet}}'
@@ -162,12 +162,12 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
 *unhealthy*. Once the client exists, set all three in the app's stack (the issuer is
 `https://portal.chalmerssangkor.se/api/auth`) and update it.
 
-| Stack | Compose path | Host | Hub client callback |
+| Stack | Compose path (additional path: `production/<app>/compose.yml`) | Host | Hub client callback |
 | --- | --- | --- | --- |
-| `utantill` | `production/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
-| `klokkylen` | `production/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, plus its `klokkylen-access` claim group |
-| `csk-bookie` | `production/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
-| `chalmers-sangkor` | `production/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
+| `utantill` | `base/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` |
+| `klokkylen` | `base/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, plus its `klokkylen-access` claim group |
+| `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback` |
+| `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash) |
 
 **Check** each: `wait-for-db` and `migrate` exit with code 0, then the app starts.
 
@@ -184,8 +184,9 @@ Klokkylen and Bookie refuse to start with only some of them, and their API then 
 
 1. In the app's repository: a release workflow that publishes its images, and a migrate step in
    its image ([releases.md](releases.md)).
-2. Here, in one PR: a folder under `production/` with `compose.yml` and `stack.env.example`,
-   following an existing app. Give it a Traefik router name no other stack uses and its own
+2. Here, in one PR: `base/<app>/compose.yml` and `stack.env.example`, plus the pins files
+   `production/<app>/compose.yml` and `staging/<app>/compose.yml`, following an existing app
+   ([staging.md](staging.md#how-a-stack-is-split)). Give it a Traefik router name no other stack uses and its own
    `PUBLIC_HOST`. Add it to the app list and image list in
    `.github/workflows/propose-deployment.yml`, and to the stack list in
    `scripts/generate-secrets.sh`.

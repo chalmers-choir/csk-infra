@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes .secrets/<stack>.env for every stack, ready for Portainer's "Load variables from .env file".
 #
-#   scripts/generate-secrets.sh
+#   scripts/generate-secrets.sh            production: .secrets/<stack>.env
+#   scripts/generate-secrets.sh --staging  staging: .secrets/<stack>-staging.env (docs/staging.md)
 #
 # Each file follows its stack's stack.env.example. A value already in .secrets/<stack>.env is kept,
 # so running it again changes nothing and never replaces a password that's in use. Empty values
@@ -14,22 +15,37 @@
 #     left empty and listed at the end.
 # Variables that are no longer in a stack's example are dropped; the old file is kept as a .bak.
 #
+# Staging generates its own value for every secret and fills in staging's hosts and names instead
+# of the examples' production defaults. Two values must equal production's and are copied from
+# .secrets/csk-hub.env, so run it for production first: csk-hub's VAPID pair (built into the web
+# image both environments run) and TRUSTED_PROXIES (the same Traefik network).
+#
 # Needs bash and openssl. Never commit .secrets/: it's gitignored.
 
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/.secrets"
+staging=false
+case "${1:-}" in
+  "") ;;
+  --staging) staging=true ;;
+  *) echo "Usage: $0 [--staging]" >&2; exit 2 ;;
+esac
+# Each stack's file: .secrets/<stack>.env, or .secrets/<stack>-staging.env, the staging stack's name.
+suffix=""
+$staging && suffix="-staging"
+env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
 umask 077
 mkdir -p "$out"
 
 # Stack name, its folder, and its database (- for none).
 stacks="
-csk-hub production/csk-hub csk_hub
-csk-bookie production/csk-bookie csk_bookie
-klokkylen production/klokkylen csk_klokkylen
-utantill production/utantill csk_utantill
-chalmers-sangkor production/chalmers-sangkor csk_sangkor
+csk-hub base/csk-hub csk_hub
+csk-bookie base/csk-bookie csk_bookie
+klokkylen base/klokkylen csk_klokkylen
+utantill base/utantill csk_utantill
+chalmers-sangkor base/chalmers-sangkor csk_sangkor
 postgres infrastructure/postgres -
 storage infrastructure/storage -
 "
@@ -55,12 +71,34 @@ value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 
 die() { echo "✖ $*" >&2; exit 1; }
 
+# Staging's value for a variable whose example default (or emptiness) is production's, or nothing.
+staging_default() {
+  local stack="$1" key="$2" domain=chalmerssangkor.se
+  case "$key" in
+    DATABASE_NETWORK) echo csk-staging-database; return ;;
+  esac
+  case "$stack/$key" in
+    csk-hub/PUBLIC_HOST) echo "staging-portal.$domain" ;;
+    csk-bookie/PUBLIC_HOST) echo "staging-bookie.$domain" ;;
+    klokkylen/PUBLIC_HOST) echo "staging-klokkylen.$domain" ;;
+    utantill/PUBLIC_HOST) echo "staging-utantill.$domain" ;;
+    chalmers-sangkor/PUBLIC_HOST) echo "staging.$domain" ;;
+    storage/S3_HOST) echo "staging-s3.$domain" ;;
+    postgres/POSTGRES_VOLUME) echo csk-staging-postgres-data ;;
+    */TRAEFIK_ROUTER) echo "$stack-staging" ;;
+    */S3_ENDPOINT) echo "https://staging-s3.$domain" ;;
+    chalmers-sangkor/HUB_ISSUER) echo "https://staging-portal.$domain/api/auth" ;;
+    chalmers-sangkor/BOOKIE_URL) echo "https://staging-bookie.$domain" ;;
+    csk-bookie/CHOIR_WEBSITE_URL) echo "https://staging.$domain" ;;
+  esac
+}
+
 databases=""
 storage_buckets=""
 new_vapid=""
 
 # An app's entry in the storage stack's current STORAGE_BUCKETS, or nothing.
-old_bucket() { value "$out/storage.env" STORAGE_BUCKETS | tr ' ' '\n' | grep "^$1," || true; }
+old_bucket() { value "$(env_file storage)" STORAGE_BUCKETS | tr ' ' '\n' | grep "^$1," || true; }
 
 # What to put in an empty variable: a generated secret, a derived value, or nothing.
 fill() {
@@ -86,7 +124,8 @@ fill() {
 
 # Writes .secrets/<stack>.env from the stack's example, keeping existing values.
 render() {
-  local stack="$1" dir="$2" file="$out/$1.env" example="$root/$2/stack.env.example" tmp line key default old new
+  local stack="$1" dir="$2" file example="$root/$2/stack.env.example" tmp line key default old new staged
+  file="$(env_file "$1")"
   [ -f "$example" ] || die "$example is missing"
   tmp="$(mktemp)"
   generated="" derived_changed="" empty=""
@@ -99,11 +138,16 @@ render() {
     key="${line%%=*}"
     default="${line#*=}"
     old="$(value "$file" "$key")"
+    staged=""
+    $staging && staged="$(staging_default "$stack" "$key")"
     case "$stack/$key" in
       postgres/DATABASES) new="$databases" ;;
       storage/STORAGE_BUCKETS) new="$storage_buckets" ;;
+      csk-hub/VAPID_PUBLIC_KEY | csk-hub/VAPID_PRIVATE_KEY) if $staging; then new="$(value "$out/csk-hub.env" "$key")"; else new="${old:-$(fill "$stack" "$key")}"; [ -z "$old" ] && generated="$generated $key"; fi ;;
+      */TRUSTED_PROXIES) if $staging && [ -z "$old" ]; then new="$(value "$out/$stack.env" "$key")"; else new="$old"; fi ;;
       *)
         if [ -n "$old" ]; then new="$old"
+        elif [ -n "$staged" ]; then new="$staged"
         elif [ -n "$default" ]; then new="$default"
         else
           new="$(fill "$stack" "$key")"
@@ -111,7 +155,7 @@ render() {
         fi
         ;;
     esac
-    if [ "$key" = DATABASES ] || [ "$key" = STORAGE_BUCKETS ]; then
+    if [ "$key" = DATABASES ] || [ "$key" = STORAGE_BUCKETS ] || { $staging && [ "${key#VAPID_}" != "$key" ]; }; then
       [ -n "$old" ] && [ "$old" != "$new" ] && derived_changed="$derived_changed $key"
     fi
     [ -z "$new" ] && empty="$empty $key"
@@ -127,11 +171,11 @@ render() {
 
   if [ -f "$file" ] && cmp -s "$tmp" "$file"; then
     rm -f "$tmp"
-    echo "  $stack: unchanged"
+    echo "  $stack$suffix: unchanged"
   else
     if [ -f "$file" ]; then cp -p "$file" "$file.$(date +%Y%m%d%H%M%S).bak"; fi
     mv "$tmp" "$file"
-    echo "  $stack: written"
+    echo "  $stack$suffix: written"
     [ -n "$generated" ] && echo "      generated:$generated"
     [ -n "$derived_changed" ] && echo "      rebuilt from the app files:$derived_changed"
     [ -n "$dropped" ] && echo "      dropped (no longer in the example):$dropped"
@@ -140,14 +184,16 @@ render() {
   return 0
 }
 
-echo "Writing $out/"
+if $staging; then echo "Writing $out/*-staging.env"; else echo "Writing $out/"; fi
 
 # csk-hub's VAPID pair is built into its web image, so it's generated only when both halves are
-# missing, never replaced.
+# missing, never replaced. Staging copies production's.
 hub="$out/csk-hub.env"
 hub_public="$(value "$hub" VAPID_PUBLIC_KEY)"
 hub_private="$(value "$hub" VAPID_PRIVATE_KEY)"
-if [ -z "$hub_public" ] && [ -z "$hub_private" ]; then
+if $staging; then
+  [ -n "$hub_public" ] && [ -n "$hub_private" ] || die "$hub has no VAPID key pair for staging to copy. Run $0 without --staging first."
+elif [ -z "$hub_public" ] && [ -z "$hub_private" ]; then
   new_vapid="$(vapid_pair)"
 elif [ -z "$hub_public" ] || [ -z "$hub_private" ]; then
   die "$hub has only half of the VAPID key pair. Restore the other half, or remove both to generate a new pair."
@@ -162,8 +208,8 @@ EOF
 
 while read -r stack dir db; do
   if [ -z "$stack" ] || [ "$db" = - ]; then continue; fi
-  owner="$(value "$out/$stack.env" POSTGRES_PASSWORD)"
-  app="$(value "$out/$stack.env" POSTGRES_APP_PASSWORD)"
+  owner="$(value "$(env_file "$stack")" POSTGRES_PASSWORD)"
+  app="$(value "$(env_file "$stack")" POSTGRES_APP_PASSWORD)"
   databases="$databases $db,$owner${app:+,$app}"
 done <<EOF
 $stacks
@@ -174,13 +220,13 @@ databases="${databases# }"
 
 # Sångkör's CORS origins: the ones already in its entry (such as a temporary host's and the final
 # one), plus https://<PUBLIC_HOST> if it's missing.
-sangkor="$out/chalmers-sangkor.env"
+sangkor="$(env_file chalmers-sangkor)"
 origins="$(old_bucket chalmers-sangkor | cut -d, -f4- -s | tr ',' ' ')"
 host_origin="https://$(value "$sangkor" PUBLIC_HOST)"
 case " $origins " in *" $host_origin "*) ;; *) origins="$origins $host_origin" ;; esac
 origins="$(echo "$origins" | awk '{ $1 = $1; gsub(/ /, ","); print }')"
 storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),$origins"
-utantill="$out/utantill.env"
+utantill="$(env_file utantill)"
 storage_buckets="$storage_buckets utantill,$(value "$utantill" S3_ACCESS_KEY_ID),$(value "$utantill" S3_SECRET_ACCESS_KEY)"
 
 render postgres infrastructure/postgres

@@ -1,0 +1,17 @@
+# Chalmers Sångkör's website: staging's image pins and limits, merged over
+# base/chalmers-sangkor/compose.yml (the Portainer stack's additional path). Everything else is in
+# the base file. See docs/staging.md.
+#
+# Updated to each release newer than the one here; staging never moves back. Services that share an
+# image carry the same pin. Pin by digest. Each service has a memory cap, so a bad build is killed
+# instead of taking memory from production on the shared host.
+
+services:
+  wait-for-db:
+    mem_limit: 64m
+  migrate:
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
+    mem_limit: 512m
+  app:
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.5@sha256:e50bf761f66d461ef321169e91cc4c42682b160562ecc667d4966011a291b227
+    mem_limit: 1g

@@ -1,0 +1,19 @@
+# CSK Bookie: staging's image pins and limits, merged over base/csk-bookie/compose.yml (the
+# Portainer stack's additional path). Everything else is in the base file. See docs/staging.md.
+#
+# Updated to each release newer than the one here; staging never moves back. Services that share an
+# image carry the same pin. Pin by digest. Each service has a memory cap, so a bad build is killed
+# instead of taking memory from production on the shared host.
+
+services:
+  wait-for-db:
+    mem_limit: 64m
+  migrate:
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
+    mem_limit: 512m
+  api:
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.5@sha256:a5bbb8d9b7e13dac775df8667776415dba1f1f85cb67f17e3b022acb4faf28e1
+    mem_limit: 512m
+  web:
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.0.5@sha256:49f71539c492bcdf6169a2c41681f370f55ac630e96a3d0cebb25466f3f8eeac
+    mem_limit: 128m

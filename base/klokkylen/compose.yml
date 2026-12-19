@@ -1,0 +1,95 @@
+# Klokkylen stack for Portainer, shared by production and staging: Stacks → Add stack → Git
+# Repository, Compose path base/klokkylen/compose.yml, plus the environment's pins file as an
+# additional path: production/klokkylen/compose.yml or staging/klokkylen/compose.yml. Compose merges
+# the two. Set the variables in stack.env.example under the stack's "Environment variables". See
+# docs/setup.md and docs/staging.md.
+#
+# The database is csk_klokkylen on the environment's PostgreSQL (infrastructure/postgres,
+# docs/postgres.md), reached as csk-postgres on its environment's database network. Deploy that
+# stack first; it creates the database and both roles: csk_klokkylen owns the schema and migrate
+# applies migrations with it; csk_klokkylen_app reads and writes rows only, and api connects with
+# it.
+#
+# migrate applies pending migrations and exits; api starts only after it succeeds. web (Caddy)
+# serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
+# PUBLIC_HOST to web; nothing publishes a host port.
+
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-owner-url: &owner-url postgres://csk_klokkylen:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_klokkylen
+x-app-url: &app-url postgres://csk_klokkylen_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_klokkylen
+
+services:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_klokkylen && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
+    healthcheck:
+      disable: true
+
+  migrate:
+    logging: *logging
+    command: ["bun", "run", "db:migrate"]
+    restart: "no"
+    environment:
+      DATABASE_URL: *owner-url
+    networks: [database]
+    healthcheck:
+      disable: true
+    depends_on:
+      wait-for-db:
+        condition: service_completed_successfully
+
+  api:
+    logging: *logging
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *app-url
+      KLOKKYLEN_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
+      # Hub sign-in: set all five together, or none (the API then starts without sign-in).
+      KLOKKYLEN_HUB_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
+      KLOKKYLEN_HUB_CLIENT_ID: ${KLOKKYLEN_HUB_CLIENT_ID:-}
+      KLOKKYLEN_HUB_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
+      KLOKKYLEN_COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
+      KLOKKYLEN_HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
+    networks: [default, database]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    logging: *logging
+    restart: unless-stopped
+    environment:
+      # The traefik_proxy subnet, so rate limits see the real client. Empty trusts no proxy.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - default
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.${TRAEFIK_ROUTER:-klokkylen}.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-klokkylen}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-klokkylen}.tls.certresolver=letsencrypt
+      - traefik.http.services.${TRAEFIK_ROUTER:-klokkylen}.loadbalancer.server.port=8080
+
+networks:
+  # The environment's database network: the one its postgres stack joins.
+  database:
+    external: true
+    name: ${DATABASE_NETWORK:-csk-database}
+  traefik_proxy:
+    external: true

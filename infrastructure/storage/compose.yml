@@ -1,6 +1,7 @@
-# Object storage for the CSK apps: one Garage node (S3-compatible), production stack for
-# Portainer. Stacks → Add stack → Git Repository, Compose path infrastructure/storage/compose.yml.
-# Set the variables in stack.env.example. See docs/storage.md.
+# Object storage for the CSK apps: one Garage node (S3-compatible), stack for Portainer. Stacks →
+# Add stack → Git Repository, Compose path infrastructure/storage/compose.yml. Set the variables in
+# stack.env.example. See docs/storage.md. Staging runs a second stack from this same file, named
+# storage-staging, with its own host name, router, volumes and keys (docs/staging.md).
 #
 # garage serves the S3 API on 3900, which Traefik publishes as https://${S3_HOST} (path-style:
 # https://${S3_HOST}/<bucket>/<key>). Its admin API (3903) stays inside this stack.
@@ -37,10 +38,10 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
-      - traefik.http.routers.storage.rule=Host(`${S3_HOST:?Set S3_HOST, e.g. s3.chalmerssangkor.se}`)
-      - traefik.http.routers.storage.entrypoints=websecure
-      - traefik.http.routers.storage.tls.certresolver=letsencrypt
-      - traefik.http.services.storage.loadbalancer.server.port=3900
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.rule=Host(`${S3_HOST:?Set S3_HOST, e.g. s3.chalmerssangkor.se}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.tls.certresolver=letsencrypt
+      - traefik.http.services.${TRAEFIK_ROUTER:-storage}.loadbalancer.server.port=3900
 
   setup:
     logging: *logging
