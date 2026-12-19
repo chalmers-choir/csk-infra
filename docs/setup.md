@@ -79,8 +79,8 @@ Repository**:
 | Name | the stack's folder name, such as `postgres` or `csk-hub` |
 | Source | `csk-infra` |
 | Repository reference | `refs/heads/main` |
-| Compose path | the folder's `compose.yml`, such as `production/csk-hub/compose.yml` |
-| Additional paths | none |
+| Compose path | the folder's `compose.yml`, such as `production/utantill/compose.yml`; for an app split into `base/<app>/`, `base/<app>/compose.yml` |
+| Additional paths | none; for an app in `base/<app>/`, its pins file, `production/<app>/compose.yml` |
 | GitOps updates | on, mechanism **Polling**, fetch interval `5m` |
 | Re-pull image | off: images are pinned by digest, so a new release is a new commit |
 | Force redeployment | off: Portainer redeploys only when the repository changes |
@@ -123,7 +123,8 @@ GitHub.
 
 The other apps sign in through Hub, so it comes first.
 
-1. **The `csk-hub` stack**, as in step 4, Compose path `production/csk-hub/compose.yml`. Before
+1. **The `csk-hub` stack**, as in step 4, Compose path `base/csk-hub/compose.yml` and additional
+   path `production/csk-hub/compose.yml`. Before
    deploying, set `TRUSTED_PROXIES` to the Traefik network's subnet, shown under **Networks →
    traefik_proxy**, or on the host:
 

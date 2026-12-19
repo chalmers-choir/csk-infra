@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks that every stack's compose.yml and stack.env.example name the same variables.
+# Checks that every stack's compose.yml and stack.env.example name the same variables. An app split
+# into base/<app>/ is checked there; its production and staging pins files must read no variables.
 #
 #   scripts/check-env.sh
 #
@@ -14,12 +15,29 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 failed=0
 
-for dir in "$root"/infrastructure/*/ "$root"/production/*/; do
+for dir in "$root"/infrastructure/*/ "$root"/base/*/ "$root"/production/*/ "$root"/staging/*/; do
+  [ -d "$dir" ] || continue
   stack="${dir#"$root"/}"
   stack="${stack%/}"
   compose="$dir/compose.yml"
   example="$dir/stack.env.example"
   [ -f "$compose" ] || continue
+
+  # A pins file over base/<app>/: its variables live in the base file and its example, so the pins
+  # file must read none of its own.
+  app="$(basename "$dir")"
+  case "$stack" in production/* | staging/*)
+    if [ -d "$root/base/$app" ]; then
+      if grep -qE '\$\{[A-Za-z_]' <<<"$(sed 's/\$\$//g' "$compose")"; then
+        echo "✖ $stack: a pins file over base/$app reads variables; move them to base/$app/compose.yml"
+        failed=1
+      else
+        echo "✓ $stack (pins over base/$app)"
+      fi
+      continue
+    fi
+    ;;
+  esac
   if [ ! -f "$example" ]; then
     echo "✖ $stack: no stack.env.example"
     failed=1

@@ -1,136 +1,14 @@
-# CSK Hub production stack for Portainer: Stacks → Add stack → Repository, Compose path
-# production/csk-hub/compose.yml. Set the variables in stack.env.example under the stack's
-# "Environment variables". See docs/setup.md.
+# CSK Hub's production image pins, merged over base/csk-hub/compose.yml (the Portainer stack's
+# additional path). Everything else is in the base file.
 #
-# Deploying a release = changing the two image references below in a reviewed PR. Portainer polls
-# this repository and redeploys when the commit changes. Pin both by digest; the release's draft
-# GitHub Release lists them. Never use a moving tag such as latest.
-#
-# The database is csk_hub on the shared PostgreSQL (infrastructure/postgres, docs/postgres.md), reached as
-# csk-postgres on the csk-database network. Deploy that stack first; it creates the database and
-# both roles.
-#
-# Start order: wait-for-db sees csk-postgres accept connections and redis becomes healthy; migrate
-# applies pending migrations as the schema owner and exits; api starts after migrate succeeded; web
-# starts once the API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy) terminates
-# TLS and routes PUBLIC_HOST to web; nothing publishes a host port.
-
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "5"
-
-x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.1.1@sha256:6fae33c9c2ce687c88840cd1a77b6fdc70b18a8d6d832747db2b3a51d06eddff
-x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.1.1@sha256:edb89b2b8c8d6f90631f10e8f0ddb246f9a0816aea3cecbf098bad2e412f80c5
-
-# The schema owner: only migrate connects with it. The runtime role is data-only. The postgres
-# stack's provision job creates both, sets their passwords and grants csk_hub_app access to every
-# table csk_hub creates, so migrate gets no POSTGRES_RUNTIME_URL. sslmode=disable: the connection
-# never leaves the host's private csk-database network.
-x-owner-url: &owner-url postgresql://csk_hub:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_hub?sslmode=disable
-x-runtime-url: &runtime-url postgresql://csk_hub_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_hub?sslmode=disable
+# Deploying a release = changing these references in a reviewed PR, usually the one the release
+# opens (docs/releases.md). migrate runs the API image, so it carries the same pin. Pin by digest;
+# the release's draft GitHub Release lists them. Never use a moving tag such as latest.
 
 services:
-  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
-  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
-  wait-for-db:
-    logging: *logging
-    image: postgres:17-alpine
-    restart: "no"
-    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_hub && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
-    networks: [database]
-    healthcheck:
-      disable: true
-
-  redis:
-    logging: *logging
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   migrate:
-    logging: *logging
-    image: *api-image
-    command: ["bun", "cli.js", "migrate", "--yes"]
-    restart: "no"
-    healthcheck:
-      disable: true
-    environment:
-      POSTGRES_URL: *owner-url
-    networks: [database]
-    depends_on:
-      wait-for-db:
-        condition: service_completed_successfully
-
+    image: ghcr.io/liamcco/csk-hub-api:0.1.1@sha256:6fae33c9c2ce687c88840cd1a77b6fdc70b18a8d6d832747db2b3a51d06eddff
   api:
-    logging: *logging
-    image: *api-image
-    command: ["bun", "api.js"]
-    restart: unless-stopped
-    stop_grace_period: 30s
-    environment:
-      POSTGRES_URL: *runtime-url
-      REDIS_URL: redis://redis:6379
-      REDIS_KEY_PREFIX: csk-hub
-      BETTER_AUTH_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. portal.chalmerssangkor.se}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
-      EMAIL_MODE: ${EMAIL_MODE:-log}
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      # The web image has the public key built in (csk-hub's VAPID_PUBLIC_KEY repository variable);
-      # this must be the same key.
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?Set VAPID_PUBLIC_KEY}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?Set VAPID_PRIVATE_KEY}
-      CONTACT_EMAIL: ${CONTACT_EMAIL:-webmaster@choir.chs.chalmers.se}
-    networks: [default, database]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-
-  # Caddy: the SPA, with /api and /.well-known proxied to api:3000. Plain http on 8443 behind
-  # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
+    image: ghcr.io/liamcco/csk-hub-api:0.1.1@sha256:6fae33c9c2ce687c88840cd1a77b6fdc70b18a8d6d832747db2b3a51d06eddff
   web:
-    logging: *logging
-    image: *web-image
-    restart: unless-stopped
-    environment:
-      SITE_ADDRESS: http://:8443
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-    networks:
-      - default
-      - traefik_proxy
-    depends_on:
-      api:
-        condition: service_healthy
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=traefik_proxy
-      - traefik.http.routers.csk_hub.rule=Host(`${PUBLIC_HOST}`)
-      - traefik.http.routers.csk_hub.entrypoints=websecure
-      - traefik.http.routers.csk_hub.tls.certresolver=letsencrypt
-      - traefik.http.services.csk_hub.loadbalancer.server.port=8443
-
-networks:
-  database:
-    external: true
-    name: csk-database
-  traefik_proxy:
-    external: true
-
-volumes:
-  # Persistent, but not a backup.
-  redis_data:
+    image: ghcr.io/liamcco/csk-hub-web:0.1.1@sha256:edb89b2b8c8d6f90631f10e8f0ddb246f9a0816aea3cecbf098bad2e412f80c5

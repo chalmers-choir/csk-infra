@@ -25,7 +25,7 @@ mkdir -p "$out"
 
 # Stack name, its folder, and its database (- for none).
 stacks="
-csk-hub production/csk-hub csk_hub
+csk-hub base/csk-hub csk_hub
 csk-bookie production/csk-bookie csk_bookie
 klokkylen production/klokkylen csk_klokkylen
 utantill production/utantill csk_utantill

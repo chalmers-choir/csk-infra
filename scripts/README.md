@@ -24,7 +24,7 @@ included:
 
 | File | From |
 | --- | --- |
-| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `production/<app>/stack.env.example` |
+| `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `production/<app>/stack.env.example` (`base/csk-hub/` for Hub) |
 | `postgres.env` | `infrastructure/postgres/stack.env.example` |
 | `storage.env` | `infrastructure/storage/stack.env.example` |
 

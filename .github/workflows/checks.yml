@@ -25,10 +25,24 @@ jobs:
       - name: Compose files are valid
         run: |
           set -euo pipefail
-          for file in infrastructure/*/compose.yml production/*/compose.yml; do
-            # Give every variable a placeholder so required ones (${NAME:?…}) don't stop the check.
-            sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=placeholder/p' "$(dirname "$file")/stack.env.example" > /tmp/placeholders.env
-            docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet
+          # Give every variable a placeholder so required ones (${NAME:?…}) don't stop the check.
+          placeholders() { sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=placeholder/p' "$1/stack.env.example" > /tmp/placeholders.env; }
+          for file in infrastructure/*/compose.yml production/*/compose.yml staging/*/compose.yml; do
+            [ -f "$file" ] || continue
+            app="$(basename "$(dirname "$file")")"
+            case "$file" in
+              infrastructure/*) placeholders "$(dirname "$file")"; docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet ;;
+              *)
+                if [ -d "base/$app" ]; then
+                  # A pins file: render it merged over the base file, as Portainer does.
+                  placeholders "base/$app"
+                  docker compose -f "base/$app/compose.yml" -f "$file" --env-file /tmp/placeholders.env config --quiet
+                else
+                  placeholders "$(dirname "$file")"
+                  docker compose -f "$file" --env-file /tmp/placeholders.env config --quiet
+                fi
+                ;;
+            esac
             echo "✓ $file"
           done
 

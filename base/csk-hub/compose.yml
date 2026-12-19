@@ -1,0 +1,133 @@
+# CSK Hub stack for Portainer, shared by production and staging: Stacks → Add stack → Repository,
+# Compose path base/csk-hub/compose.yml, plus the environment's pins file as an additional path:
+# production/csk-hub/compose.yml or staging/csk-hub/compose.yml. Compose merges the two. Set the
+# variables in stack.env.example under the stack's "Environment variables". See docs/setup.md and
+# docs/staging.md.
+#
+# This file has no image references. The pins files set `image` on every service that runs Hub
+# (migrate, api, web), pinned by digest. Deploying a release = changing a pins file: a reviewed PR
+# for production, an automatic commit for staging (docs/releases.md).
+#
+# The database is csk_hub on the environment's PostgreSQL (infrastructure/postgres, docs/postgres.md),
+# reached as csk-postgres on its network: csk-database for production, DATABASE_NETWORK for staging.
+# Deploy that stack first; it creates the database and both roles.
+#
+# Start order: wait-for-db sees csk-postgres accept connections and redis becomes healthy; migrate
+# applies pending migrations as the schema owner and exits; api starts after migrate succeeded; web
+# starts once the API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy, shared by
+# both environments) terminates TLS and routes PUBLIC_HOST to web; nothing publishes a host port.
+
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# The schema owner: only migrate connects with it. The runtime role is data-only. The postgres
+# stack's provision job creates both, sets their passwords and grants csk_hub_app access to every
+# table csk_hub creates, so migrate gets no POSTGRES_RUNTIME_URL. sslmode=disable: the connection
+# never leaves the host's private csk-database network.
+x-owner-url: &owner-url postgresql://csk_hub:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@csk-postgres:5432/csk_hub?sslmode=disable
+x-runtime-url: &runtime-url postgresql://csk_hub_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_hub?sslmode=disable
+
+services:
+  # Compose can't wait for a service in another stack, so this waits up to two minutes for the
+  # shared PostgreSQL and fails visibly if it never answers; migrate then doesn't start.
+  wait-for-db:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: "no"
+    command: ["sh", "-c", "for i in $$(seq 60); do pg_isready -q -h csk-postgres -d csk_hub && exit 0; sleep 2; done; echo 'csk-postgres did not answer; deploy the postgres stack first' >&2; exit 1"]
+    networks: [database]
+    healthcheck:
+      disable: true
+
+  redis:
+    logging: *logging
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    logging: *logging
+    command: ["bun", "cli.js", "migrate", "--yes"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    environment:
+      POSTGRES_URL: *owner-url
+    networks: [database]
+    depends_on:
+      wait-for-db:
+        condition: service_completed_successfully
+
+  api:
+    logging: *logging
+    command: ["bun", "api.js"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POSTGRES_URL: *runtime-url
+      REDIS_URL: redis://redis:6379
+      REDIS_KEY_PREFIX: csk-hub
+      BETTER_AUTH_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. portal.chalmerssangkor.se}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+      EMAIL_MODE: ${EMAIL_MODE:-log}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      # The web image has the public key built in (csk-hub's VAPID_PUBLIC_KEY repository variable);
+      # this must be the same key, so staging uses production's pair too (docs/staging.md).
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?Set VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?Set VAPID_PRIVATE_KEY}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-webmaster@choir.chs.chalmers.se}
+    networks: [default, database]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Caddy: the SPA, with /api and /.well-known proxied to api:3000. Plain http on 8443 behind
+  # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
+  web:
+    logging: *logging
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: http://:8443
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    networks:
+      - default
+      - traefik_proxy
+    depends_on:
+      api:
+        condition: service_healthy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.${TRAEFIK_ROUTER:-csk_hub}.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-csk_hub}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-csk_hub}.tls.certresolver=letsencrypt
+      - traefik.http.services.${TRAEFIK_ROUTER:-csk_hub}.loadbalancer.server.port=8443
+
+networks:
+  # The environment's database network: the one its postgres stack joins.
+  database:
+    external: true
+    name: ${DATABASE_NETWORK:-csk-database}
+  traefik_proxy:
+    external: true
+
+volumes:
+  # Persistent, but not a backup.
+  redis_data:

@@ -11,6 +11,7 @@ repeating it. For what the setup is and why, read the [repository README](../REA
 | [credentials.md](credentials.md) | Every password, key and token: what it's for, where it lives, how to create it and how to renew it. | You set up, a token expires, someone leaves, or you rotate a secret. |
 | [postgres.md](postgres.md) | Operating the shared PostgreSQL server: databases and roles, adding an app, connecting by hand, upgrades, outages, backups. | You give an app a database, change a database password, or plan an upgrade. |
 | [storage.md](storage.md) | Operating the shared object storage: buckets and keys, connecting an app, CORS, Garage's CLI, backups. | You give an app a bucket, an upload fails, or you rotate a key. |
+| [staging.md](staging.md) | How staging is laid out (base file plus pins per environment), moving a stack to that layout, and setting up staging's PostgreSQL and Hub. | You set up staging, add an app to it, or deploy to it by hand. |
 
 The [scripts README](../scripts/README.md) explains `generate-secrets.sh`.
 
