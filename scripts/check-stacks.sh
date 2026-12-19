@@ -6,7 +6,9 @@
 # - each infrastructure/ stack is valid on its own;
 # - each app's base file merged with each of its pins files is valid, as Portainer deploys it;
 # - every base and pins file is valid on its own too, because Portainer checks each file of a stack
-#   separately before merging them (docs/staging.md).
+#   separately before merging them (docs/staging.md);
+# - each rendered/<env>/<app>/compose.yml, the one file a stack deploys, is valid on its own.
+#   Whether it matches its base and pins files is scripts/render-stacks.sh --check.
 #
 # Required variables get a placeholder, so ${NAME:?…} doesn't stop the check. Needs docker compose.
 
@@ -49,6 +51,8 @@ for dir in base/*/; do
     [ -f "$pins" ] || continue
     check "$pins on its own" "$pins"
     check "$dir + $pins" "$dir/compose.yml" "$pins"
+    rendered="rendered/$env/$app/compose.yml"
+    [ -f "$rendered" ] && check "$rendered" "$rendered"
   done
 done
 

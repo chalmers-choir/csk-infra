@@ -14,14 +14,36 @@ base/<app>/compose.yml        services, networks, health checks, labels; placeho
 base/<app>/stack.env.example  the variables, for both environments
 production/<app>/compose.yml  production's image pins
 staging/<app>/compose.yml     staging's image pins, plus a memory cap on each service
+rendered/<env>/<app>/compose.yml  generated: base + pins merged, the one file Portainer deploys
 ```
 
-Each Portainer stack uses `base/<app>/compose.yml` as its **Compose path** and its environment's
-pins file as an **Additional path**; Compose merges them. Keep that order: the pins file must come second to
-override the base file's placeholder images. Portainer checks each file on its own before merging,
-which is why the base file names an image at all (`<image>:unpinned`, a tag that's never
-published, so a stack missing its pins file fails to pull instead of running something). CI renders the base file with each pins
-file, so a broken merge fails in the PR.
+Each Portainer stack's **Compose path** is its rendered file, with no additional paths.
+`scripts/render-stacks.sh` makes it with `docker compose config`, keeping every `${…}` for
+Portainer to fill in and leaving project, network and volume names to the stack's name. Change the
+base or pins file, never the rendered one, then run the script and commit the result in the same
+PR. The deploy workflow does this itself when it pins a release. CI fails a PR whose rendered file
+doesn't match its base and pins files (`scripts/render-stacks.sh --check`).
+
+Portainer used to merge the two files itself and checked each one on its own first, which broke
+every stack once ([#32](https://github.com/chalmers-choir/csk-infra/pull/32),
+[#33](https://github.com/chalmers-choir/csk-infra/pull/33)). The base file still names a
+placeholder image (`<image>:unpinned`, a tag that's never published), so a stack that deploys it
+without its pins fails to pull instead of running something.
+
+### Moving a stack to its rendered file (once per stack)
+
+A stack created before the rendered files reads `base/<app>/compose.yml` plus the pins file as an
+additional path. Do staging first, then production at a quiet time:
+
+1. Open the stack in Portainer. Set its **Compose path** to `rendered/<env>/<app>/compose.yml` and
+   remove the additional path. Keep its name and variables.
+2. **Pull and redeploy.** The project name is still the stack's name, so containers, networks and
+   volumes keep their names and data.
+3. **Check:** `migrate` exits with code 0 and the app starts.
+
+If Portainer won't change the Compose path of an existing stack, note the stack's variables,
+delete the stack without removing its volumes, and create it again with the same name
+([setup.md](setup.md#4-how-to-create-a-stack)).
 
 Names that would collide between the two environments are variables whose default is
 production's: `DATABASE_NETWORK` (the database network), `TRAEFIK_ROUTER` (the router name on
@@ -72,8 +94,8 @@ Its server answers as `csk-postgres` only on `csk-staging-database`, so apps nee
 
 ## Set up each app's staging stack
 
-Each one is a stack named `<app>-staging`, Compose path `base/<app>/compose.yml`, additional path
-`staging/<app>/compose.yml`. Bring up Hub first: the other apps sign in through it. For every app:
+Each one is a stack named `<app>-staging`, Compose path `rendered/staging/<app>/compose.yml`, no
+additional paths. Bring up Hub first: the other apps sign in through it. For every app:
 
 - `PUBLIC_HOST`: its staging host from the table above
 - `DATABASE_NETWORK=csk-staging-database`, `TRAEFIK_ROUTER=<app>-staging`

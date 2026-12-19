@@ -1,5 +1,6 @@
 # Runs on every pull request and on main: checks that each stack's Compose files are valid and name
-# the same variables as its stack.env.example, and that the scripts pass shellcheck. Each step is a
+# the same variables as its stack.env.example, that every rendered file matches its base and pins
+# files, and that the scripts pass shellcheck. Each step is a
 # script that runs the same locally.
 
 name: Checks
@@ -25,6 +26,9 @@ jobs:
 
       - name: Compose files are valid, merged and on their own
         run: scripts/check-stacks.sh
+
+      - name: Rendered files are up to date
+        run: scripts/render-stacks.sh --check
 
       - name: Scripts pass shellcheck
         run: shellcheck scripts/*.sh

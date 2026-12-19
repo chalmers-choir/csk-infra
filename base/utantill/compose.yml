@@ -1,12 +1,13 @@
-# Utantill stack for Portainer, shared by production and staging: Stacks → Add stack → Git
-# Repository, Compose path base/utantill/compose.yml, plus the environment's pins file as an
-# additional path: production/utantill/compose.yml or staging/utantill/compose.yml. Compose merges
-# the two. Set the variables in stack.env.example under the stack's "Environment variables". See
-# docs/setup.md and docs/staging.md.
+# Utantill stack, shared by production and staging. Its Portainer stack deploys one file, which
+# scripts/render-stacks.sh makes from this one and the environment's pins file: Compose path
+# rendered/production/utantill/compose.yml or rendered/staging/utantill/compose.yml, no additional
+# paths. After changing this file, run the script and commit the result. Set the variables in
+# stack.env.example under the stack's "Environment variables". See docs/setup.md and
+# docs/staging.md.
 #
-# Portainer checks each Compose file on its own, so the services the app's images run name a
-# placeholder image here (tag `unpinned`, never published). The pins files override it, pinned by
-# digest.
+# The services the app's images run name a placeholder image here (tag `unpinned`, never published),
+# which the pins files override, pinned by digest. A stack that deploys this file without its pins
+# fails to pull instead of running something.
 #
 # The database is csk_utantill on the environment's PostgreSQL (infrastructure/postgres,
 # docs/postgres.md), reached as csk-postgres on its environment's database network. Deploy that

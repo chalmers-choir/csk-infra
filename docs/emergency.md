@@ -50,6 +50,7 @@ The checks CI runs on every PR are scripts too:
 ```bash
 scripts/check-env.sh      # each stack.env.example lists exactly the variables its files read
 scripts/check-stacks.sh   # every Compose file valid on its own and merged, as Portainer reads them
+scripts/render-stacks.sh --check   # every rendered file matches its base and pins files
 shellcheck scripts/*.sh
 ```
 

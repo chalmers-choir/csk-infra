@@ -11,12 +11,13 @@
 #
 # Staging takes the release only if its version is newer than the one staging/<app>/compose.yml pins
 # (scripts/version-newer.sh); it opens "Deploy <app> <version> to staging" and merges it, since main
-# takes changes only through PRs. Image references are checked by scripts/pin-release.sh.
+# takes changes only through PRs. Image references are checked by scripts/pin-release.sh, and each
+# change re-renders the stack's rendered/<env>/<app>/compose.yml (scripts/render-stacks.sh).
 #
 # It works in a temporary worktree of origin/main and never touches your checkout. --dry-run makes
 # both changes there and prints them, the PR bodies included, without pushing or opening anything.
 #
-# Needs git, gh (logged in, with write access to this repository) and bash.
+# Needs git, gh (logged in, with write access to this repository), bash and docker compose.
 
 set -euo pipefail
 
@@ -79,9 +80,13 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 fi
 
-pin() { # <file>: pins the release's images in a pins file
+pin() { # <file>: pins the release's images in a pins file, and renders the stack Portainer deploys
   local out
   if ! out="$("$scripts/pin-release.sh" "$1" "$app" "$version" "${images[@]}" 2>&1)"; then
+    echo "$out" >&2
+    exit 1
+  fi
+  if ! out="$("$scripts/render-stacks.sh" "${1%/compose.yml}" 2>&1)"; then
     echo "$out" >&2
     exit 1
   fi

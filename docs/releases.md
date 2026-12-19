@@ -30,7 +30,7 @@ The tag decides where a release goes:
 | 2. Tag | app repository | the same maintainer | `git tag -a vX.Y.Z -m "<App> vX.Y.Z" && git push origin vX.Y.Z` on the merged release commit. A test release for staging is tagged `vX.Y.Z-rc.N` the same way. |
 | 3. Images and draft release | app repository's Actions | the app's release workflow | Runs the app's checks on the tagged commit, builds each image once for `linux/amd64`, pushes it as `ghcr.io/<owner>/<image>:<version>` and `sha-<commit>`, and drafts a GitHub Release with the changelog section and each image pinned by digest. 0.x and `-rc` versions are pre-releases. |
 | 4. Publish | app repository | an app maintainer | Reviews the draft and publishes it. Publishing deploys nothing. |
-| 5. Deployment PR | this repository | **no person:** the app's *Propose deployment* workflow starts this repository's [propose-deployment.yml](../.github/workflows/propose-deployment.yml), which opens the PR as `github-actions[bot]` | Checks the image references (allowed owner, the app's own images, the right version, pinned by digest; [pin-release.sh](../scripts/pin-release.sh)), deploys them to staging if they're newer, and for a real release changes only that app's image pins in `production/<app>/compose.yml` and opens or updates the PR `Deploy <app> <version>`. It says whether the release changed migrations since the previous real release. |
+| 5. Deployment PR | this repository | **no person:** the app's *Propose deployment* workflow starts this repository's [propose-deployment.yml](../.github/workflows/propose-deployment.yml), which opens the PR as `github-actions[bot]` | Checks the image references (allowed owner, the app's own images, the right version, pinned by digest; [pin-release.sh](../scripts/pin-release.sh)), deploys them to staging if they're newer, and for a real release changes only that app's image pins in `production/<app>/compose.yml` (and its rendered file) and opens or updates the PR `Deploy <app> <version>`. It says whether the release changed migrations since the previous real release. |
 | 6. Review and merge | this repository | a csk-infra maintainer, not the person who released, where possible | Reads the release notes, prepares any configuration first ([environment.md](environment.md#adding-changing-or-removing-a-variable)), and merges at a quiet time: not during a concert or ticket sale. **Merging is the go-ahead for production.** |
 | 7. Deploy | Portainer | Portainer | Its next poll (within five minutes) sees the commit and redeploys that stack: `migrate`, which waits for PostgreSQL, then the app. To deploy at once: open the stack, **Pull and redeploy**. |
 | 8. Check | the site | whoever merged | The stack's containers run, `migrate` exited 0, the site loads, you can sign in, and one real user journey works. If not, roll back. |
@@ -86,7 +86,8 @@ x-api-image: &api-image ghcr.io/liamcco/csk-hub-api:0.2.0@sha256:…
 x-web-image: &web-image ghcr.io/liamcco/csk-hub-web:0.2.0@sha256:…
 ```
 
-Use the same release for every image of a stack.
+Use the same release for every image of a stack, then run `scripts/render-stacks.sh` and commit
+the rendered files with the pins.
 
 An app without a folder under `production/` gets no PR: add its stack first
 ([setup.md](setup.md#9-adding-a-new-app-later)).

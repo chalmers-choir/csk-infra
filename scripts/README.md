@@ -6,6 +6,7 @@
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
 | [deploy-release.sh](deploy-release.sh) | Deploys a release to staging and opens its production PR: everything the deploy workflow does, runnable by hand ([emergency.md](../docs/emergency.md)). |
 | [check-stacks.sh](check-stacks.sh) | Checks every Compose file on its own and merged, as Portainer reads them. CI runs it. |
+| [render-stacks.sh](render-stacks.sh) | Merges each app's base and pins files into the one file its Portainer stack deploys, under `rendered/`. `--check`, which CI runs, fails if one is out of date. |
 | [pin-release.sh](pin-release.sh) | Checks a release's image references and pins them in a pins file. The deploy workflow runs it. |
 | [version-newer.sh](version-newer.sh) | Compares two versions by semver, so the deploy workflow never moves staging back. |
 

@@ -1,11 +1,13 @@
-# CSK Hub stack for Portainer, shared by production and staging: Stacks → Add stack →
-# Repository, Compose path base/csk-hub/compose.yml, plus the environment's pins file as an
-# additional path: production/csk-hub/compose.yml or staging/csk-hub/compose.yml. Compose merges
-# the two. Set the variables in stack.env.example under the stack's "Environment variables". See
-# docs/setup.md and docs/staging.md.
+# CSK Hub stack, shared by production and staging. Its Portainer stack deploys one file, which
+# scripts/render-stacks.sh makes from this one and the environment's pins file: Compose path
+# rendered/production/csk-hub/compose.yml or rendered/staging/csk-hub/compose.yml, no additional
+# paths. After changing this file, run the script and commit the result. Set the variables in
+# stack.env.example under the stack's "Environment variables". See docs/setup.md and
+# docs/staging.md.
 #
-# Portainer checks each Compose file on its own, so migrate, api and web name a placeholder image
-# here (tag `unpinned`, never published). The pins files override it, pinned by digest. Deploying a release = changing a pins file: a reviewed PR
+# The migrate, api and web services name a placeholder image here (tag `unpinned`, never
+# published), which the pins files override, pinned by digest. A stack that deploys this file without its pins fails to
+# pull instead of running something. Deploying a release = changing a pins file: a reviewed PR
 # for production, an automatic commit for staging (docs/releases.md).
 #
 # The database is csk_hub on the environment's PostgreSQL (infrastructure/postgres, docs/postgres.md),
