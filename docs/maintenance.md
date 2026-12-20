@@ -36,16 +36,24 @@ packaging work and put privileged operations alongside routine checks.
 
 ## Registering a command
 
-Edit the local `commands` list in `cli.ts` at the image working directory. Give the operation
-a stable ID, a task group and a descriptive label. Use one handler for scripted and menu
-execution. Bookie, Klokkylen and Utantill use a read-only list with a `run` function.
-For writes, follow the website's owner flow. Validate required arguments, allow cancellation
-at each step, explain the effect and target, and require explicit confirmation with a safe
-default. Never echo credentials or raw database errors.
+The four apps use [@chalmers-choir/maintenance](../maintenance/index.ts).
+Call `maintenance(appName, target, commands)` and assign its result to `process.exitCode`.
+Use `targetLabel(origin, productionHosts, stagingHost)` for exact hostname matching.
+The package uses Clack on a TTY and line input for `--simple`. Without a TTY or arguments it prints help.
 
-The website uses Clack for richer prompts. Bun's readline interface covers the smaller menus
-and works without cursor movement. After Portainer trials, consider extracting the common
-input loop, help, exit codes and contract tests. Keep app operations and target mapping local.
+Register each operation in the app's `cli.ts` with a stable `id`, task `group`, operator-facing
+`label` and `run` handler. Return a numeric exit code or resolve without a value for success.
+Throwing reports a generic failure and exits 1. Invalid scripted arguments exit 2.
+For writes, supply an `effect` describing the change. The menu asks for confirmation and
+scripts must pass a trailing `--yes`. Use `argument` for one non-secret positional value
+with a name, prompt message and validator. The confirmation echoes that value.
+Keep database queries, host lists and privileged job instructions in each app.
+
+Run `bun install --frozen-lockfile` and `bun test maintenance` here before upgrading apps.
+The repository root is a private Bun package installed directly from public GitHub source.
+Pin `@chalmers-choir/maintenance` to `github:chalmers-choir/csk-infra#<full-commit-sha>`
+in each consuming manifest and regenerate its Bun lockfile. Keep the pinned commit reachable
+when merging or repin to the final merged commit before merging consumers.
 
 ## Release checklist
 
