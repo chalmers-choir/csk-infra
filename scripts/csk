@@ -61,11 +61,18 @@ def parse_env(text, filename):
     return unique(pairs)
 
 
-def templates(environment):
+def templates(environment, revision=None):
     suffix = '-staging' if environment == 'staging' else ''
-    return unique((p.parent.name + suffix, p)
-                  for folder in ('base', 'infrastructure')
-                  for p in sorted((ROOT / folder).glob('*/stack.env.example')))
+    if revision is None:
+        paths = [p for folder in ('base', 'infrastructure')
+                 for p in sorted((ROOT / folder).glob('*/stack.env.example'))]
+    else:
+        listing = subprocess.run(['git', 'ls-tree', '-rz', '--name-only', revision, '--',
+                                  'base', 'infrastructure'], cwd=ROOT, capture_output=True)
+        check(listing.returncode == 0, 'Could not list committed stack templates')
+        paths = [ROOT / name for name in listing.stdout.decode().split('\0')
+                 if re.fullmatch(r'(base|infrastructure)/[^/]+/stack\.env\.example', name)]
+    return unique((path.parent.name + suffix, path) for path in paths)
 
 
 def validate(values):
@@ -174,8 +181,8 @@ def sops(action, path, raw):
     return result.stdout
 
 
-def committed(path):
-    ref = 'HEAD:' + str(path.relative_to(ROOT))
+def committed(path, revision='HEAD'):
+    ref = f'{revision}:{path.relative_to(ROOT).as_posix()}'
     result = subprocess.run(['git', 'show', ref], cwd=ROOT, capture_output=True)
     check(result.returncode == 0, f'Missing committed file: {path.name}')
     return result.stdout
@@ -283,18 +290,26 @@ def remote_env(stack):
     return unique((pair['name'], pair['value']) for pair in stack['Env'] or [])
 
 
+def deployment_env(path, template, revision=None):
+    raw = committed(path, revision or 'HEAD')
+    check(metadata(raw) == recipients(committed(ROOT / '.sops.yaml', revision or 'HEAD')),
+          'Recipient mismatch')
+    _, desired = open_env(path, raw)
+    if revision is None:
+        allowed = env_file(template)
+    else:
+        allowed = parse_env(committed(template, revision).decode('utf8'), template.name)
+    ignored = sorted(desired.keys() - allowed.keys())
+    source = f'{path.relative_to(ROOT)}@{hashlib.sha256(raw).hexdigest()}'
+    return {key: value for key, value in desired.items() if key in allowed}, ignored, source
+
+
 def portainer_sync(args, files):
     name = args.stack
     check(name in files, 'Use the exact stack name for this environment')
     if not args.local:
         path = encrypted_path(args.environment, files[name])
-        raw = committed(path)
-        check(metadata(raw) == recipients(committed(ROOT / '.sops.yaml')), 'Recipient mismatch')
-        _, desired = open_env(path, raw)
-        source = f'{path.relative_to(ROOT)}@{hashlib.sha256(raw).hexdigest()}'
-        allowed = env_file(files[name])
-        ignored = sorted(desired.keys() - allowed.keys())
-        desired = {k: v for k, v in desired.items() if k in allowed}
+        desired, ignored, source = deployment_env(path, files[name])
     else:
         desired = local(name, files[name])
         source, ignored = 'local', []

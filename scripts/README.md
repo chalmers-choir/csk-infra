@@ -176,8 +176,13 @@ For staging app stacks, an empty or missing `TRUSTED_PROXIES` is read from the s
 scripts/wizard-portainer-stack.sh
 ```
 
-The wizard deploys from `main` and enables five minute Git polling. Review and merge Compose and
-encrypted secret changes before running it. If an app needs Hub sign-in, create its client first
+The wizard reads the Compose files, allowed environment keys, and encrypted values from the
+same GitHub `main` revision. It checks the SOPS recipients against that revision's policy and
+sends only declared keys. Review and merge Compose and encrypted secret changes before running
+it. Portainer follows `main` with five-minute Git polling. The wizard rechecks the branch before
+creating the stack and checks Portainer's cloned commit afterward. If `main` moves during the
+create request, the stack may already exist when the wizard reports the mismatch. Inspect it in
+Portainer before retrying. If an app needs Hub sign-in, create its client first
 with [wizard-hub-clients.sh](#wizard-hub-clientssh), encrypt and merge the changed stack secrets,
 then run this wizard. It creates the services, so confirm only when the selected environment and
 stack are ready to deploy.

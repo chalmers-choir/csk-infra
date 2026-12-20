@@ -187,7 +187,9 @@ finish() {
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 ENV_FILE="$ROOT/.env"
-TOTAL_STAGES=4
+TOTAL_STAGES=3
+repository=https://github.com/chalmers-choir/csk-infra
+branch=refs/heads/main
 : "$RED" # Part of the shared wizard template; keep it marked as used for shellcheck.
 
 banner "Create a Portainer stack"
@@ -209,52 +211,50 @@ fi
 export PORTAINER_URL PORTAINER_API_KEY
 chmod 600 "$ENV_FILE"
 python3 - <<'PY'
-from urllib.parse import urlsplit
-import json, os, urllib.request
-u = urlsplit(os.environ['PORTAINER_URL'])
-if u.scheme != 'https' or not u.hostname or u.username or u.password or u.path not in ('', '/') or u.query or u.fragment:
-    raise SystemExit('PORTAINER_URL must be an HTTPS origin, without a path or query.')
-req = urllib.request.Request(u.geturl().rstrip('/') + '/api/endpoints', headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
-try:
-    with urllib.request.urlopen(req, timeout=20) as response:
-        endpoints = json.load(response)
-except Exception:
-    raise SystemExit('Could not authenticate to Portainer. Check the URL and API key in .env.')
+import importlib.machinery, importlib.util
+spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
+csk = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(csk)
+_, api = csk.portainer_client()
+endpoints = api('/endpoints')
 print(f'Connected to Portainer. Found {len(endpoints)} endpoint(s).')
 PY
-step "Choose the environment whose stack you want to create."
+step "Read the current main revision from GitHub."
+main_ref=$(git ls-remote --exit-code "$repository" "$branch")
+revision=${main_ref%%
 select environment in production staging; do
   [[ -n "${environment:-}" ]] && break
   warn "Choose 1 or 2."
 done
-stack_names=()
-while IFS= read -r stack_name; do stack_names+=("$stack_name"); done < <(python3 - "$environment" <<'PY'
+stack_rows="$(python3 - "$environment" "$revision" <<'PY'
 import importlib.machinery, importlib.util
 import sys
 spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
 csk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(csk)
-for name in csk.templates(sys.argv[1]):
+for name in csk.templates(sys.argv[1], sys.argv[2]):
     print(name)
 PY
-)
-if (( ${#stack_names[@]} == 0 )); then
+)"
+if [[ -z "$stack_rows" ]]; then
   warn "Could not load the repository's stack list. Check Python and scripts/csk."
   exit 1
 fi
+stack_names=()
+while IFS= read -r stack_name; do stack_names+=("$stack_name"); done <<< "$stack_rows"
 step "Choose a stack from the repository's declared stack list."
 select stack in "${stack_names[@]}"; do
   [[ -n "${stack:-}" ]] && break
   warn "Choose one of the listed stacks."
 done
 if python3 - "$stack" <<'PY'
-import json, os, sys
-from urllib.request import Request, urlopen
-req = Request(os.environ['PORTAINER_URL'].rstrip('/') + '/api/stacks', headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
-try:
-    with urlopen(req, timeout=20) as response: stacks = json.load(response)
-except Exception:
-    raise SystemExit('Could not list Portainer stacks; stopping before any changes.')
+import sys
+import importlib.machinery, importlib.util
+spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
+csk = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(csk)
+_, api = csk.portainer_client()
+stacks = api('/stacks')
 matches = [s for s in stacks if s.get('Name') == sys.argv[1]]
 if matches:
     print('Stack already exists on Portainer endpoint(s): ' + ', '.join(str(s.get('EndpointId')) for s in matches))
@@ -267,7 +267,7 @@ else
   exit 1
 fi
 
-stage "Decrypt and check stack variables"
+stage "Select the SOPS identity"
 AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-$(_existing SOPS_AGE_KEY_FILE || true)}"
 AGE_KEY_FILE="${AGE_KEY_FILE#\"}"
 AGE_KEY_FILE="${AGE_KEY_FILE%\"}"
@@ -276,9 +276,9 @@ if [[ -z "$AGE_KEY_FILE" ]]; then
   for candidate in "$HOME/.config/sops/age/keys.txt" "$HOME/Library/Application Support/sops/age/keys.txt"; do
     [[ -f "$candidate" ]] && age_key_candidates+=("$candidate")
   done
-  if (( ${#age_key_candidates[@]} == 1 )); then
+  if (( "${#age_key_candidates[@]}" == 1 )); then
     AGE_KEY_FILE="${age_key_candidates[0]}"
-  elif (( ${#age_key_candidates[@]} > 1 )); then
+  elif (( "${#age_key_candidates[@]}" > 1 )); then
     step "Choose which age identity should decrypt this stack."
     select AGE_KEY_FILE in "${age_key_candidates[@]}"; do
       [[ -n "${AGE_KEY_FILE:-}" ]] && break
@@ -297,40 +297,17 @@ fi
 SOPS_AGE_KEY_FILE="$AGE_KEY_FILE"
 write_env SOPS_AGE_KEY_FILE "\"$SOPS_AGE_KEY_FILE\""
 export SOPS_AGE_KEY_FILE="$AGE_KEY_FILE"
-if python3 - "$environment" "$stack" <<'PY'
-import importlib.machinery, importlib.util
-import sys
-spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
-csk = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(csk)
-template = csk.templates(sys.argv[1])[sys.argv[2]]
-keys = set(csk.env_file(template))
-sys.exit(0 if any('CLIENT_ID' in key or 'CLIENT_SECRET' in key for key in keys) else 1)
-PY
-then
-  note "If this app needs Hub sign-in, first create the client in the matching Hub with scripts/wizard-hub-clients.sh (add --staging for staging), then encrypt and merge the changed stack secrets to main. This wizard uses committed SOPS values."
-fi
-step "Decrypt the selected stack's committed SOPS file in memory; local .secrets files are left alone."
-step "Load the decrypted values without displaying them."
-python3 - "$environment" "$stack" <<'PY'
-import importlib.machinery, importlib.util
-import sys
-spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
-csk = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(csk)
-environment, name = sys.argv[1:]
-template = csk.templates(environment)[name]
-encrypted = csk.encrypted_path(environment, template)
-_, values = csk.open_env(encrypted, csk.committed(encrypted))
-print(f'Decrypted {len(values)} declared variable(s) in memory.')
-PY
+note "For apps with Hub sign-in, create the client in the matching Hub, then encrypt and merge its credentials to main before deploying."
+pause "Ready to choose an endpoint?"
 
-stage "Choose the Docker endpoint and review settings"
+stage "Choose the endpoint, review and deploy"
 endpoint_rows="$(python3 - <<'PY'
-import json, os
-from urllib.request import Request, urlopen
-req = Request(os.environ['PORTAINER_URL'].rstrip('/') + '/api/endpoints', headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
-with urlopen(req, timeout=20) as response: endpoints = json.load(response)
+import importlib.machinery, importlib.util
+spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
+csk = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(csk)
+_, api = csk.portainer_client()
+endpoints = api('/endpoints')
 for endpoint in endpoints:
     print(f"{endpoint['Id']}\t{endpoint['Name']}\t{endpoint.get('URL', '')}")
 PY
@@ -348,137 +325,93 @@ select endpoint_label in "${endpoint_labels[@]}"; do
   warn "Choose one of the listed endpoints."
 done
 endpoint_id="${endpoint_ids[$((REPLY - 1))]}"
-python3 - "$environment" "$stack" <<'PY'
-import importlib.machinery, importlib.util
+python3 - "$environment" "$stack" "$endpoint_id" "$repository" "$branch" "$revision" 3<&0 <<'PY'
+import ipaddress
+import os
+import re
+import subprocess
 import sys
-from pathlib import Path
-spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
-csk = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(csk)
-environment, name = sys.argv[1:]
-template = csk.templates(environment)[name]
-print('Stack name:', name)
-print('Repository: https://github.com/chalmers-choir/csk-infra')
-print('Branch: refs/heads/main; GitOps polling: every five minutes')
-print('Compose path:', (template.parent / 'compose.yml').relative_to(csk.ROOT))
-if template.relative_to(csk.ROOT).parts[0] == 'base': print('Additional Compose path:', Path(environment) / template.parent.name / 'compose.yml')
-print('Environment values: committed SOPS file, decrypted in memory')
-PY
-step "Check required Compose variables and documented shared settings."
-python3 - "$environment" "$stack" "$endpoint_id" <<'PY'
-import importlib.machinery, importlib.util, json, os, re, sys
-from pathlib import Path
-from urllib.request import Request, urlopen
-spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
-csk = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(csk)
-environment, name, endpoint_id = sys.argv[1:]
-template = csk.templates(environment)[name]
-encrypted = csk.encrypted_path(environment, template)
-_, values = csk.open_env(encrypted, csk.committed(encrypted))
-paths = [template.parent / 'compose.yml']
-if template.relative_to(csk.ROOT).parts[0] == 'base': paths.append(Path(environment) / template.parent.name / 'compose.yml')
-required = set()
-for path in paths:
-    path = path if path.is_absolute() else csk.ROOT / path
-    required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?', path.read_text()))
-inherited = False
-if environment == 'staging' and 'TRUSTED_PROXIES' in required and not values.get('TRUSTED_PROXIES'):
-    import ipaddress
-    network_req = Request(f"{os.environ['PORTAINER_URL'].rstrip('/')}/api/endpoints/{endpoint_id}/docker/networks/traefik_proxy", headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
-    with urlopen(network_req, timeout=20) as response: network = json.load(response)
-    if network.get('Name') != 'traefik_proxy': raise SystemExit('Could not confirm traefik_proxy on the selected endpoint.')
-    subnets = [item.get('Subnet') for item in (network.get('IPAM') or {}).get('Config', []) if item.get('Subnet')]
-    ipv4 = [subnet for subnet in subnets if ipaddress.ip_network(subnet, strict=False).version == 4]
-    if len(ipv4) != 1: raise SystemExit('Expected one IPv4 subnet on the selected traefik_proxy network.')
-    values['TRUSTED_PROXIES'] = ipv4[0]
-    inherited = True
-missing = sorted(key for key in required if not values.get(key))
-if missing:
-    filename = encrypted.relative_to(csk.ROOT)
-    raise SystemExit(f'Missing required Compose variable(s) in {filename}: ' + ', '.join(missing))
-if inherited: print('Loaded TRUSTED_PROXIES from the selected endpoint\'s traefik_proxy network.')
-print('Required Compose variables are present.')
-PY
-
-stage "Create and verify the stack"
-say "Portainer will pull the Git repository and deploy this stack on endpoint $endpoint_id."
-if ! confirm "Create $stack now with its decrypted environment values?"; then
-  say "Stopped without creating the stack."
-  exit 0
-fi
-python3 - "$environment" "$stack" "$endpoint_id" <<'PY'
 import importlib.machinery, importlib.util
-import json, os, sys
-from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
 csk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(csk)
-environment, name, endpoint_id = sys.argv[1:]
-template = csk.templates(environment)[name]
+environment, name, endpoint_id, repository, branch, revision = sys.argv[1:]
+endpoint_id = int(endpoint_id)
+_, api = csk.portainer_client()
+template = csk.templates(environment, revision)[name]
 encrypted = csk.encrypted_path(environment, template)
-_, values = csk.open_env(encrypted, csk.committed(encrypted))
-if environment == 'staging' and 'TRUSTED_PROXIES' in csk.env_file(template) and not values.get('TRUSTED_PROXIES'):
-    import ipaddress
-    network_req = Request(f"{os.environ['PORTAINER_URL'].rstrip('/')}/api/endpoints/{endpoint_id}/docker/networks/traefik_proxy", headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
-    with urlopen(network_req, timeout=20) as response: network = json.load(response)
-    if network.get('Name') != 'traefik_proxy': raise SystemExit('Could not confirm traefik_proxy on the selected endpoint.')
-    subnets = [item.get('Subnet') for item in (network.get('IPAM') or {}).get('Config', []) if item.get('Subnet')]
-    ipv4 = [subnet for subnet in subnets if ipaddress.ip_network(subnet, strict=False).version == 4]
-    if len(ipv4) != 1: raise SystemExit('Expected one IPv4 subnet on the selected traefik_proxy network.')
-    values['TRUSTED_PROXIES'] = ipv4[0]
+values, ignored, _ = csk.deployment_env(encrypted, template, revision)
+allowed = csk.parse_env(csk.committed(template, revision).decode('utf8'), template.name)
+compose = template.parent / 'compose.yml'
+additional = []
 if template.relative_to(csk.ROOT).parts[0] == 'base':
-    import re
-    required = set()
-    paths = [template.parent / 'compose.yml', Path(environment) / template.parent.name / 'compose.yml']
-    for path in paths:
-        path = path if path.is_absolute() else csk.ROOT / path
-        required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?', path.read_text()))
-    missing = sorted(key for key in required if not values.get(key))
-    if missing: raise SystemExit('Required Compose variable(s) still missing: ' + ', '.join(missing))
-files = [f'{environment}/{template.parent.name}/compose.yml'] if template.relative_to(csk.ROOT).parts[0] == 'base' else []
-compose_file = (template.parent / 'compose.yml').relative_to(csk.ROOT).as_posix()
+    additional.append(csk.ROOT / environment / template.parent.name / 'compose.yml')
+required = set()
+for path in [compose, *additional]:
+    required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?', csk.committed(path, revision).decode('utf8')))
+
+if environment == 'staging' and 'TRUSTED_PROXIES' in allowed and not values.get('TRUSTED_PROXIES'):
+    network = api(f'/endpoints/{endpoint_id}/docker/networks/traefik_proxy')
+    csk.check(network.get('Name') == 'traefik_proxy', 'Could not confirm traefik_proxy on the selected endpoint.')
+    subnets = [item['Subnet'] for item in (network.get('IPAM') or {}).get('Config', []) if item.get('Subnet')]
+    ipv4 = [subnet for subnet in subnets if ipaddress.ip_network(subnet, strict=False).version == 4]
+    csk.check(len(ipv4) == 1, 'Expected one IPv4 subnet on the selected traefik_proxy network.')
+    values['TRUSTED_PROXIES'] = ipv4[0]
+    print('Loaded TRUSTED_PROXIES from the selected endpoint’s traefik_proxy network.')
+
+missing = sorted(key for key in required if not values.get(key))
+csk.check(not missing, 'Missing required Compose variable(s): ' + ', '.join(missing))
+if ignored:
+    print('Ignored undeclared environment keys:', ', '.join(ignored))
+
 payload = {
     'Name': name,
-    'RepositoryURL': 'https://github.com/chalmers-choir/csk-infra',
-    'RepositoryReferenceName': 'refs/heads/main',
-    'ComposeFile': compose_file,
-    'AdditionalFiles': files,
+    'RepositoryURL': repository,
+    'RepositoryReferenceName': branch,
+    'ComposeFile': compose.relative_to(csk.ROOT).as_posix(),
+    'AdditionalFiles': [path.relative_to(csk.ROOT).as_posix() for path in additional],
     'RepositoryAuthentication': False,
     'TLSSkipVerify': False,
     'Env': [{'name': key, 'value': value} for key, value in values.items()],
     'AutoUpdate': {'Interval': '5m', 'ForceUpdate': False, 'ForcePullImage': False},
 }
-base = os.environ['PORTAINER_URL'].rstrip('/')
-url = f'{base}/api/stacks/create/standalone/repository?endpointId={endpoint_id}'
-req = Request(url, data=csk.encode(payload), method='POST', headers={'X-API-Key': os.environ['PORTAINER_API_KEY'], 'Content-Type': 'application/json'})
+print(f'Stack: {name} on endpoint {endpoint_id}')
+print(f'Repository: {repository} ({branch} at {revision}); GitOps polling: every five minutes')
+print('Compose path:', payload['ComposeFile'])
+for path in payload['AdditionalFiles']:
+    print('Additional Compose path:', path)
+print(f'Create {name} with its {len(values)} environment values? [y/N] ', end='', flush=True)
+with os.fdopen(3) as confirmation:
+    if confirmation.readline().strip().lower() not in ('y', 'yes'):
+        print('Stopped without creating the stack.')
+        sys.exit(0)
+
+# Keep branch-based polling and verify the commit fetched during creation.
+remote = subprocess.run(['git', 'ls-remote', '--exit-code', repository, branch],
+                        cwd=csk.ROOT, capture_output=True, text=True)
+csk.check(remote.returncode == 0 and remote.stdout.strip() == f'{revision}\t{branch}',
+          'Could not confirm main is still at the reviewed revision. Restart the wizard.')
+
 try:
-    with urlopen(req, timeout=180) as response: created = json.load(response)
-except HTTPError as error:
-    if error.code == 409: raise SystemExit('Portainer reports that this stack name already exists. No retry was made.')
-    raise SystemExit(f'Portainer stack creation failed with HTTP {error.code}. Inspect Portainer before retrying.')
-except (URLError, TimeoutError):
-    raise SystemExit('Portainer did not confirm creation. Inspect Portainer before retrying.')
+    created = api(f'/stacks/create/standalone/repository?endpointId={endpoint_id}', method='POST', body=payload)
+except (OSError, ValueError):
+    raise SystemExit('Portainer did not confirm creation. Inspect Portainer before retrying.') from None
 sid = created.get('Id')
-if not sid: raise SystemExit('Portainer accepted the request but returned no stack ID. Inspect Portainer.')
-get = Request(f'{base}/api/stacks/{sid}?endpointId={endpoint_id}', headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
+csk.check(isinstance(sid, int) and sid > 0, 'Portainer returned no valid stack ID. Inspect Portainer.')
 try:
-    with urlopen(get, timeout=30) as response: actual = json.load(response)
-except Exception:
-    raise SystemExit(f'Stack was created (ID {sid}), but verification failed. Inspect Portainer before retrying.')
-expected_env = {item['name']: item['value'] for item in payload['Env']}
+    actual = api(f'/stacks/{sid}?endpointId={endpoint_id}')
+except (Exception, SystemExit):
+    raise SystemExit(f'Stack was created (ID {sid}), but verification failed. Inspect Portainer before retrying.') from None
 actual_env = {item['name']: item['value'] for item in (actual.get('Env') or [])}
 git = actual.get('GitConfig') or {}
-if (actual.get('Name') != name or actual.get('EndpointId') != int(endpoint_id)
+csk.check(git.get('ConfigHash') == revision,
+          f'Stack was created (ID {sid}), but Portainer did not confirm the reviewed revision. Inspect Portainer.')
+if (actual.get('Name') != name or actual.get('EndpointId') != endpoint_id
     or actual.get('EntryPoint') != payload['ComposeFile']
-    or (actual.get('AdditionalFiles') or []) != files
-    or actual_env != expected_env
-    or (git.get('URL') or '').rstrip('/') != payload['RepositoryURL']
-    or git.get('ReferenceName') not in ('main', 'refs/heads/main')):
+    or (actual.get('AdditionalFiles') or []) != payload['AdditionalFiles']
+    or actual_env != values
+    or (git.get('URL') or '').rstrip('/') != repository
+    or git.get('ReferenceName') not in (branch, 'main')):
     raise SystemExit(f'Stack was created (ID {sid}), but its stored configuration did not match. Inspect Portainer.')
 print(f'Created and verified {name} (stack ID {sid}); Portainer is deploying it from Git.')
 PY
-
-finish
