@@ -1,0 +1,17 @@
+# Garage is reachable only on internal networks. Its setup job uses the default network.
+services:
+  garage:
+    labels: !override
+      - traefik.enable=false
+    networks: !override
+      default:
+      database:
+        aliases: [csk-dev-garage]
+
+networks:
+  traefik_proxy: !reset null
+  default:
+    internal: true
+  database:
+    external: true
+    name: csk-dev-database

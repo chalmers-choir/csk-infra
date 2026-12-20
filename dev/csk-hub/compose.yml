@@ -1,0 +1,11 @@
+# These two Portainer environment variables are owned by the deployment workflow.
+services:
+  migrate:
+    image: ${DEV_API_IMAGE:?Missing DEV_API_IMAGE}
+    mem_limit: 512m
+  api:
+    image: ${DEV_API_IMAGE:?Missing DEV_API_IMAGE}
+    mem_limit: 512m
+  web:
+    image: ${DEV_WEB_IMAGE:?Missing DEV_WEB_IMAGE}
+    mem_limit: 128m

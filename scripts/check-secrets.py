@@ -22,7 +22,7 @@ def check_index():
         if b'AGE-SECRET-' + b'KEY-' in raw:
             sys.exit('Refusing age private key')
         if path.startswith('secrets/'):
-            if not re.fullmatch(r'secrets/(production|staging)/[a-z0-9-]+\.enc\.env', path):
+            if not re.fullmatch(r'secrets/(production|staging|dev)/[a-z0-9-]+\.enc\.env', path):
                 sys.exit('Unexpected path under secrets/')
             if cli['metadata'](raw) != cli['recipients'](staged('.sops.yaml')):
                 sys.exit('Wrong SOPS recipients')

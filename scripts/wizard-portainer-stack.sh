@@ -192,6 +192,27 @@ repository=https://github.com/chalmers-choir/csk-infra
 branch=refs/heads/main
 : "$RED" # Part of the shared wizard template; keep it marked as used for shellcheck.
 
+case "${1:-}" in
+  --dev-secrets)
+    scripts/generate-secrets.sh --dev
+    step "Review .secrets/*-dev.env locally. Empty SMTP values are fine. Provisioning can detect TRUSTED_PROXIES."
+    read -r -p "Type yes to encrypt dev files with SOPS: " answer
+    [[ "$answer" == yes ]] || exit 0
+    scripts/csk secrets encrypt dev
+    files=(secrets/dev/{postgres,storage,csk-hub}.enc.env)
+    git add -- "${files[@]}"
+    python3 scripts/check-secrets.py
+    git diff --cached --stat -- "${files[@]}"
+    git diff --cached --quiet -- "${files[@]}" && exit 0
+    read -r -p "Type yes to commit only the three encrypted dev files: " answer
+    [[ "$answer" == yes ]] || exit 0
+    git commit --only -m "Configure encrypted shared dev credentials" -- "${files[@]}"
+    exit 0 ;;
+  --dev) TOTAL_STAGES=1 ;;
+  "") ;;
+  *) echo "Usage: $0 [--dev-secrets|--dev]" >&2; exit 2 ;;
+esac
+
 banner "Create a Portainer stack"
 
 stage "Connect and choose a stack"
@@ -210,6 +231,9 @@ if [[ -z "$PORTAINER_API_KEY" ]]; then
 fi
 export PORTAINER_URL PORTAINER_API_KEY
 chmod 600 "$ENV_FILE"
+if [[ ${1:-} == --dev ]]; then
+  exec python3 scripts/provision-dev.py
+fi
 python3 - <<'PY'
 import importlib.machinery, importlib.util
 spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))

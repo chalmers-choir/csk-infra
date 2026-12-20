@@ -1,7 +1,7 @@
 # Stack secrets with SOPS and age
 
 Run from the repository root with Python 3.9+, Git, SOPS 3.13.3 and age 1.4.
-On macOS use `brew install sops age`. Each recipient can decrypt **both environments**.
+On macOS use `brew install sops age`. Each recipient can decrypt **all environments**.
 The repository is public. Stack names, variable names, empty values, recipients and
 change history are visible. Never commit plaintext, identities or the Portainer token.
 
@@ -38,7 +38,7 @@ checkout and recovered files. Edit locally or run `scripts/wizard-hub-clients.sh
 
 ```bash
 scripts/csk secrets encrypt
-git add -- .sops.yaml secrets/production secrets/staging
+git add -- .sops.yaml secrets/
 python3 scripts/check-secrets.py
 git diff --cached --stat
 git diff --cached -- .sops.yaml secrets/
@@ -103,7 +103,9 @@ unset PORTAINER_API_KEY
 ```
 
 Review each plan separately and replace DIGEST with its digest on the same machine.
-The CLI decrypts committed ciphertext in memory. It checks the active Git stack, main
+The CLI decrypts committed ciphertext in memory. For [shared dev](dev.md), use
+`dev csk-hub-dev`, `dev postgres-dev` or `dev storage-dev`. Dev redeploys the existing
+standalone Compose file. For production and staging the CLI checks the active Git stack, main
 reference and Compose paths. Blank, missing and undeclared variables preserve remote
 settings. Remove obsolete settings manually after deployment. An unchanged plan skips
 redeployment. Changes redeploy current main and can restart services. Apply checks the

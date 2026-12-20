@@ -15,6 +15,8 @@
 | [pin-release.sh](pin-release.sh) | Checks a release's image references and pins them in a pins file. The deploy workflow runs it. |
 | [version-newer.sh](version-newer.sh) | Compares two versions by semver, so the deploy workflow never moves staging back. |
 
+For [shared Hub dev](../docs/dev.md), use `wizard-portainer-stack.sh --dev-secrets` to generate and commit encrypted values, then `wizard-portainer-stack.sh --dev` to provision the endpoint.
+
 ## generate-secrets.sh
 
 Writes the environment variables for every stack to `.secrets/<stack>.env` in your checkout,
