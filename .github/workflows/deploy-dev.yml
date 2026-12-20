@@ -2,6 +2,9 @@ name: Deploy shared dev
 
 on:
   workflow_call:
+    secrets:
+      CSK_INFRA_TOKEN:
+        required: true
     inputs:
       app:
         required: true
@@ -34,6 +37,7 @@ jobs:
           APP: ${{ inputs.app }}
         run: |
           set -euo pipefail
+          [[ "$APP" == csk-hub ]]
           [[ "$PR" =~ ^[1-9][0-9]*$ && "$GITHUB_REPOSITORY" == "chalmers-choir/$APP" ]]
           sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
             jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.state=="open" and .head.repo.full_name==$repo) | .head.sha')
@@ -63,75 +67,31 @@ jobs:
             echo "$target=$tag@$digest" >> "$GITHUB_OUTPUT"
           done
 
-      - name: Show image pins for manual deployment
-        env:
-          API_IMAGE: ${{ steps.images.outputs.api }}
-          WEB_IMAGE: ${{ steps.images.outputs.web }}
-        run: |
-          {
-            echo '### Shared dev image pins'
-            echo 'For manual deployment, update both variables together in the dev stack in Portainer.'
-            echo '```dotenv'
-            echo "DEV_API_IMAGE=$API_IMAGE"
-            echo "DEV_WEB_IMAGE=$WEB_IMAGE"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
   deploy:
-    if: vars.DEV_AUTO_DEPLOY == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions: {}
     environment:
       name: dev
-      url: ${{ steps.health.outputs.url }}
+      url: https://dev-portal.chalmerssangkor.se
     steps:
-      # No PR checkout or build artifacts run in this job.
-      - name: Update only the two Portainer image variables
+      - name: Dispatch the trusted infra workflow
         env:
-          PORTAINER_URL: ${{ vars.PORTAINER_URL }}
-          STACK_ID: ${{ vars.DEV_STACK_ID }}
-          HOST: ${{ vars.DEV_HOST }}
-          APP: ${{ inputs.app }}
-          PORTAINER_API_KEY: ${{ secrets.PORTAINER_API_KEY }}
+          GH_TOKEN: ${{ secrets.CSK_INFRA_TOKEN }}
           API_IMAGE: ${{ needs.build.outputs.api }}
           WEB_IMAGE: ${{ needs.build.outputs.web }}
         run: |
           set -euo pipefail
-          umask 077
-          cd "$RUNNER_TEMP"
-          [[ "$STACK_ID" =~ ^[1-9][0-9]*$ && "$PORTAINER_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]
-          [[ "$HOST" == dev-*.chalmerssangkor.se && -n "$PORTAINER_API_KEY" ]]
-          url="${PORTAINER_URL%/}/api/stacks/$STACK_ID"
-          request() {
-            curl -fsS --max-time 300 -H "X-API-Key: $PORTAINER_API_KEY" "$@"
-          }
-          request "$url" > stack.json
-          endpoint=$(jq -er --arg name "$APP-dev" --arg host "$HOST" '
-            select(.Name==$name and .Type==2 and .Status==1 and (.GitConfig|not)
-              and ((.AdditionalFiles // [])|length==0)
-              and ([.Env[] | select(.name=="PUBLIC_HOST").value]==[$host])
-              and ([.Env[] | select(.name=="DEV_API_IMAGE")]|length==1)
-              and ([.Env[] | select(.name=="DEV_WEB_IMAGE")]|length==1))
-            | .EndpointId' stack.json)
-          [[ "$endpoint" =~ ^[1-9][0-9]*$ ]]
-          request "$url/file" > compose.json
-          jq -e --slurpfile file compose.json --arg api "$API_IMAGE" --arg web "$WEB_IMAGE" '
-            ($file[0].StackFileContent | select(contains("DEV_API_IMAGE") and contains("DEV_WEB_IMAGE"))) as $compose
-            | {stackFileContent:$compose, env:(.Env | map(
-                if .name=="DEV_API_IMAGE" then .value=$api
-                elif .name=="DEV_WEB_IMAGE" then .value=$web else . end)),
-               prune:false, pullImage:true}' stack.json > update.json
-          request -X PUT -H 'Content-Type: application/json' --data-binary @update.json \
-            "$url?endpointId=$endpoint" > /dev/null
+          gh workflow run pin-dev.yml -R chalmers-choir/csk-infra --ref main \
+            -f "api=$API_IMAGE" -f "web=$WEB_IMAGE"
       - name: Wait for this build and the web frontend
         id: health
         env:
-          HOST: ${{ vars.DEV_HOST }}
+          HOST: dev-portal.chalmerssangkor.se
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          for _ in {1..36}; do
+          for _ in {1..72}; do
             if curl -fsS --max-time 5 "https://$HOST/api/health" |
               jq -e --arg version "$VERSION" '.status=="ok" and .version==$version' >/dev/null &&
               curl -fsS --max-time 5 "https://$HOST/" >/dev/null; then
@@ -141,5 +101,5 @@ jobs:
             fi
             sleep 5
           done
-          echo "::error::Check the dev migration, API and web logs in Portainer"
+          echo "::error::Check the csk-infra pin-dev run and Portainer logs"
           exit 1

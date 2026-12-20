@@ -15,74 +15,70 @@ Use synthetic data only. The site is public, and login email goes to the API log
    `.secrets/*-dev.env` files locally. The wizard asks before encryption and again
    before committing just the three SOPS files. It never pushes. To generate only,
    use `scripts/generate-secrets.sh --dev`. Leave SMTP credentials blank.
-4. Merge the infra changes and encrypted files. From updated main, run
-   `scripts/wizard-portainer-stack.sh --dev` with Docker Compose 2.24.4+.
-   Use an operator account allowed to create Docker networks, volumes and stacks.
-   Select GUD's Docker endpoint and review the proposed resources. The wizard reads
-   templates and secrets from HEAD and detects the Traefik IPv4 subnet if needed.
-5. Check the Postgres and Garage setup jobs, Hub migration logs and
+4. Merge the infra changes and encrypted files. From updated main, use an authenticated
+   GitHub CLI and Docker Compose 2.24.4+. Create the **dev** environment in
+   **chalmers-choir/csk-infra → Settings → Environments**, allowing deployments from
+   the branch `main` only. The trusted workflow runs on main and writes to dev.
+5. Run `scripts/wizard-portainer-stack.sh --dev`. Use a local Portainer operator key
+   with permission to create networks, volumes and stacks. Select GUD's regular Docker
+   endpoint. The wizard reads committed secrets, detects the Traefik IPv4 subnet if
+   needed and offers to create `dev` from the merged main commit. It never resets dev.
+   Review the resources and confirm provisioning.
+6. Accept the prompt to install `HUB_DEV_WEBHOOK` in the infra dev environment.
+   The wizard sends the URL directly to GitHub CLI through stdin. To recover after
+   a failed secret write, rerun the wizard. It reuses the existing webhook.
+   Treat the URL as a secret. Keep the Portainer key and age identity local.
+7. Verify the Postgres and Garage setup jobs, Hub migrations and
    [health endpoint](https://dev-portal.chalmerssangkor.se/api/health).
-   The first deploy uses the staging image digests. Record the Hub stack ID.
+   The initial image pins are in `dev/csk-hub/compose.yml` on main.
 
-The wizard creates the internal `csk-dev-database` bridge, external
-`csk-dev-postgres-data` volume and three standalone Compose stacks.
-`postgres-dev` creates the Hub database and roles. `storage-dev` owns its own
-Garage volumes and creates the Hub bucket. The API reaches Garage at
-`http://csk-dev-garage:3900`. `csk-hub-dev` includes Redis, migrations, API and web.
-Rerunning creates missing resources and leaves existing stacks alone. Inspect failed
-setup jobs before retrying. These stacks do not poll Git.
+The wizard creates the internal `csk-dev-database` bridge and external
+`csk-dev-postgres-data` volume. Two standalone stacks provide persistent data.
+`postgres-dev` creates the database and roles. `storage-dev` creates the bucket
+and owns its volumes. The API reaches Garage at `http://csk-dev-garage:3900`.
 
-## Connect Hub Actions
+The regular Git-backed stack `csk-hub-dev` uses `refs/heads/dev`, Compose path
+`base/csk-hub/compose.yml` and additional path `dev/csk-hub/compose.yml`.
+GitOps updates use Webhook. Leave Re-pull and Force redeployment off.
+The wizard preserves existing stacks. If an earlier standalone Hub dev stack exists,
+inspect and retire it before provisioning Git-backed Hub. Preserve the data stacks.
 
-Merge the caller workflow on Hub's master branch. Allow Hub Actions to publish the
-two existing GHCR packages and ensure Portainer can pull them.
+## Deploy an open PR
 
-By default Actions publishes the images and prints both digest pins in the run summary.
-Keep the operator token local. In Hub, choose
-**Actions → Deploy PR to shared dev → Run workflow**, select master and enter an open
-same-repo PR number. Or run the following with the intended number.
+Merge the caller on Hub's master branch after infra. Hub reuses the release workflow's
+`CSK_INFRA_TOKEN` with Actions read/write on csk-infra only. If absent, run
+`scripts/wizard-infra-token.sh --dev` to set it for Hub alone. Allow Hub Actions to
+publish both existing GHCR packages and ensure Portainer can pull them. Allow the infra
+workflow token to push dev. Restrict human writes to trusted maintainers.
+
+Choose **Hub → Actions → Deploy PR to shared dev → Run workflow**, select master
+and enter an open same-repository PR number. Or run the following.
 
 ```bash
 gh workflow run dev.yml -R chalmers-choir/csk-hub --ref master -f pr=123
 ```
 
-Run again to pick up new commits. The build resolves the PR head SHA and publishes
-both targets from deploy/Dockerfile. In Portainer, open **csk-hub-dev → Editor**,
-replace DEV_API_IMAGE and DEV_WEB_IMAGE with the values from the summary and update
-the stack once. Check /api/health for the version in the image tag and load the homepage.
-
-## Optional automatic deployment
-
-Only enable this if a stack-scoped account becomes available. Set the Hub repository
-variable `DEV_AUTO_DEPLOY=true` after completing the following setup.
-Create a GitHub
-environment named `dev` in **csk-hub** and restrict deployment branches to `master`.
-Use a separate Portainer account with access limited to the Hub dev stack. Keep the
-operator token and age identity out of GitHub Actions.
-
-| Environment setting | Kind | Value |
-| --- | --- | --- |
-| PORTAINER_URL | Variable | HTTPS origin of Portainer, without /api |
-| DEV_STACK_ID | Variable | Numeric csk-hub-dev ID printed by the wizard |
-| DEV_HOST | Variable | dev-portal.chalmerssangkor.se |
-| PORTAINER_API_KEY | Secret | Dedicated dev account token |
-
-The GitHub runner needs HTTPS access to Portainer and the site.
-
-A separate job reads the saved Compose file and
-environment, changes only DEV_API_IMAGE and DEV_WEB_IMAGE to digest-pinned references,
-then checks the deployed API version and homepage. Migrations use DEV_API_IMAGE too.
-Portainer requires the full file and environment in the update. Avoid concurrent
-manual edits. Closing a PR leaves the last deployment running.
+Hub builds and publishes the exact PR head. A separate job dispatches
+`pin-dev.yml` on infra main with both digest-pinned images. The infra workflow
+checks matching build tags, copies the reviewed Hub base and updated pins into a
+commit on dev, then POSTs to the GitOps webhook. The migration and API use the same
+image. Hub checks the exact API version and homepage. Run again for new commits.
+Closing a PR leaves the last deployment running. Never merge dev into main.
 
 ## Maintenance
 
-For secret updates use [plan and apply](secrets-cli.md) with `dev csk-hub-dev`,
-`dev postgres-dev` or `dev storage-dev`. This preserves the saved Compose and image
-references. Apply Compose changes separately in Portainer. To render Hub's file use
-`docker compose -f base/csk-hub/compose.yml -f dev/csk-hub/compose.yml config --no-normalize --no-interpolate`.
-For Garage use infrastructure/storage and dev/storage in that order.
+If the push succeeded but the webhook failed, rerun the infra workflow with the
+same inputs. It retries the notification without an empty commit. GitHub-hosted
+runners need HTTPS access to Portainer and the dev site. For rollback, rerun a
+previous successful infra run after checking schema compatibility. Changing images
+does not undo migrations. Each run uses the Hub Compose template at its workflow
+revision. Review base changes before rolling back.
 
-To roll back, restore both previous image references in Portainer together and redeploy.
-Changing images does not undo database migrations. Check schema compatibility before
-switching PRs or rolling back.
+For secret updates use [plan and apply](secrets-cli.md) with `dev csk-hub-dev`,
+`dev postgres-dev` or `dev storage-dev`. Avoid simultaneous deployments.
+Update standalone infrastructure Compose separately in Portainer. For Garage,
+render the merged file with the command below.
+
+```bash
+docker compose -f infrastructure/storage/compose.yml -f dev/storage/compose.yml config --no-normalize --no-interpolate
+```

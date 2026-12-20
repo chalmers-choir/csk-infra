@@ -358,7 +358,9 @@ def portainer_sync(args, files):
     ref = git.get('ReferenceName')
     template = files[name].parent.relative_to(ROOT)
     extras = [f'{args.environment}/{template.name}/compose.yml'] if template.parts[0] == 'base' else []
-    standalone = args.environment == 'dev'
+    dev = args.environment == 'dev'
+    standalone = dev and template.parts[0] == 'infrastructure'
+    branch = 'dev' if dev else 'main'
     check(stack['Name'] == name and stack['Id'] == sid and endpoint > 0
           and stack['Type'] == 2 and stack['Status'] == 1, 'Expected active Compose stack')
     compose = None
@@ -369,15 +371,15 @@ def portainer_sync(args, files):
     else:
         check(repo.rstrip('/').removesuffix('.git').lower() ==
               'https://github.com/chalmers-choir/csk-infra'
-              and ref in ('main', 'refs/heads/main')
+              and ref in (branch, 'refs/heads/' + branch)
               and stack['EntryPoint'] == f'{template}/compose.yml'
               and (stack.get('AdditionalFiles') or []) == extras,
-              'Expected active csk-infra Compose stack on main with matching paths')
+              f'Expected active csk-infra Compose stack on {branch} with matching paths')
     old = remote_env(stack)
     merged, diff = merge(old, desired)
     plan = dict(host=host, stack=name, id=sid, endpoint=endpoint, source=source,
                 ignored_undeclared=ignored, **diff)
-    plan['redeploy_dev' if standalone else 'redeploy_main'] = merged != old
+    plan['redeploy_dev' if dev else 'redeploy_main'] = merged != old
     if not review(args, plan, [stack, desired, compose]):
         return
     if merged == old:

@@ -189,6 +189,11 @@ set +x
 TOTAL_STAGES=3
 ENV_FILE=/dev/null
 repos=(csk-hub utantill csk-bookie klokkylen chalmers-sangkor)
+case "${1:-}" in
+  --dev) repos=(csk-hub) ;;
+  "") ;;
+  *) echo "Usage: $0 [--dev]" >&2; exit 2 ;;
+esac
 export GH_HOST=github.com
 [[ -t 0 ]] || { warn "Run in a terminal for hidden entry."; exit 1; }
 
@@ -204,7 +209,7 @@ if confirm "Open GitHub to generate a new token?"; then
   step "Check the owner is chalmers-choir. Choose an expiry and record it privately."
   step "Repository access → Only select repositories → csk-infra only."
   step "Give Actions read and write access. Leave other permissions at their defaults."
-  step "Generate token and copy it now. Keep it available until all five writes succeed."
+  step "Generate token and copy it now. Keep it available until all requested writes succeed."
   note "If pending, ask an owner to approve under organisation Settings → Personal access tokens → Pending requests."
 else
   step "Retrieve your existing fine-grained token for csk-infra from your password manager."
@@ -217,7 +222,7 @@ confirm "Is this token approved and scoped to csk-infra with Actions read and wr
 
 stage "Install CSK_INFRA_TOKEN"
 say "Repositories under chalmers-choir: ${repos[*]}"
-confirm "Set or replace CSK_INFRA_TOKEN in all five repositories?" || exit 0
+confirm "Set or replace CSK_INFRA_TOKEN in the listed repositories?" || exit 0
 for repo in "${repos[@]}"; do
   target="github.com/chalmers-choir/$repo"
   say "$target"

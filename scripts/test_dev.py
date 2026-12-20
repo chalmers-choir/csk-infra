@@ -6,7 +6,6 @@ import runpy
 import shutil
 import subprocess
 import tempfile
-import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -15,43 +14,41 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class SharedDev(unittest.TestCase):
     def test_update(self):
-        workflow = (ROOT / '.github/workflows/deploy-dev.yml').read_text()
-        step = workflow.split('name: Update only the two Portainer image variables')[1]
-        script = textwrap.dedent(step.split('run: |\n')[1].split('      - name:')[0])
+        version = 'dev-' + 'a' * 40 + '-123-1'
+        images = {target.upper() + '_IMAGE':
+                  f"ghcr.io/chalmers-choir/csk-hub-{target}:{version}@sha256:" + 'b' * 64
+                  for target in ('api', 'web')}
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            compose = (ROOT / 'dev/csk-hub/compose.yml').read_text()
-            (root / 'file').write_text(json.dumps(dict(StackFileContent=compose)))
-            host = 'dev-portal.chalmerssangkor.se'
-            stack = dict(Name='csk-hub-dev', Type=2, Status=1, EndpointId=4, GitConfig=None,
-                         Env=[dict(name='PUBLIC_HOST', value=host), dict(name='SECRET', value='keep'),
-                              dict(name='DEV_API_IMAGE', value='old'), dict(name='DEV_WEB_IMAGE', value='old')])
-            mock = """curl() {
-              case "$*" in
-                */stacks/9) cat stack ;;
-                */stacks/9/file) cat file ;;
-                *PUT*endpointId=4) cp update.json sent ;;
-                *) exit 1 ;;
-              esac
-            }
-            """
-            def deploy():
-                (root / 'stack').write_text(json.dumps(stack))
-                return subprocess.run(['bash', '-c', mock + script], cwd=root,
-                                      env=dict(PATH=os.environ['PATH'], RUNNER_TEMP=folder,
-                                               PORTAINER_URL='https://test.invalid', STACK_ID='9',
-                                               APP='csk-hub', HOST=host, PORTAINER_API_KEY='test',
-                                               API_IMAGE='api', WEB_IMAGE='web')).returncode
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
 
-            self.assertEqual(deploy(), 0)
-            sent = root / 'sent'
-            result = json.loads(sent.read_text())
-            self.assertEqual(result['stackFileContent'], compose)
-            self.assertEqual([v['value'] for v in result['env']], [host, 'keep', 'api', 'web'])
-            sent.unlink()
-            stack['Name'] = 'csk-hub'
-            self.assertNotEqual(deploy(), 0)
-            self.assertFalse(sent.exists())
+            git('init', '-q', '-b', 'main')
+            for path in ['base/csk-hub/compose.yml', 'dev/csk-hub/compose.yml']:
+                (root / path).parent.mkdir(parents=True)
+                shutil.copy(ROOT / path, root / path)
+            git('add', '.')
+            git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'initial')
+            git('branch', 'dev')
+            git('remote', 'add', 'origin', str(root))
+            env = dict(os.environ, **images)
+            script = ['python3', ROOT / 'scripts/pin-dev.py']
+            subprocess.run(script, cwd=root, env=env, check=True)
+            self.assertEqual(git('diff', '--name-only', 'main', 'dev', '--'), 'dev/csk-hub/compose.yml')
+            pins = git('show', 'dev:dev/csk-hub/compose.yml')
+            self.assertEqual(pins.count(images['API_IMAGE']), 2)
+            self.assertEqual(pins.count(images['WEB_IMAGE']), 1)
+            head = git('rev-parse', 'refs/heads/dev')
+            subprocess.run(script, cwd=root, env=env, check=True)
+            self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
+            ensure = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['ensure_branch']
+            original = subprocess.check_output
+            with patch.dict(ensure.__globals__, URL=str(root)), patch.object(
+                    subprocess, 'check_output', side_effect=lambda *a, **kw: original(*a, **kw, cwd=root)):
+                self.assertEqual(ensure(), head)
+            env['WEB_IMAGE'] = images['WEB_IMAGE'].replace('-123-', '-321-')
+            self.assertNotEqual(subprocess.run(script, cwd=root, env=env).returncode, 0)
+            self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
 
     def test_bootstrap(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -83,8 +80,14 @@ class SharedDev(unittest.TestCase):
                 self.assertEqual(set(stacks), {'postgres-dev', 'storage-dev', 'csk-hub-dev'})
                 for name, payload in stacks.items():
                     values = {v['name']: v['value'] for v in payload['env']}
+                    content = payload.get('stackFileContent')
+                    if name == 'csk-hub-dev':
+                        self.assertEqual(payload['RepositoryReferenceName'], 'refs/heads/dev')
+                        self.assertNotIn('stackFileContent', payload)
+                        content = dev['render']([payload['ComposeFile'], *payload['AdditionalFiles']],
+                                                dev['csk'].committed)
                     model = json.loads(run('docker', 'compose', '-p', name, '-f', '-', 'config',
-                                           '--format', 'json', input=payload['stackFileContent'].encode(),
+                                           '--format', 'json', input=content.encode(),
                                            env={**os.environ, **values}))
                     services = model['services']
                     if name == 'storage-dev':
@@ -92,7 +95,7 @@ class SharedDev(unittest.TestCase):
                         self.assertIn('csk-dev-garage', services['garage']['networks']['database']['aliases'])
                     if name == 'csk-hub-dev':
                         self.assertEqual(services['api']['image'], services['migrate']['image'])
-                        self.assertEqual(services['web']['image'], values['DEV_WEB_IMAGE'])
+                        self.assertIn('csk-hub-web:', services['web']['image'])
                         self.assertEqual(values['TRUSTED_PROXIES'], '172.16.0.0/16')
                 writes = []
                 created = {}
@@ -103,13 +106,21 @@ class SharedDev(unittest.TestCase):
                         if 'stackFileContent' in body:
                             created[f'/stacks/{len(writes)}'] = dict(Name=body['name'], Env=body['env'],
                                                                    Type=2, EndpointId=1)
+                        if 'RepositoryURL' in body:
+                            self.assertIn('/repository?', path)
+                            created[f'/stacks/{len(writes)}'] = dict(
+                                Name=body['name'], Env=body['env'], Type=2, EndpointId=1,
+                                GitConfig=dict(URL=body['RepositoryURL'], ReferenceName=body['RepositoryReferenceName'],
+                                               ConfigHash='revision'), EntryPoint=body['ComposeFile'],
+                                AdditionalFiles=body['AdditionalFiles'], AutoUpdate=body['AutoUpdate'])
                         return {'Id': len(writes)}
                     if path in created:
                         return created[path]
                     return {} if path.endswith('/volumes') else []
 
                 with patch('builtins.input', return_value='yes'):
-                    dev['provision'](api, 1, stacks)
+                    hook = dev['provision'](api, 1, stacks, 'revision')
+                    self.assertEqual(hook, stacks['csk-hub-dev']['AutoUpdate']['Webhook'])
                 self.assertEqual(len(writes), 5)
 
 

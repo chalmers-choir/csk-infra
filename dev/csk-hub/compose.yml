@@ -1,11 +1,11 @@
-# These two Portainer environment variables are owned by the deployment workflow.
+# Initial pins for shared dev. Subsequent deployments update only the dev branch.
 services:
   migrate:
-    image: ${DEV_API_IMAGE:?Missing DEV_API_IMAGE}
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.5.0@sha256:54a53a42cdd9a2bd2e20b59b4a5257a7dfb84cded78bc69730255a6942079d4c
     mem_limit: 512m
   api:
-    image: ${DEV_API_IMAGE:?Missing DEV_API_IMAGE}
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.5.0@sha256:54a53a42cdd9a2bd2e20b59b4a5257a7dfb84cded78bc69730255a6942079d4c
     mem_limit: 512m
   web:
-    image: ${DEV_WEB_IMAGE:?Missing DEV_WEB_IMAGE}
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.5.0@sha256:94b95b4e9d2bd8980874f8efa411be020afb311ad00e4b2fe30a784ce3ee5394
     mem_limit: 128m

@@ -4,10 +4,17 @@ import re
 import runpy
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('csk'))))
+REPO = 'chalmers-choir/csk-infra'
+URL = 'https://github.com/' + REPO
+BRANCH = 'refs/heads/dev'
+HUB = 'csk-hub-dev'
+BASE = 'base/csk-hub/compose.yml'
+PINS = 'dev/csk-hub/compose.yml'
 NETWORK = 'csk-dev-database'
 VOLUME = 'csk-dev-postgres-data'
 HOST = 'dev-portal.chalmerssangkor.se'
@@ -27,7 +34,6 @@ def render(paths, read):
 
 def prepare(subnet):
     files = csk.templates('dev', 'HEAD')
-    pins = csk.committed(csk.ROOT / 'staging/csk-hub/compose.yml').decode()
     stacks = {}
     for name in ('postgres-dev', 'storage-dev', 'csk-hub-dev'):
         template = files[name]
@@ -38,15 +44,17 @@ def prepare(subnet):
             paths.append(f'dev/{template.parent.name}/compose.yml')
         if name == 'csk-hub-dev':
             values['TRUSTED_PROXIES'] = values.get('TRUSTED_PROXIES') or subnet
-            for target in ('api', 'web'):
-                images = set(re.findall(rf'image: (ghcr.io/chalmers-choir/csk-hub-{target}:\S+@sha256:[a-f0-9]{{64}})', pins))
-                csk.check(len(images) == 1, f'Expected one staging {target} pin')
-                values[f'DEV_{target.upper()}_IMAGE'] = images.pop()
         compose = render(paths, csk.committed)
         for key in re.findall(r'\$\{(\w+):\?', compose):
             csk.check(values.get(key), f'Missing {key} in {name}')
         stacks[name] = dict(name=name, stackFileContent=compose,
                             env=[dict(name=k, value=v) for k, v in values.items() if v])
+        if name == HUB:
+            del stacks[name]['stackFileContent']
+            stacks[name].update(RepositoryURL=URL, RepositoryReferenceName=BRANCH,
+                                ComposeFile=BASE, AdditionalFiles=[PINS],
+                                RepositoryAuthentication=False, TLSSkipVerify=False,
+                                AutoUpdate=dict(Webhook=str(uuid.uuid4()), ForceUpdate=False, ForcePullImage=False))
         if name == 'postgres-dev':
             csk.check(values['POSTGRES_VOLUME'] == VOLUME and values['DATABASE_NETWORK'] == NETWORK,
                       'Unexpected dev database resources')
@@ -63,15 +71,56 @@ def prepare(subnet):
     return stacks
 
 
-def provision(api, endpoint, stacks):
+def ensure_branch():
+    def git(*args):
+        return subprocess.check_output(['git', *args], text=True).strip()
+
+    revision = git('rev-parse', 'HEAD')
+    refs = {ref: sha for sha, ref in (line.split() for line in
+            git('ls-remote', URL, 'refs/heads/main', BRANCH).splitlines())}
+    csk.check(refs.get('refs/heads/main') == revision, 'Update to the merged csk-infra main first.')
+    if BRANCH not in refs:
+        csk.check(input('Create csk-infra dev from current main? Type yes: ') == 'yes', 'Cancelled')
+        subprocess.run(['gh', 'api', '--silent', f'repos/{REPO}/git/refs', '-f', f'ref={BRANCH}',
+                        '-f', f'sha={revision}'], check=True)
+    git('fetch', '--no-tags', URL, BRANCH)
+    dev = git('rev-parse', 'FETCH_HEAD')
+    csk.check(git('show', f'{dev}:{BASE}') == git('show', f'HEAD:{BASE}'),
+              'Review the differing dev Hub base before provisioning.')
+    template = git('show', f'HEAD:{PINS}')
+    pins = git('show', f'{dev}:{PINS}')
+    for target, count in [('api', 2), ('web', 1)]:
+        pattern = rf'(?m)^    image: ghcr.io/chalmers-choir/csk-hub-{target}:[a-zA-Z0-9_.-]+@sha256:[0-9a-f]{{64}}$'
+        images = re.findall(pattern, pins)
+        csk.check(len(images) == count and len(set(images)) == 1, 'Invalid dev image pins')
+        initial = re.search(pattern, template)
+        csk.check(initial, 'Invalid bootstrap image pins')
+        pins = re.sub(pattern, initial[0], pins)
+    csk.check(pins == template, 'Unexpected dev Compose changes')
+    return dev
+
+
+def webhook(stack):
+    git = stack.get('GitConfig') or {}
+    hook = (stack.get('AutoUpdate') or {}).get('Webhook', '')
+    csk.check(git.get('URL', '').rstrip('/').removesuffix('.git') == URL
+              and git.get('ReferenceName') == BRANCH and stack.get('EntryPoint') == BASE
+              and stack.get('AdditionalFiles') == [PINS] and re.fullmatch(r'[0-9a-fA-F-]{36}', hook),
+              'Expected Hub GitOps stack on dev with webhook. Inspect it in Portainer.')
+    return hook
+
+
+def provision(api, endpoint, stacks, revision):
     docker = f'/endpoints/{endpoint}/docker'
     existing = {}
     for stack in api('/stacks'):
         name = stack['Name']
         if name in stacks:
             csk.check(name not in existing and stack['EndpointId'] == endpoint and stack['Type'] == 2
-                      and not stack.get('GitConfig'), f'Conflicting stack {name}')
+                      and (name == HUB or not stack.get('GitConfig')), f'Conflicting stack {name}')
             existing[name] = stack['Id']
+            if name == HUB:
+                hook = webhook(api(f"/stacks/{stack['Id']}"))
     networks = [n for n in api(docker + '/networks') if n['Name'] == NETWORK]
     csk.check(not networks or (len(networks) == 1 and networks[0]['Internal']
                                and networks[0]['Driver'] == 'bridge'), 'Unexpected dev network')
@@ -92,17 +141,22 @@ def provision(api, endpoint, stacks):
         api(docker + '/volumes/create', method='POST', body=dict(Name=VOLUME))
     for name, payload in stacks.items():
         if name not in existing:
-            result = api(f'/stacks/create/standalone/string?endpointId={endpoint}', method='POST', body=payload)
+            mode = 'repository' if name == HUB else 'string'
+            result = api(f'/stacks/create/standalone/{mode}?endpointId={endpoint}', method='POST', body=payload)
             sid = int(result['Id'])
             actual = api(f'/stacks/{sid}')
             csk.check(actual['Name'] == name and actual['EndpointId'] == endpoint
-                      and actual['Type'] == 2 and not actual.get('GitConfig')
+                      and actual['Type'] == 2 and (name == HUB or not actual.get('GitConfig'))
                       and csk.remote_env(actual) == csk.remote_env({'Env': payload['env']}),
                       f'Inspect {name} in Portainer before retrying')
+            if name == HUB:
+                hook = webhook(actual)
+                csk.check(actual['GitConfig'].get('ConfigHash') == revision
+                          and hook == payload['AutoUpdate']['Webhook'], 'Verify dev revision and webhook')
             existing[name] = sid
         print(f"{name} stack ID {existing[name]}")
-    print(f"Optional automatic deployment only: set DEV_STACK_ID={existing['csk-hub-dev']} in Hub's GitHub dev environment.")
     print(f'Check setup job logs and https://{HOST}/api/health')
+    return hook
 
 
 def main():
@@ -116,7 +170,14 @@ def main():
     subnets = [n['Subnet'] for n in proxy['IPAM']['Config']
                if n.get('Subnet') and ipaddress.ip_network(n['Subnet'], strict=False).version == 4]
     csk.check(len(subnets) == 1, 'Expected one Traefik IPv4 subnet')
-    provision(api, endpoint, prepare(subnets[0]))
+    stacks = prepare(subnets[0])
+    revision = ensure_branch()
+    hook = provision(api, endpoint, stacks, revision)
+    print(f'Create the dev environment in {REPO} and restrict it to main.')
+    if input('Set or replace HUB_DEV_WEBHOOK in that environment? Type yes: ') == 'yes':
+        subprocess.run(['gh', 'secret', 'set', 'HUB_DEV_WEBHOOK', '--env', 'dev', '-R', REPO],
+                       input=f'https://{host}/api/stacks/webhooks/{hook}', text=True, check=True)
+    print('Hub needs CSK_INFRA_TOKEN. For first setup run scripts/wizard-infra-token.sh --dev.')
 
 
 if __name__ == '__main__':

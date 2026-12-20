@@ -6,7 +6,7 @@ managed through Portainer. App source, Dockerfiles, migrations and release workf
 app's repository; this repository holds the production configuration and the documentation for
 running it.
 
-[Shared Hub dev](docs/dev.md) runs selected PRs on standalone Portainer stacks.
+[Shared Hub dev](docs/dev.md) deploys selected PRs through a dedicated `dev` branch and Portainer GitOps webhook.
 
 **Merging to `main` deploys.** Portainer polls this repository and redeploys any stack whose files
 changed.
