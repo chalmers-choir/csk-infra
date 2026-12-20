@@ -69,11 +69,11 @@ services:
       API_HOST: 0.0.0.0
       DATABASE_URL: postgres://csk_bookie_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_bookie
       BOOKIE_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. bookie.chalmerssangkor.se}
-      # Hub sign-in for staff: set all three together, or none.
+      # Hub sign-in for staff.
       BOOKIE_HUB_ISSUER: ${BOOKIE_HUB_ISSUER:-}
       BOOKIE_HUB_CLIENT_ID: ${BOOKIE_HUB_CLIENT_ID:-}
       BOOKIE_HUB_CLIENT_SECRET: ${BOOKIE_HUB_CLIENT_SECRET:-}
-      # The choir website Bookie asks to revalidate concerts. Needs Hub sign-in. Empty turns it off.
+      # The choir website Bookie asks to revalidate concerts.
       CHOIR_WEBSITE_URL: ${CHOIR_WEBSITE_URL:-}
       # A live key enables real SEK checkout; a test key only enables the organizer demo.
       MOLLIE_LIVE_API_KEY: ${MOLLIE_LIVE_API_KEY:-}

@@ -71,7 +71,7 @@ services:
       DATABASE_URL: *app-url
       SITE_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. chalmerssangkor.se}
       # Concerts and tickets come from Bookie.
-      BOOKIE_URL: ${BOOKIE_URL:?Set BOOKIE_URL, e.g. https://bookie.chalmerssangkor.se}
+      BOOKIE_URL: ${BOOKIE_URL:-}
       # Hub sign-in for the site's admin pages, and Hub-signed revalidation requests.
       OIDC_ISSUER: ${HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
