@@ -62,9 +62,8 @@ Two variables are **always rebuilt from the app files**, so both sides of a shar
 
 - **`DATABASES`** in `postgres.env`: one `<database>,<owner password>,<app password>` entry per app,
   from each app's `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD`.
-- **`STORAGE_BUCKETS`** in `storage.env`: Chalmers Sångkör's entry uses the key in its own file,
-  with `https://<PUBLIC_HOST>` as its CORS origin. Utantill's entry (an empty bucket
-  until Utantill moves to S3) is kept, or generated once.
+- **`STORAGE_BUCKETS`** in `storage.env` uses each app's own key. Only Chalmers Sångkör
+  gets a CORS origin, `https://<PUBLIC_HOST>`.
 
 ### Staging
 
@@ -122,7 +121,7 @@ follow the stacks as they change.
 - **A new stack:** add a line to the `stacks` list at the top (name, folder, database or `-`).
   If it has a database, it gets a `DATABASES` entry automatically.
 - **A new random secret:** add its name to the `fill` function, with how to generate it.
-- **A new app with a bucket:** extend the `STORAGE_BUCKETS` part near the end.
+- Each app in `stacks` with a database also gets a bucket. Include the S3 variables in its template.
 
 Test a change from an empty `.secrets/` (move yours aside first), run it twice to check the second
 run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.sh`.

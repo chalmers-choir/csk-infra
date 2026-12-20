@@ -211,18 +211,19 @@ while read -r stack dir db; do
   owner="$(value "$(env_file "$stack")" POSTGRES_PASSWORD)"
   app="$(value "$(env_file "$stack")" POSTGRES_APP_PASSWORD)"
   databases="$databases $db,$owner${app:+,$app}"
+
+  file="$(env_file "$stack")"
+  bucket="$stack,$(value "$file" S3_ACCESS_KEY_ID),$(value "$file" S3_SECRET_ACCESS_KEY)"
+  # Only Sångkör currently uploads directly from the browser.
+  if [ "$stack" = chalmers-sangkor ]; then
+    bucket="$bucket,https://$(value "$file" PUBLIC_HOST)"
+  fi
+  storage_buckets="$storage_buckets $bucket"
 done <<EOF
 $stacks
 EOF
+storage_buckets="${storage_buckets# }"
 databases="${databases# }"
-
-# Buckets: each app's key comes from its own stack.
-
-# Sångkör's CORS origin is its PUBLIC_HOST.
-sangkor="$(env_file chalmers-sangkor)"
-storage_buckets="chalmers-sangkor,$(value "$sangkor" S3_ACCESS_KEY_ID),$(value "$sangkor" S3_SECRET_ACCESS_KEY),https://$(value "$sangkor" PUBLIC_HOST)"
-utantill="$(env_file utantill)"
-storage_buckets="$storage_buckets utantill,$(value "$utantill" S3_ACCESS_KEY_ID),$(value "$utantill" S3_SECRET_ACCESS_KEY)"
 
 render postgres infrastructure/postgres
 render storage infrastructure/storage

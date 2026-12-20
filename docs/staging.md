@@ -67,8 +67,8 @@ Its server answers as `csk-postgres` only on `csk-staging-database`, so apps nee
 
 - `S3_HOST=staging-s3.chalmerssangkor.se`, `TRAEFIK_ROUTER=storage-staging`
 - its own `GARAGE_RPC_SECRET` and `GARAGE_ADMIN_TOKEN`
-- `STORAGE_BUCKETS` with new keys for `chalmers-sangkor` (CORS origin
-  `https://staging.chalmerssangkor.se`) and `utantill`. Its volumes belong to the stack, so they're
+- `STORAGE_BUCKETS` with separate staging keys for all five apps. Only `chalmers-sangkor`
+  allows browser uploads from `https://staging.chalmerssangkor.se`. Its volumes belong to the stack, so they're
   separate from production's already.
 
 ## Set up each app's staging stack
@@ -79,6 +79,7 @@ Each one is a stack named `<app>-staging`, Compose path `base/<app>/compose.yml`
 - `PUBLIC_HOST`: its staging host from the table above
 - `DATABASE_NETWORK=csk-staging-database`, `TRAEFIK_ROUTER=<app>-staging`
 - `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`: its entry in `postgres-staging`
+- `S3_ENDPOINT=https://staging-s3.chalmerssangkor.se` and the app's key from `storage-staging`
 - every other secret new, except where the table below says otherwise
 - `TRUSTED_PROXIES`, where the app has it: the same subnet as production
 

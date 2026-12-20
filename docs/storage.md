@@ -64,9 +64,8 @@ entry typed into the variable by hand is dropped the next time it runs. Add the 
    `S3_REGION: garage`, `S3_BUCKET: <app>`, and `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` as
    required variables (`${NAME:?Set NAME}`), as `base/utantill/compose.yml` does. List the three
    variables in its `stack.env.example`.
-2. **In `scripts/generate-secrets.sh`:** add the app's entry to the `STORAGE_BUCKETS` part near the
-   end, with CORS origins only if its browsers upload directly. The script generates the key
-   (`GK` + 24 hex digits, and a 64-hex secret) the first time.
+2. The generator creates a bucket entry for every app with a database in `stacks`.
+   Add a CORS origin in the generator only if browsers upload directly.
 3. **Run the script** (and with `--staging`), then update the storage stack first: its `setup`
    container runs again and logs the new bucket. Then set the keys in the app's stack.
 
@@ -74,9 +73,8 @@ entry typed into the variable by hand is dropped the next time it runs. Add the 
 
 For stack updates, [encrypt, commit and use Portainer plan/apply](secrets-cli.md).
 
-- **CORS origins:** for Chalmers Sångkör, edit its entry in `.secrets/storage.env` (the script
-  keeps the origins already there); for another app, change them in the script. Rerun it and update
-  the stack. Setup replaces the bucket's origins.
+- **CORS origins:** Chalmers Sångkör uses its `PUBLIC_HOST`. For other apps, add origins in
+  the generator. Rerun it and update the storage stack. Setup replaces the bucket's origins.
 - **Rotate a key:** setup only adds keys. Empty `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in
   the app's `.secrets` file and rerun `scripts/generate-secrets.sh`, which generates a new key and
   rebuilds the entry. For Utantill, also delete its entry from `.secrets/storage.env`: the script
