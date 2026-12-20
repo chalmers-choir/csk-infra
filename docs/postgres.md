@@ -19,7 +19,7 @@ network.
 
 ## Where passwords live
 
-Only in Portainer. The postgres stack's `DATABASES` variable holds every role's password, and each
+Use [SOPS and Portainer plan/apply](secrets-cli.md) for every change. The postgres stack's `DATABASES` variable holds every role's password, and each
 app's stack holds its own (`POSTGRES_PASSWORD`, plus `POSTGRES_APP_PASSWORD` for apps with an app
 role). `generate-secrets.sh` writes both sides from one value
 ([environment.md](environment.md#values-shared-between-stacks)). The `provision` job reads `DATABASES` on every deploy and makes the server match:
@@ -65,8 +65,7 @@ typed into the variable by hand is dropped the next time it runs. Add the app th
 
 Empty the password in the app's `.secrets` file and rerun `scripts/generate-secrets.sh`: it
 generates a new one and rebuilds `DATABASES`. Update the postgres stack first: the role now has the
-new password and the app can't connect until its stack has it too. Then change it in the app's
-stack and update that.
+new password and the app can't connect until its stack has it too. Then apply the app's plan.
 Expect a minute of failed connections between the two; do it at a quiet time.
 
 ## Connect by hand

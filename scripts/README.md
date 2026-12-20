@@ -2,7 +2,7 @@
 
 | Script | What it does |
 | --- | --- |
-| [csk](../docs/secrets-cli.md) | Plans and applies environment changes in Google Secret Manager and Portainer. |
+| [csk](../docs/secrets-cli.md) | Encrypts, recovers and compares SOPS files. Plans and applies Portainer updates. |
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
 | [wizard-hub-clients.sh](#wizard-hub-clientssh) | Walks you through creating each app's Hub sign-in client and writes its issuer, ID and secret to `.secrets/`. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
@@ -15,14 +15,14 @@
 ## generate-secrets.sh
 
 Writes the environment variables for every stack to `.secrets/<stack>.env` in your checkout,
-ready for Portainer's **Load variables from .env file**. Run it from anywhere:
+ready for [SOPS encryption](../docs/secrets-cli.md). Recover existing files before generating. Run it from anywhere:
 
 ```bash
 scripts/generate-secrets.sh
 ```
 
 It needs bash (macOS's built-in 3.2 is enough) and openssl. `.secrets/` is gitignored, and every
-file it writes is readable only by you. Copy the results to the password manager.
+file it writes is readable only by you. Encrypt, review, commit and push before Portainer plan/apply.
 
 ### What it writes
 
@@ -100,7 +100,7 @@ stack; browsers subscribed on staging subscribe again.
 
 For each stack: `unchanged`, or `written` followed by what it generated, what it rebuilt, what it
 dropped, and what's still empty. When a file changes, the previous one is kept next to it as
-`<stack>.env.<timestamp>.bak`. Delete those once the new values are in the password manager.
+`<stack>.env.<timestamp>.bak`. Delete those after verifying recovery from the encrypted commit.
 
 Variables that are no longer in a stack's example are **dropped** from its file, so the files
 follow the stacks as they change.
@@ -134,7 +134,7 @@ scripts/wizard-hub-clients.sh            # production Hub, .secrets/<app>.env
 scripts/wizard-hub-clients.sh --staging  # staging Hub, .secrets/<app>-staging.env
 ```
 
-Run `generate-secrets.sh` first: the wizard reads each app's `PUBLIC_HOST` and Hub's host from those
+Recover existing files or generate new ones first. The wizard reads each app's `PUBLIC_HOST` and Hub's host from those
 files. It needs a terminal, a Hub Admin account, and a Hub release with Utantill access control
 (liamcco/csk-hub#31).
 
@@ -143,8 +143,8 @@ files. It needs a terminal, a Hub Admin account, and a Hub release with Utantill
   off.
 - **It writes only the client's variables.** Written values move to the end of the file; the next `generate-secrets.sh` run puts
   them back in the example's order.
-- **It ends with what's left:** the stacks to update in Portainer and the values to copy to the
-  password manager. Nothing reaches Portainer until you update the stack.
+- **After saving**, run `scripts/csk secrets encrypt production` (or `staging`), review,
+  commit and push. Use [Portainer plan/apply](../docs/secrets-cli.md) for each changed stack.
 
 What each client needs, which the wizard shows:
 

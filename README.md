@@ -37,7 +37,7 @@ scripts/                     generate-secrets.sh, wizard-hub-clients.sh, checks 
   which version runs, and its header comment explains the stack's services and start order.
 - `stack.env.example`, every variable the stack reads, including its hostname (`PUBLIC_HOST`).
   Values with a default are optional; an empty one is yours to fill in, and its comment says
-  where it comes from. The real values live only in Portainer.
+  where it comes from. SOPS protects the values in Git. Portainer receives them at deployment.
 
 ## How it's set up
 
@@ -103,9 +103,9 @@ Anyone with write access here can change production: merging to `main` deploys. 
 access to trusted maintainers and review each other's PRs. A ruleset on `main` can enforce that,
 because the repository is public.
 
-This repository is public, so **never commit a secret**: passwords, keys and tokens go in the
-Portainer stack's environment variables and the maintainers' password manager. The gitignored
-`.secrets/` folder holds generated values on your own machine. Pinned versions and hostnames are
+Keep plaintext in gitignored `.secrets/`. Follow the [SOPS guide](docs/secrets-cli.md)
+to encrypt, review and commit stack files, then deploy with Portainer plan/apply.
+Pinned versions and hostnames are
 visible to anyone. How variables flow from here to Portainer is in
 [docs/environment.md](docs/environment.md); every credential is listed in
 [docs/credentials.md](docs/credentials.md).

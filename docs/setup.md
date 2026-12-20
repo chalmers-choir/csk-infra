@@ -22,7 +22,8 @@ Ask for these first. Nothing below works without them.
 
 ## 2. Credentials
 
-1. **Generate the stacks' variables.** From your checkout of this repository:
+1. **Recover existing files first** with [SOPS](secrets-cli.md). For a brand new installation
+   only, configure recipients and generate the initial variables.
 
    ```bash
    scripts/generate-secrets.sh
@@ -30,13 +31,12 @@ Ask for these first. Nothing below works without them.
 
    It writes `.secrets/<stack>.env` for every stack, with every random value generated and the
    shared ones matching ([scripts/README.md](../scripts/README.md)).
-   To share the files through Google Secret Manager, follow the optional
-   [Google Cloud setup](google-cloud.md) before deploying.
+   Fill in required values locally, then encrypt, review, commit and push.
 
 2. **Create the GitHub tokens and settings** listed under *GitHub* in
    [credentials.md](credentials.md): `CSK_INFRA_TOKEN` in each app repository, and permission for
    this repository's Actions to open PRs.
-3. **Copy everything to the password manager**, with each credential's owner and expiry date.
+3. Record each credential’s owner and expiry date privately.
 
 ## 3. Portainer: Git source
 
@@ -71,9 +71,9 @@ Repository**:
 | Re-pull image | off: images are pinned by digest, so a new release is a new commit |
 | Force redeployment | off: Portainer redeploys only when the repository changes |
 
-**Environment variables:** **Load variables from .env file** with the stack's
-`.secrets/<stack>.env`, then fill in anything still empty that the stack's `stack.env.example`
-marks as required. Then **Deploy the stack**.
+**Initial creation only.** Load variables from the verified local dotenv file corresponding
+to the committed ciphertext and deploy the stack. For existing stacks use
+[Portainer plan/apply](secrets-cli.md) after each encrypted change, including wizard updates.
 
 If a pull fails with "denied" or "unauthorized", the image's package is private: make it public
 on GitHub (**Package settings → Change visibility**) and deploy again.

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Review and apply CSK stack environment changes. See docs/secrets-cli.md."""
 import argparse
-import base64
 import hashlib
 import hmac
 import json
@@ -9,13 +8,13 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from http.client import HTTPSConnection
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-LIMIT = 65536
 
 
 def check(ok, message):
@@ -41,12 +40,16 @@ def decode(raw):
 
 def env_file(path):
     check(path.is_file() and not path.is_symlink(), f'Missing or linked file: {path.name}')
+    return parse_env(path.read_text(encoding='utf8'), path.name)
+
+
+def parse_env(text, filename):
     pairs = []
-    for line_no, line in enumerate(path.read_text(encoding='utf8').splitlines(), 1):
+    for line_no, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.lstrip().startswith('#'):
             continue
         name, sep, value = line.partition('=')
-        error = f'Invalid assignment in {path.name} line {line_no}'
+        error = f'Invalid assignment in {filename} line {line_no}'
         check(sep and KEY.fullmatch(name) and value.strip() == value, error)
         if value.startswith(("'", '"')):
             check(len(value) >= 2 and value[-1] == value[0]
@@ -115,14 +118,12 @@ def review(args, plan, state):
     return True
 
 
-def request(host, auth, path, method='GET', body=None, missing=False):
+def request(host, auth, path, method='GET', body=None):
     conn = HTTPSConnection(host, timeout=180)
     try:
         conn.request(method, path, None if body is None else encode(body),
                      {**auth, 'Content-Type': 'application/json'})
         response = conn.getresponse()
-        if missing and response.status == 404:
-            return None
         check(200 <= response.status < 300,
               f'{host} {method} HTTP {response.status}. Check state before retrying.')
         raw = response.read()
@@ -131,95 +132,139 @@ def request(host, auth, path, method='GET', body=None, missing=False):
         conn.close()
 
 
-class Google:
-    def __init__(self, project, environment):
-        check(project and re.fullmatch('[a-z0-9-]+', project), 'Set --project or GOOGLE_CLOUD_PROJECT')
-        self.name = 'csk-' + environment
-        self.path = f'/v1/projects/{project}/secrets/{self.name}'
-        token = subprocess.check_output(['gcloud', 'auth', 'print-access-token'],
-                                        stderr=subprocess.DEVNULL, text=True).strip()
-        check(token, 'Run gcloud auth login')
-        self.auth = {'Authorization': 'Bearer ' + token}
-
-    def call(self, suffix='', **kwargs):
-        return request('secretmanager.googleapis.com', self.auth, self.path + suffix, **kwargs)
-
-    def versions(self):
-        versions = []
-        suffix = '/versions?pageSize=100'
-        while True:
-            page = self.call(suffix)
-            for item in page.get('versions', []):
-                number = int(item['name'].split('/')[-1])
-                versions.append((number, item['state'], item['etag']))
-            if not page.get('nextPageToken'):
-                return sorted(versions, reverse=True)
-            suffix = '/versions?' + urlencode({'pageToken': page['nextPageToken']})
-
-    def access(self, version):
-        result = self.call(f'/versions/{version}:access')
-        data = decode(base64.b64decode(result['payload']['data'], validate=True))
-        check(isinstance(data, dict) and all(re.fullmatch('[a-z0-9-]+', s) for s in data),
-              'Expected a CSK stack bundle')
-        for values in data.values():
-            validate(values)
-        return int(result['name'].split('/')[-1]), data
-
-    def read(self, version):
-        number, data = self.access(version)
-        check(number == version, 'Unexpected Google version')
-        return data
-
-    def create(self):
-        request('secretmanager.googleapis.com', self.auth,
-                self.path.rsplit('/', 1)[0] + '?secretId=' + self.name,
-                'POST', {'replication': {'automatic': {}}})
-
-    def add(self, raw):
-        payload = {'payload': {'data': base64.b64encode(raw).decode()}}
-        result = self.call(':addVersion', method='POST', body=payload)
-        return int(result['name'].split('/')[-1])
+def recipients(config):
+    # JSON is a YAML subset. Keep one rule for all stacks.
+    rule, = decode(config)['creation_rules']
+    keys = [key.strip() for key in rule['age'].split(',')]
+    check(all(re.fullmatch('age1[a-z0-9]+', key) for key in keys),
+          'Set public age recipients in .sops.yaml first')
+    return set(keys)
 
 
-def google_sync(args, google, files):
-    desired = {s: local(s, path) for s, path in files.items()}
-    check(desired, 'No stack templates found')
-    meta = google.call(missing=True)
-    versions = google.versions() if meta is not None else []
-    check(not versions or versions[0][1] == 'ENABLED', 'Latest version unavailable. Inspect it first.')
-    old = google.read(versions[0][0]) if versions else {}
-    check(old.keys() <= files.keys(), 'Unexpected stacks in remote bundle')
-    merged, changes = {}, {}
-    for name, values in desired.items():
-        merged[name], changes[name] = merge(old.get(name, {}), values)
-    raw = encode(merged)
-    check(len(raw) <= LIMIT, 'Bundle exceeds 64 KiB')
-    publish = merged != old
-    active = [v for v in versions if v[1] != 'DESTROYED']
-    # Allow two retained versions plus one during a normal rotation.
-    obsolete = active[2 - int(publish):] if args.prune else []
-    plan = dict(target=google.path, create=meta is None, publish=publish,
-                bytes=len(raw), stacks=changes, destroy=[v[0] for v in obsolete],
-                retained=len(active) + int(publish) - len(obsolete))
-    if not review(args, plan, [meta, versions, old, desired]):
-        return
-    check(not publish or args.prune or len(active) < 3,
-          'Would exceed three retained versions. Review a new plan with --prune.')
-    check(not obsolete or not meta.get('versionDestroyTtl'),
-          'Delayed destruction configured. Inspect retention manually.')
-    if meta is None:
-        google.create()
-    if publish:
-        number = google.add(raw)
-        check(google.read(number) == merged, 'New version failed verification')
-    if obsolete:
-        current = google.versions()
-        check((current[0][0] == number and current[1:] == versions) if publish
-              else current == versions, 'History changed. Skipping cleanup.')
-        for number, _, etag in obsolete:
-            google.call(f'/versions/{number}:destroy', method='POST', body={'etag': etag})
-    print('Google bundle verified' if publish else 'No bundle changes',
-          f'({len(obsolete)} version destruction requests)')
+def metadata(raw):
+    # Check public SOPS headers without an identity (also used in CI).
+    pairs = []
+    for line in raw.decode().splitlines():
+        key, sep, value = line.partition('=')
+        check(sep, 'Invalid encrypted dotenv')
+        pairs.append((key, value))
+    fields = unique(pairs)
+    encrypted = re.compile(r'ENC\[AES256_GCM,data:[\w+/=]+,iv:[\w+/=]+,tag:[\w+/=]+,type:str\]')
+    keys = set()
+    for key, value in fields.items():
+        if re.fullmatch('sops_age__list_[0-9]+__map_recipient', key):
+            keys.add(value)
+            check(fields.get(key[:-9] + 'enc', '').startswith('-----BEGIN AGE ENCRYPTED FILE-----'),
+                  'Missing age envelope')
+        elif re.fullmatch('sops_age__list_[0-9]+__map_enc', key):
+            check(value.endswith('-----END AGE ENCRYPTED FILE-----' + r'\n'),
+                  'Invalid age envelope')
+        elif key not in ('sops_lastmodified', 'sops_mac', 'sops_version', 'sops_unencrypted_suffix'):
+            check(KEY.fullmatch(key) and (not value or encrypted.fullmatch(value)),
+                  'Unexpected plaintext in encrypted dotenv')
+    check(keys and encrypted.fullmatch(fields.get('sops_mac', '')), 'Missing SOPS metadata')
+    return keys
+
+
+def sops(action, path, raw):
+    result = subprocess.run(['sops', action, '--input-type', 'dotenv', '--output-type', 'dotenv',
+                             '--filename-override', str(path.relative_to(ROOT))],
+                            cwd=ROOT, input=raw, capture_output=True)
+    check(result.returncode == 0, f'SOPS {action} failed for {path.name}. Check identity and configuration.')
+    return result.stdout
+
+
+def committed(path):
+    ref = 'HEAD:' + str(path.relative_to(ROOT))
+    result = subprocess.run(['git', 'show', ref], cwd=ROOT, capture_output=True)
+    check(result.returncode == 0, f'Missing committed file: {path.name}')
+    return result.stdout
+
+
+def encrypted_path(environment, template):
+    return ROOT / 'secrets' / environment / (template.parent.name + '.enc.env')
+
+
+def open_env(path, raw):
+    metadata(raw)
+    plain = sops('decrypt', path, raw)
+    values = parse_env(plain.decode(), path.name)
+    validate(values)
+    check(values, 'Empty encrypted environment')
+    return plain, values
+
+
+def write_file(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with temp:
+            temp.write(data)
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
+def selected(args):
+    for environment in ([args.environment] if args.environment else ENVIRONMENTS):
+        for name, template in templates(environment).items():
+            if args.stack and args.stack not in (name, template.parent.name):
+                continue
+            yield environment, name, template
+
+
+def secrets(args):
+    check(not args.overwrite or args.action == 'decrypt', '--overwrite requires decrypt')
+    pending = []
+    different = False
+    found = False
+    for environment, name, template in selected(args):
+        found = True
+        path = encrypted_path(environment, template)
+        source = ROOT / '.secrets' / (name + '.env')
+        check(not any(p.is_symlink() for p in (source, path, path.parent, path.parent.parent)),
+              'Refusing linked secret path')
+        if args.action == 'encrypt':
+            keys = recipients((ROOT / '.sops.yaml').read_bytes())
+            values = local(name, template)
+            if path.exists():
+                raw = path.read_bytes()
+                if open_env(path, raw)[1] == values and metadata(raw) == keys:
+                    continue
+            # Drop comments and preserve original quoting for native dotenv recovery.
+            data = ''.join(line + '\n' for line in source.read_text(encoding='utf8').splitlines()
+                           if line.strip() and not line.lstrip().startswith('#')).encode()
+            raw = sops('encrypt', path, data)
+            check(metadata(raw) == keys and open_env(path, raw)[1] == values,
+                  'SOPS recipient or round-trip mismatch')
+            pending.append((path, raw))
+        elif args.action == 'decrypt':
+            check(path.is_file(), f'Missing {path.name}')
+            raw = path.read_bytes()
+            check(metadata(raw) == recipients((ROOT / '.sops.yaml').read_bytes()), 'Recipient mismatch')
+            plain, _ = open_env(path, raw)
+            if source.exists():
+                if source.read_bytes() == plain:
+                    source.chmod(0o600)
+                    continue
+                check(args.overwrite and input(f'Replace {source.name}? Type yes: ') == 'yes',
+                      f'Kept {source.name}. Use --overwrite to confirm replacement.')
+            pending.append((source, plain))
+        else:
+            old = open_env(path, committed(path))[1]
+            new = env_file(source)
+            changes = dict(added=sorted(new.keys() - old.keys()),
+                           removed=sorted(old.keys() - new.keys()),
+                           changed=sorted(k for k in old.keys() & new.keys() if old[k] != new[k]))
+            if any(changes.values()):
+                print(name, json.dumps(changes))
+                different = True
+    check(found, 'Unknown stack')
+    for path, data in pending:
+        write_file(path, data)
+        print('Wrote', path.relative_to(ROOT))
+    if different:
+        raise SystemExit(2)
 
 
 def portainer_client():
@@ -238,18 +283,18 @@ def remote_env(stack):
     return unique((pair['name'], pair['value']) for pair in stack['Env'] or [])
 
 
-def portainer_sync(args, google, files):
+def portainer_sync(args, files):
     name = args.stack
     check(name in files, 'Use the exact stack name for this environment')
-    if google:
-        number, bundle = google.access('latest')
-        desired = bundle.get(name)
-        check(desired, 'Stack missing or empty in Google bundle')
-        validate(desired)
+    if not args.local:
+        path = encrypted_path(args.environment, files[name])
+        raw = committed(path)
+        check(metadata(raw) == recipients(committed(ROOT / '.sops.yaml')), 'Recipient mismatch')
+        _, desired = open_env(path, raw)
+        source = f'{path.relative_to(ROOT)}@{hashlib.sha256(raw).hexdigest()}'
         allowed = env_file(files[name])
         ignored = sorted(desired.keys() - allowed.keys())
         desired = {k: v for k, v in desired.items() if k in allowed}
-        source = f'{google.path}/versions/{number}'
     else:
         desired = local(name, files[name])
         source, ignored = 'local', []
@@ -289,35 +334,34 @@ def portainer_sync(args, google, files):
     print('Redeploy requested. Stored environment verified.')
 
 
+ENVIRONMENTS = ('production', 'staging')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     targets = parser.add_subparsers(dest='target', required=True)
-    for target in ('google', 'portainer'):
-        p = targets.add_parser(target)
-        p.add_argument('action', choices=['plan', 'apply'])
-        p.add_argument('environment', choices=['staging', 'production'])
-        p.add_argument('--project', default=os.getenv('GOOGLE_CLOUD_PROJECT'))
-        p.add_argument('--approve', metavar='DIGEST')
-        if target == 'google':
-            p.add_argument('--prune', action='store_true',
-                           help='destroy all but the newest two retained versions after verification')
-        else:
-            p.add_argument('stack')
-            p.add_argument('--local', action='store_true', help='use local .env instead of Google')
+    p = targets.add_parser('secrets')
+    p.add_argument('action', choices=['encrypt', 'decrypt', 'diff'])
+    p.add_argument('environment', nargs='?', choices=ENVIRONMENTS)
+    p.add_argument('stack', nargs='?')
+    p.add_argument('--overwrite', action='store_true')
+    p = targets.add_parser('portainer')
+    p.add_argument('action', choices=['plan', 'apply'])
+    p.add_argument('environment', choices=ENVIRONMENTS)
+    p.add_argument('stack')
+    p.add_argument('--approve', metavar='DIGEST')
+    p.add_argument('--local', action='store_true', help='use local .env instead of HEAD')
     args = parser.parse_args()
-    check((args.action == 'apply') == (args.approve is not None), 'Only apply requires --approve DIGEST')
-    files = templates(args.environment)
-    if args.target == 'google':
-        google_sync(args, Google(args.project, args.environment), files)
+    check(not (ROOT / '.secrets').is_symlink(), 'Refusing linked .secrets directory')
+    if args.target == 'secrets':
+        secrets(args)
     else:
-        google = None if args.local else Google(args.project, args.environment)
-        portainer_sync(args, google, files)
+        check((args.action == 'apply') == (args.approve is not None), 'Only apply requires --approve DIGEST')
+        portainer_sync(args, templates(args.environment))
 
 
 if __name__ == '__main__':
     try:
         main()
-    except subprocess.CalledProcessError:
-        sys.exit('Could not obtain a Google access token. Check gcloud auth login.')
     except Exception as error:
         sys.exit(f'{type(error).__name__}. Check prerequisites and remote state before retrying.')
