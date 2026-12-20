@@ -4,6 +4,7 @@
 | --- | --- |
 | [csk](../docs/secrets-cli.md) | Plans and applies environment changes in Google Secret Manager and Portainer. |
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
+| [wizard-hub-clients.sh](#wizard-hub-clientssh) | Walks you through creating each app's Hub sign-in client and writes its issuer, ID and secret to `.secrets/`. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
 | [deploy-release.sh](deploy-release.sh) | Deploys a release to staging and opens its production PR: everything the deploy workflow does, runnable by hand ([emergency.md](../docs/emergency.md)). |
 | [check-stacks.sh](check-stacks.sh) | Checks every Compose file on its own and merged, as Portainer reads them, and that every `migrate` runs `bun run db:migrate`. CI runs it. |
@@ -119,6 +120,43 @@ follow the stacks as they change.
 
 Test a change from an empty `.secrets/` (move yours aside first), run it twice to check the second
 run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.sh`.
+
+## wizard-hub-clients.sh
+
+Utantill, Klokkylen, Bookie and the website sign in with Hub, each through its own client in Hub's
+**Admin → OIDC clients**. This wizard takes you through creating them one app at a time: it opens
+Hub, shows exactly what to enter in the *Create client* form (name, callback, scopes and access
+control), puts the callback on your clipboard, and asks for the client ID and secret Hub shows. It
+writes them, with the issuer, to the app's `.secrets` file.
+
+```bash
+scripts/wizard-hub-clients.sh            # production Hub, .secrets/<app>.env
+scripts/wizard-hub-clients.sh --staging  # staging Hub, .secrets/<app>-staging.env
+```
+
+Run `generate-secrets.sh` first: the wizard reads each app's `PUBLIC_HOST` and Hub's host from those
+files. It needs a terminal, a Hub Admin account, and a Hub release with Utantill access control
+(liamcco/csk-hub#31).
+
+- **Running it again is safe.** An app that already has a client in its file is skipped unless you
+  ask to replace it. Leave an app's ID and secret empty to skip it; it keeps running with sign-in
+  off.
+- **It writes only the client's variables.** Written values move to the end of the file; the next `generate-secrets.sh` run puts
+  them back in the example's order.
+- **It ends with what's left:** the stacks to update in Portainer and the values to copy to the
+  password manager. Nothing reaches Portainer until you update the stack.
+
+What each client needs, which the wizard shows:
+
+| App | Callback | Can read | Access control |
+| --- | --- | --- | --- |
+| Utantill | `/api/auth/callback` | nothing | Utantill access control |
+| Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen access control |
+| Bookie | `/api/staff/hub/callback` | Basic profile | Bookie access control |
+| Chalmers Sångkör | `/api/admin/oidc/callback/` (with the slash) | Basic profile | Website access control |
+
+**Changing it:** an app's client is one `client` line near the end, with its form values. The
+library above the `STAGES` marker comes from the `/wizard` skill and stays as it is.
 
 ## check-env.sh
 
