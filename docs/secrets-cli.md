@@ -70,9 +70,7 @@ the shell environment. Keep it out of stack files, `.secrets/`, shell history an
 
 ```sh
 export PORTAINER_URL='https://portainer.example.org'
-printf 'Portainer API token: '
-IFS= read -rs PORTAINER_API_KEY
-printf '\n'
+PORTAINER_API_KEY="$(python3 -c 'from getpass import getpass; print(getpass("Portainer API token: "))')"
 export PORTAINER_API_KEY
 ```
 
