@@ -21,14 +21,13 @@ opens the PR with its own `GITHUB_TOKEN`.
   repository (each command prompts for the value):
 
   ```bash
-  for repo in liamcco/csk-hub chalmers-choir/utantill chalmers-choir/csk-bookie \
+  for repo in chalmers-choir/csk-hub chalmers-choir/utantill chalmers-choir/csk-bookie \
     chalmers-choir/klokkylen chalmers-choir/chalmers-sangkor; do
     gh secret set CSK_INFRA_TOKEN -R "$repo"
   done
   ```
 
-  An organisation secret shared with the `chalmers-choir` app repositories works too; csk-hub,
-  still under `liamcco`, needs its own copy until it moves.
+  An organisation secret shared with these repositories works too.
 - **Renew:** generate a new one and store it again.
 - **When it's missing or expired:** a published release logs "CSK_INFRA_TOKEN is not set", or the
   app's *Propose deployment* run fails. Nothing deploys; propose by hand
