@@ -170,6 +170,9 @@ class TestCLI(unittest.TestCase):
 
     def test_diff_and_overwrite(self):
         self.publish()
+        self.env.write_text('# local guidance\n\nC=x=y\nA="secret value"\nB=\n')
+        self.secrets('decrypt')
+        self.assertTrue(self.env.read_text().startswith('# local guidance'))
         self.env.write_text('A=new\nD=secret value\n')
         with self.assertRaises(SystemExit) as err:
             self.secrets('diff')
@@ -181,6 +184,10 @@ class TestCLI(unittest.TestCase):
         with patch('builtins.input', return_value='no'), self.assertRaises(SystemExit):
             self.secrets('decrypt', '--overwrite')
         self.assertIn('A=new', self.env.read_text())
+        with patch('builtins.input', return_value='yes'):
+            self.secrets('decrypt', '--overwrite')
+        self.secrets('diff')
+        self.env.write_text('invalid local file\n')
         with patch('builtins.input', return_value='yes'):
             self.secrets('decrypt', '--overwrite')
         self.secrets('diff')

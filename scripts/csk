@@ -271,9 +271,13 @@ def secrets(args):
             check(path.is_file(), f'Missing {path.name}')
             raw = path.read_bytes()
             check(metadata(raw) == recipients((ROOT / '.sops.yaml').read_bytes()), 'Recipient mismatch')
-            plain, _ = open_env(path, raw)
+            plain, committed_values = open_env(path, raw)
             if source.exists():
-                if source.read_bytes() == plain:
+                try:
+                    same_values = env_file(source) == committed_values
+                except (SystemExit, UnicodeError):
+                    same_values = False
+                if same_values:
                     source.chmod(0o600)
                     continue
                 check(args.overwrite and input(f'Replace {source.name}? Type yes: ') == 'yes',

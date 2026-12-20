@@ -136,7 +136,7 @@ render() {
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       [A-Z]*=*) ;;
-      *) printf '%s\n' "$line" >>"$tmp"; continue ;;
+      *) continue ;;
     esac
     key="${line%%=*}"
     default="${line#*=}"

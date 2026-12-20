@@ -30,8 +30,8 @@ file it writes is readable only by you. Encrypt, review, commit and push before 
 
 ### What it writes
 
-One file per stack, each following that stack's `stack.env.example` line for line, comments
-included:
+One file per stack, with assignments in the order of its `stack.env.example`. Comments and
+blank lines stay in the example, not in the generated or encrypted files:
 
 | File | From |
 | --- | --- |

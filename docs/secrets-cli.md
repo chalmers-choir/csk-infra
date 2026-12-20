@@ -58,6 +58,8 @@ to `secrets/staging/csk-hub.enc.env`. Production uses `.secrets/csk-hub.env`.
 Without filters, all stack files are required. Use simple single-line `NAME=value`
 assignments matching the example. Comments are omitted. Empty and omitted keys stay distinct.
 Encryption verifies a round trip before replacement and skips unchanged values and recipients.
+Decrypt treats a local file with the same values as current, even if its comments or line order
+differ. The generated and encrypted files omit comments and blank lines.
 `scripts/csk secrets verify staging` checks that every committed encrypted key has the same
 value in the corresponding local file. It allows additional local keys and prints key names,
 never values, when recovery is needed. `generate-secrets.sh` runs this check before generating.
