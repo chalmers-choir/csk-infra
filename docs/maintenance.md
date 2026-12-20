@@ -63,7 +63,10 @@ Use an exact release tag in each app's `package.json`, for example
 ```
 
 To upgrade, change the tag and run `bun install` from the app's workspace root.
-Check that `bun.lock` resolves to the intended release commit and includes the integrity hash.
+Bun 1.4.5 records the abbreviated annotated tag object ID and an archive integrity hash in
+`bun.lock`. Check both the tag and its target with
+`git ls-remote https://github.com/chalmers-choir/csk-infra.git 'refs/tags/maintenance-v0.1.0*'`.
+For v0.1.0 the tag ID starts with `0c46cf9` and the `^{}` line shows commit `08d6d8c`.
 Commit both files together. Use `bun install --frozen-lockfile` in CI and image builds.
 
 To release a new version, update the root `package.json` version with the package changes.
