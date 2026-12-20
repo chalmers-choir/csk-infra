@@ -65,7 +65,7 @@ services:
 
   migrate:
     # Overridden by the pins file. Never published, so a stack without one fails to pull.
-    image: ghcr.io/liamcco/csk-hub-api:unpinned
+    image: ghcr.io/chalmers-choir/csk-hub-api:unpinned
     logging: *logging
     command: ["bun", "run", "db:migrate"]
     restart: "no"
@@ -78,7 +78,7 @@ services:
 
   api:
     # Overridden by the pins file. Never published, so a stack without one fails to pull.
-    image: ghcr.io/liamcco/csk-hub-api:unpinned
+    image: ghcr.io/chalmers-choir/csk-hub-api:unpinned
     logging: *logging
     command: ["bun", "api.js"]
     restart: unless-stopped
@@ -110,7 +110,7 @@ services:
   # Traefik. TRUSTED_PROXIES is the traefik_proxy subnet, so rate limits see the client's address.
   web:
     # Overridden by the pins file. Never published, so a stack without one fails to pull.
-    image: ghcr.io/liamcco/csk-hub-web:unpinned
+    image: ghcr.io/chalmers-choir/csk-hub-web:unpinned
     logging: *logging
     restart: unless-stopped
     environment:

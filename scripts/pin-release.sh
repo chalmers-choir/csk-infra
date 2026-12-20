@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-owners="liamcco|herr-ek|chalmers-choir"
+owners="chalmers-choir"
 
 # The images each app may change.
 images_of() {
