@@ -62,8 +62,22 @@ charges. This tool cannot enforce an account spending cap.
 
 ## Deploy to Portainer
 
-Set PORTAINER_URL to the trusted Portainer HTTPS origin (no /api), and supply your own
-PORTAINER_API_KEY through the environment using a secure prompt or credential manager.
+Keep your personal Portainer token in a password manager. For each terminal session,
+run these commands from the repo root in Bash or zsh. Replace the example origin with
+the trusted HTTPS address you use to sign in, without a path or `/api`. Paste the
+token at the hidden prompt and press Enter. The CLI reads `PORTAINER_API_KEY` from
+the shell environment. Keep it out of stack files, `.secrets/`, shell history and Git.
+
+```sh
+export PORTAINER_URL='https://portainer.example.org'
+printf 'Portainer API token: '
+IFS= read -rs PORTAINER_API_KEY
+printf '\n'
+export PORTAINER_API_KEY
+```
+
+Run `unset PORTAINER_API_KEY` when finished.
+
 The token needs stack list and inspect access for plan and Git redeploy permission for apply.
 
 ```sh
