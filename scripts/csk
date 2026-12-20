@@ -245,6 +245,28 @@ def secrets(args):
             check(metadata(raw) == keys and open_env(path, raw)[1] == values,
                   'SOPS recipient or round-trip mismatch')
             pending.append((path, raw))
+        elif args.action == 'verify':
+            # A generator must not replace committed credentials with fresh ones.
+            probe = subprocess.run(['git', 'cat-file', '-e',
+                                    f'HEAD:{path.relative_to(ROOT).as_posix()}'],
+                                   cwd=ROOT, capture_output=True)
+            check(probe.returncode == 0 or not path.exists(),
+                  f'{path.relative_to(ROOT)} exists but is not committed. Review it before generating.')
+            if probe.returncode != 0:
+                continue
+            check(source.is_file() and not source.is_symlink(),
+                  f'{source.relative_to(ROOT)} is missing or linked. '
+                  f'Run scripts/csk secrets decrypt {environment} before generating.')
+            local_values = env_file(source)
+            committed_values = open_env(path, committed(path))[1]
+            missing = sorted(committed_values.keys() - local_values.keys())
+            changed = sorted(k for k in committed_values.keys() & local_values.keys()
+                             if committed_values[k] != local_values[k])
+            check(not missing and not changed,
+                  f'{source.relative_to(ROOT)} differs from committed SOPS values '
+                  f'(missing: {", ".join(missing) or "none"}; '
+                  f'changed: {", ".join(changed) or "none"}). '
+                  'Recover with scripts/csk secrets decrypt, or encrypt and commit intentional edits first.')
         elif args.action == 'decrypt':
             check(path.is_file(), f'Missing {path.name}')
             raw = path.read_bytes()
@@ -270,6 +292,8 @@ def secrets(args):
     for path, data in pending:
         write_file(path, data)
         print('Wrote', path.relative_to(ROOT))
+    if args.action == 'verify':
+        print('Local values match committed SOPS values for all existing keys.')
     if different:
         raise SystemExit(2)
 
@@ -356,7 +380,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     targets = parser.add_subparsers(dest='target', required=True)
     p = targets.add_parser('secrets')
-    p.add_argument('action', choices=['encrypt', 'decrypt', 'diff'])
+    p.add_argument('action', choices=['encrypt', 'decrypt', 'diff', 'verify'])
     p.add_argument('environment', nargs='?', choices=ENVIRONMENTS)
     p.add_argument('stack', nargs='?')
     p.add_argument('--overwrite', action='store_true')

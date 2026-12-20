@@ -35,6 +35,10 @@ esac
 suffix=""
 $staging && suffix="-staging"
 env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
+environment=production
+$staging && environment=staging
+# Compare with committed SOPS values before writing or generating anything.
+python3 "$root/scripts/csk" secrets verify "$environment"
 umask 077
 mkdir -p "$out"
 

@@ -152,6 +152,22 @@ class TestCLI(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.secrets('decrypt')
 
+    def test_verify_recovered_values_before_generation(self):
+        self.publish()
+        self.secrets('verify')
+        self.assertIn('match committed', self.output)
+        self.env.write_text('A="secret value"\nB=\nC=x=y\nNEW=local\n')
+        self.secrets('verify')
+        self.env.write_text('A="different"\nB=\nC=x=y\n')
+        with self.assertRaisesRegex(SystemExit, 'changed: A'):
+            self.secrets('verify')
+        self.env.write_text('B=\nC=x=y\n')
+        with self.assertRaisesRegex(SystemExit, 'missing: A'):
+            self.secrets('verify')
+        self.env.unlink()
+        with self.assertRaisesRegex(SystemExit, 'secrets decrypt staging'):
+            self.secrets('verify')
+
     def test_diff_and_overwrite(self):
         self.publish()
         self.env.write_text('A=new\nD=secret value\n')

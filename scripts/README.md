@@ -16,7 +16,10 @@
 ## generate-secrets.sh
 
 Writes the environment variables for every stack to `.secrets/<stack>.env` in your checkout,
-ready for [SOPS encryption](../docs/secrets-cli.md). Recover existing files before generating. Run it from anywhere:
+ready for [SOPS encryption](../docs/secrets-cli.md). Recover existing files before generating.
+Before writing, it checks every key in committed SOPS files against the local `.secrets` files.
+Missing or different committed values stop the run; new local keys are allowed. This check needs
+Python 3, SOPS, and an authorized age identity when encrypted files exist. Run it from anywhere:
 
 ```bash
 scripts/generate-secrets.sh
@@ -140,8 +143,9 @@ files. It needs a terminal, a Hub Admin account, and a Hub release with Utantill
 (liamcco/csk-hub#31).
 
 - **Running it again is safe.** An app that already has a client in its file is skipped unless you
-  ask to replace it. Leave an app's ID and secret empty to skip it; it keeps running with sign-in
-  off.
+  ask to replace it. For existing clients, the wizard opens the Hub OIDC clients page and shows
+  the ID, callback, and permissions to inspect there. Leave an app's ID and secret empty to skip
+  it; it keeps running with sign-in off.
 - **It writes only the client's variables.** Written values move to the end of the file; the next `generate-secrets.sh` run puts
   them back in the example's order.
 - **After saving**, run `scripts/csk secrets encrypt production` (or `staging`), review,

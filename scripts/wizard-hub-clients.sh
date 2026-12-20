@@ -243,6 +243,14 @@ client() {
   secret="$(value "$ENV_FILE" "$secret_var")"
   if [ -n "$id" ] && [ -n "$secret" ] && [ "$(value "$ENV_FILE" "$issuer_var")" = "$issuer" ]; then
     say "$name already has a client in $ENV_FILE."
+    open_url "$admin_url"
+    step "Find $name and compare its client ID with ${BOLD}$id${RESET}."
+    step "Check that it is enabled and has redirect URL ${BOLD}$callback${RESET}."
+    step "Open Edit client: sign-in should be on; API resources should be unticked."
+    [ -n "$scopes" ] && step "Can read this about the user: ${BOLD}$scopes${RESET}."
+    [ "$claim_group" != - ] && step "Access control: ${BOLD}$claim_group${RESET}."
+    note "Hub does not show the saved secret. Test sign-in in the app to verify it."
+    pause "Finished inspecting?"
     if ! confirm "Register a new one and replace it?"; then return 0; fi
   fi
 

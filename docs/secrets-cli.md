@@ -52,12 +52,15 @@ The index check also runs in CI. Run it **before committing** because CI runs af
 It detects plaintext dotenv paths, private age markers and malformed ciphertext structure.
 It cannot authenticate encrypted contents or detect every secret in arbitrary text.
 
-All three commands accept an optional environment and then a stack, for example
+All secrets commands accept an optional environment and then a stack, for example
 `scripts/csk secrets encrypt staging csk-hub`. This maps `.secrets/csk-hub-staging.env`
 to `secrets/staging/csk-hub.enc.env`. Production uses `.secrets/csk-hub.env`.
 Without filters, all stack files are required. Use simple single-line `NAME=value`
 assignments matching the example. Comments are omitted. Empty and omitted keys stay distinct.
 Encryption verifies a round trip before replacement and skips unchanged values and recipients.
+`scripts/csk secrets verify staging` checks that every committed encrypted key has the same
+value in the corresponding local file. It allows additional local keys and prints key names,
+never values, when recovery is needed. `generate-secrets.sh` runs this check before generating.
 
 `scripts/csk secrets diff` compares local values with **HEAD**, so run it before encrypting
 to review changed names on subsequent edits. Exit 0 means equal, 2 means differences,
