@@ -49,11 +49,31 @@ scripts must pass a trailing `--yes`. Use `argument` for one non-secret position
 with a name, prompt message and validator. The confirmation echoes that value.
 Keep database queries, host lists and privileged job instructions in each app.
 
-Run `bun install --frozen-lockfile` and `bun test maintenance` here before upgrading apps.
+## Installing and upgrading the shared package
+
 The repository root is a private Bun package installed directly from public GitHub source.
-Pin `@chalmers-choir/maintenance` to `github:chalmers-choir/csk-infra#<full-commit-sha>`
-in each consuming manifest and regenerate its Bun lockfile. Keep the pinned commit reachable
-when merging or repin to the final merged commit before merging consumers.
+Use an exact release tag in each app's `package.json`, for example
+
+```json
+{
+  "dependencies": {
+    "@chalmers-choir/maintenance": "github:chalmers-choir/csk-infra#maintenance-v0.1.0"
+  }
+}
+```
+
+To upgrade, change the tag and run `bun install` from the app's workspace root.
+Bun 1.4.5 records the abbreviated annotated tag object ID and an archive integrity hash in
+`bun.lock`. Check both the tag and its target with
+`git ls-remote https://github.com/chalmers-choir/csk-infra.git 'refs/tags/maintenance-v0.1.0*'`.
+For v0.1.0 the tag ID starts with `0c46cf9` and the `^{}` line shows commit `08d6d8c`.
+Commit both files together. Use `bun install --frozen-lockfile` in CI and image builds.
+
+To release a new version, update the root `package.json` version with the package changes.
+On the reviewed, merged commit, run `bun install --frozen-lockfile` and `bun test maintenance`.
+Create an annotated tag matching that version with `git tag -a maintenance-vX.Y.Z -m "Maintenance CLI vX.Y.Z"`
+and push it with `git push origin refs/tags/maintenance-vX.Y.Z`. Never move or reuse a
+published tag. Release fixes under a new version.
 
 ## Release checklist
 
