@@ -67,6 +67,7 @@ services:
     networks: [default, database]
     environment:
       API_HOST: 0.0.0.0
+      BOOKIE_WEB_PROXY: bookie-web-proxy
       DATABASE_URL: postgres://csk_bookie_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_bookie
       BOOKIE_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. bookie.chalmerssangkor.se}
       # Hub sign-in for staff.
@@ -103,12 +104,14 @@ services:
     environment:
       # Plain http: Traefik terminates TLS.
       SITE_ADDRESS: ":80"
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES to the Traefik subnet}
     depends_on:
       api:
         condition: service_healthy
     networks:
-      - default
-      - traefik_proxy
+      default:
+        aliases: [bookie-web-proxy]
+      traefik_proxy: {}
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
