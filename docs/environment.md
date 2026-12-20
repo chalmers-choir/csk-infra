@@ -31,7 +31,8 @@ merge to main ──▶ Portainer polls (5 min) ──▶ the Portainer stack's 
   which lists every one with a comment saying where its value comes from. Infrastructure stacks
   keep both files in `infrastructure/<stack>/`, apps in `base/<app>/`. The pins files under
   `production/` and `staging/` read no variables.
-- **The values** are only in the Portainer stack, the maintainers' password manager, and the
+- **The values** can also be shared through [Google Secret Manager](google-cloud.md).
+  The manual workflow stores them in Portainer, the maintainers' password manager and the
   gitignored `.secrets/` folder on the machine that ran `generate-secrets.sh`.
 - **They first meet when Portainer deploys.** Nothing compares them before a merge.
 

@@ -2,6 +2,7 @@
 
 | Script | What it does |
 | --- | --- |
+| [csk](../docs/secrets-cli.md) | Plans and applies environment changes in Google Secret Manager and Portainer. |
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
 | [deploy-release.sh](deploy-release.sh) | Deploys a release to staging and opens its production PR: everything the deploy workflow does, runnable by hand ([emergency.md](../docs/emergency.md)). |
