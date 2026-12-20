@@ -26,5 +26,8 @@ jobs:
       - name: Compose files are valid, merged and on their own
         run: scripts/check-stacks.sh
 
+      - name: Secrets CLI offline tests
+        run: python3 scripts/test_csk.py
+
       - name: Scripts pass shellcheck
         run: shellcheck scripts/*.sh

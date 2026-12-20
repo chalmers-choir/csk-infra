@@ -30,6 +30,9 @@ Ask for these first. Nothing below works without them.
 
    It writes `.secrets/<stack>.env` for every stack, with every random value generated and the
    shared ones matching ([scripts/README.md](../scripts/README.md)).
+   To share the files through Google Secret Manager, follow the optional
+   [Google Cloud setup](google-cloud.md) before deploying.
+
 2. **Create the GitHub tokens and settings** listed under *GitHub* in
    [credentials.md](credentials.md): `CSK_INFRA_TOKEN` in each app repository, and permission for
    this repository's Actions to open PRs.

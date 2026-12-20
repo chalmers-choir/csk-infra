@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Review and apply CSK stack environment changes. See docs/secrets-cli.md."""
+import argparse
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+import sys
+from http.client import HTTPSConnection
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+LIMIT = 65536
+
+
+def check(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def encode(data):
+    return json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
+
+
+def unique(pairs):
+    result = {}
+    for name, value in pairs:
+        check(name not in result, 'Duplicate field or environment key')
+        result[name] = value
+    return result
+
+
+def decode(raw):
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def env_file(path):
+    check(path.is_file() and not path.is_symlink(), f'Missing or linked file: {path.name}')
+    pairs = []
+    for line_no, line in enumerate(path.read_text(encoding='utf8').splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        name, sep, value = line.partition('=')
+        error = f'Invalid assignment in {path.name} line {line_no}'
+        check(sep and KEY.fullmatch(name) and value.strip() == value, error)
+        if value.startswith(("'", '"')):
+            check(len(value) >= 2 and value[-1] == value[0]
+                  and value[0] not in value[1:-1] and chr(92) not in value, error)
+            value = value[1:-1]
+        else:
+            check(' #' not in value, error)
+        pairs.append((name, value))
+    return unique(pairs)
+
+
+def templates(environment):
+    suffix = '-staging' if environment == 'staging' else ''
+    return unique((p.parent.name + suffix, p)
+                  for folder in ('base', 'infrastructure')
+                  for p in sorted((ROOT / folder).glob('*/stack.env.example')))
+
+
+def validate(values):
+    check(isinstance(values, dict) and all(
+        KEY.fullmatch(k) and isinstance(v, str) and not any(c in v for c in '\0\r\n')
+        for k, v in values.items()), 'Malformed environment')
+
+
+def local(name, template):
+    values = env_file(ROOT / '.secrets' / (name + '.env'))
+    validate(values)
+    check(values and values.keys() <= env_file(template).keys(),
+          f'Empty file or undeclared keys in {name}.env')
+    return values
+
+
+def merge(old, desired):
+    validate(old)
+    validate(desired)
+    changes = {k: v for k, v in desired.items() if v and old.get(k) != v}
+    return {**old, **changes}, dict(add=sorted(changes.keys() - old.keys()),
+                                   change=sorted(changes.keys() & old.keys()),
+                                   skip_blank=sorted(k for k, v in desired.items() if not v),
+                                   preserve=sorted(old.keys() - desired.keys()))
+
+
+def approval_key():
+    folder = ROOT / '.secrets'
+    check(not folder.is_symlink(), 'Refusing linked .secrets directory')
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / '.csk-plan-key'
+    try:
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as f:
+            f.write(os.urandom(32))
+    except FileExistsError:
+        pass
+    check(not path.is_symlink() and not path.stat().st_mode & 0o077,
+          'Plan key must be private')
+    key = path.read_bytes()
+    check(len(key) == 32, 'Invalid plan key')
+    return key
+
+
+def review(args, plan, state):
+    digest = hmac.new(approval_key(), encode([1, plan, state]), hashlib.sha256).hexdigest()
+    if args.action == 'plan':
+        print(json.dumps(dict(plan, digest=digest), indent=2))
+        return False
+    check(hmac.compare_digest(args.approve, digest), 'Plan changed. Review a new plan.')
+    return True
+
+
+def request(host, auth, path, method='GET', body=None, missing=False):
+    conn = HTTPSConnection(host, timeout=180)
+    try:
+        conn.request(method, path, None if body is None else encode(body),
+                     {**auth, 'Content-Type': 'application/json'})
+        response = conn.getresponse()
+        if missing and response.status == 404:
+            return None
+        check(200 <= response.status < 300,
+              f'{host} {method} HTTP {response.status}. Check state before retrying.')
+        raw = response.read()
+        return decode(raw) if raw else {}
+    finally:
+        conn.close()
+
+
+class Google:
+    def __init__(self, project, environment):
+        check(project and re.fullmatch('[a-z0-9-]+', project), 'Set --project or GOOGLE_CLOUD_PROJECT')
+        self.name = 'csk-' + environment
+        self.path = f'/v1/projects/{project}/secrets/{self.name}'
+        token = subprocess.check_output(['gcloud', 'auth', 'print-access-token'],
+                                        stderr=subprocess.DEVNULL, text=True).strip()
+        check(token, 'Run gcloud auth login')
+        self.auth = {'Authorization': 'Bearer ' + token}
+
+    def call(self, suffix='', **kwargs):
+        return request('secretmanager.googleapis.com', self.auth, self.path + suffix, **kwargs)
+
+    def versions(self):
+        versions = []
+        suffix = '/versions?pageSize=100'
+        while True:
+            page = self.call(suffix)
+            for item in page.get('versions', []):
+                number = int(item['name'].split('/')[-1])
+                versions.append((number, item['state'], item['etag']))
+            if not page.get('nextPageToken'):
+                return sorted(versions, reverse=True)
+            suffix = '/versions?' + urlencode({'pageToken': page['nextPageToken']})
+
+    def access(self, version):
+        result = self.call(f'/versions/{version}:access')
+        data = decode(base64.b64decode(result['payload']['data'], validate=True))
+        check(isinstance(data, dict) and all(re.fullmatch('[a-z0-9-]+', s) for s in data),
+              'Expected a CSK stack bundle')
+        for values in data.values():
+            validate(values)
+        return int(result['name'].split('/')[-1]), data
+
+    def read(self, version):
+        number, data = self.access(version)
+        check(number == version, 'Unexpected Google version')
+        return data
+
+    def create(self):
+        request('secretmanager.googleapis.com', self.auth,
+                self.path.rsplit('/', 1)[0] + '?secretId=' + self.name,
+                'POST', {'replication': {'automatic': {}}})
+
+    def add(self, raw):
+        payload = {'payload': {'data': base64.b64encode(raw).decode()}}
+        result = self.call(':addVersion', method='POST', body=payload)
+        return int(result['name'].split('/')[-1])
+
+
+def google_sync(args, google, files):
+    desired = {s: local(s, path) for s, path in files.items()}
+    check(desired, 'No stack templates found')
+    meta = google.call(missing=True)
+    versions = google.versions() if meta is not None else []
+    check(not versions or versions[0][1] == 'ENABLED', 'Latest version unavailable. Inspect it first.')
+    old = google.read(versions[0][0]) if versions else {}
+    check(old.keys() <= files.keys(), 'Unexpected stacks in remote bundle')
+    merged, changes = {}, {}
+    for name, values in desired.items():
+        merged[name], changes[name] = merge(old.get(name, {}), values)
+    raw = encode(merged)
+    check(len(raw) <= LIMIT, 'Bundle exceeds 64 KiB')
+    publish = merged != old
+    active = [v for v in versions if v[1] != 'DESTROYED']
+    # Allow two retained versions plus one during a normal rotation.
+    obsolete = active[2 - int(publish):] if args.prune else []
+    plan = dict(target=google.path, create=meta is None, publish=publish,
+                bytes=len(raw), stacks=changes, destroy=[v[0] for v in obsolete],
+                retained=len(active) + int(publish) - len(obsolete))
+    if not review(args, plan, [meta, versions, old, desired]):
+        return
+    check(not publish or args.prune or len(active) < 3,
+          'Would exceed three retained versions. Review a new plan with --prune.')
+    check(not obsolete or not meta.get('versionDestroyTtl'),
+          'Delayed destruction configured. Inspect retention manually.')
+    if meta is None:
+        google.create()
+    if publish:
+        number = google.add(raw)
+        check(google.read(number) == merged, 'New version failed verification')
+    if obsolete:
+        current = google.versions()
+        check((current[0][0] == number and current[1:] == versions) if publish
+              else current == versions, 'History changed. Skipping cleanup.')
+        for number, _, etag in obsolete:
+            google.call(f'/versions/{number}:destroy', method='POST', body={'etag': etag})
+    print('Google bundle verified' if publish else 'No bundle changes',
+          f'({len(obsolete)} version destruction requests)')
+
+
+def portainer_client():
+    url = urlsplit(os.environ.get('PORTAINER_URL', ''))
+    token = os.environ.get('PORTAINER_API_KEY')
+    check(url.scheme == 'https' and url.hostname and url.username is None
+          and url.path in ('', '/') and not url.query and not url.fragment and token,
+          'Set PORTAINER_URL to the HTTPS origin and set PORTAINER_API_KEY')
+
+    def api(path, **kwargs):
+        return request(url.netloc, {'X-API-Key': token}, '/api' + path, **kwargs)
+    return url.netloc, api
+
+
+def remote_env(stack):
+    return unique((pair['name'], pair['value']) for pair in stack['Env'] or [])
+
+
+def portainer_sync(args, google, files):
+    name = args.stack
+    check(name in files, 'Use the exact stack name for this environment')
+    if google:
+        number, bundle = google.access('latest')
+        desired = bundle.get(name)
+        check(desired, 'Stack missing or empty in Google bundle')
+        validate(desired)
+        allowed = env_file(files[name])
+        ignored = sorted(desired.keys() - allowed.keys())
+        desired = {k: v for k, v in desired.items() if k in allowed}
+        source = f'{google.path}/versions/{number}'
+    else:
+        desired = local(name, files[name])
+        source, ignored = 'local', []
+    host, api = portainer_client()
+    matches = [s for s in api('/stacks') if s['Name'] == name]
+    check(len(matches) == 1, 'Expected one matching Portainer stack')
+    sid = int(matches[0]['Id'])
+    path = f'/stacks/{sid}'
+    stack = api(path)
+    endpoint = int(stack['EndpointId'])
+    git = stack.get('GitConfig') or {}
+    repo = git.get('URL') or git.get('Url') or git.get('url', '')
+    ref = git.get('ReferenceName')
+    template = files[name].parent.relative_to(ROOT)
+    extras = [f'{args.environment}/{template.name}/compose.yml'] if template.parts[0] == 'base' else []
+    check(stack['Name'] == name and stack['Id'] == sid and endpoint > 0
+          and stack['Type'] == 2 and stack['Status'] == 1
+          and repo.rstrip('/').removesuffix('.git').lower() ==
+          'https://github.com/chalmers-choir/csk-infra'
+          and ref in ('main', 'refs/heads/main')
+          and stack['EntryPoint'] == f'{template}/compose.yml'
+          and (stack.get('AdditionalFiles') or []) == extras,
+          'Expected active csk-infra Compose stack on main with matching paths')
+    old = remote_env(stack)
+    merged, diff = merge(old, desired)
+    plan = dict(host=host, stack=name, id=sid, endpoint=endpoint, source=source,
+                redeploy_main=merged != old, ignored_undeclared=ignored, **diff)
+    if not review(args, plan, [stack, desired]):
+        return
+    if merged == old:
+        print('No changes')
+        return
+    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()],
+            'RepositoryReferenceName': ref}
+    api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
+    check(remote_env(api(path)) == merged, 'Redeploy sent but environment differs. Inspect stack.')
+    print('Redeploy requested. Stored environment verified.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    targets = parser.add_subparsers(dest='target', required=True)
+    for target in ('google', 'portainer'):
+        p = targets.add_parser(target)
+        p.add_argument('action', choices=['plan', 'apply'])
+        p.add_argument('environment', choices=['staging', 'production'])
+        p.add_argument('--project', default=os.getenv('GOOGLE_CLOUD_PROJECT'))
+        p.add_argument('--approve', metavar='DIGEST')
+        if target == 'google':
+            p.add_argument('--prune', action='store_true',
+                           help='destroy all but the newest two retained versions after verification')
+        else:
+            p.add_argument('stack')
+            p.add_argument('--local', action='store_true', help='use local .env instead of Google')
+    args = parser.parse_args()
+    check((args.action == 'apply') == (args.approve is not None), 'Only apply requires --approve DIGEST')
+    files = templates(args.environment)
+    if args.target == 'google':
+        google_sync(args, Google(args.project, args.environment), files)
+    else:
+        google = None if args.local else Google(args.project, args.environment)
+        portainer_sync(args, google, files)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError:
+        sys.exit('Could not obtain a Google access token. Check gcloud auth login.')
+    except Exception as error:
+        sys.exit(f'{type(error).__name__}. Check prerequisites and remote state before retrying.')
