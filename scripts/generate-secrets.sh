@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes .secrets/<stack>.env for every stack, ready for Portainer's "Load variables from .env file".
+# Writes .secrets/<stack>.env for every stack, ready for scripts/csk secrets encrypt.
 #
 #   scripts/generate-secrets.sh            production: .secrets/<stack>.env
 #   scripts/generate-secrets.sh --staging  staging: .secrets/<stack>-staging.env (docs/staging.md)
@@ -226,5 +226,6 @@ render storage infrastructure/storage
 cat <<EOF
 
 Fill in what's still empty by hand: each stack.env.example says where each value comes from, and
-docs/credentials.md says where each account comes from. Keep a copy in the password manager.
+docs/credentials.md says where each account comes from.
+Run scripts/csk secrets encrypt, review, commit and push, then use Portainer plan/apply (docs/secrets-cli.md).
 EOF

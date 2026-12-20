@@ -26,6 +26,15 @@ jobs:
       - name: Compose files are valid, merged and on their own
         run: scripts/check-stacks.sh
 
+      - name: Reject plaintext and check SOPS recipients
+        run: python3 scripts/check-secrets.py
+
+      - name: Install SOPS and age for synthetic tests
+        run: |
+          go install github.com/getsops/sops/v3/cmd/sops@v3.13.3
+          go install filippo.io/age/cmd/age-keygen@v1.4.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - name: Secrets CLI offline tests
         run: python3 scripts/test_csk.py
 

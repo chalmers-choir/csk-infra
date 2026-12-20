@@ -1,8 +1,9 @@
 # Credentials
 
 Every password, key and token production uses: what it's for, where it lives, how to create it and
-how to renew it. Record each one's **owner and expiry date in its password manager entry**; this
-repository is public, so names and dates don't go here.
+how to renew it. Record owners and expiry dates privately. Keep stack values in
+`.secrets/` and [encrypt, review, commit and deploy](secrets-cli.md) each change.
+Keep age identities, Portainer API tokens and GitHub automation credentials outside Git.
 
 ## GitHub
 
@@ -58,7 +59,7 @@ repeated in two stacks change together ([environment.md](environment.md#values-s
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | klokkylen | changing the token key signs members out |
 
 Hub sign-in clients are also secrets: each app's client ID and secret, created in Hub under
-**Admin → OIDC clients** and pasted into the app's stack; `scripts/wizard-hub-clients.sh` walks you
+**Admin → OIDC clients** and saved in the app's local dotenv file. `scripts/wizard-hub-clients.sh` walks you
 through it. To rotate one, create a new secret for
 the client in Hub, then update the app's stack.
 

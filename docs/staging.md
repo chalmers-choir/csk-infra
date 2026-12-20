@@ -49,7 +49,8 @@ docker network create --internal csk-staging-database
 
 **Variables:** `scripts/generate-secrets.sh --staging` writes `.secrets/<stack>-staging.env` for
 every stack below, with new secrets and the staging hosts and names already filled in
-([environment.md](environment.md#staging)). Load each file into its stack; the lists below say
+([environment.md](environment.md#staging)). For existing stacks, recover files before generating.
+Use [SOPS and Portainer plan/apply](secrets-cli.md) with `staging`. The lists below say
 what the files hold, so you only fill in what's still empty.
 
 **`postgres-staging`**, as in [setup.md](setup.md#4-how-to-create-a-stack), Compose path
@@ -92,7 +93,8 @@ Each one is a stack named `<app>-staging`, Compose path `base/<app>/compose.yml`
 Staging Hub's issuer is `https://staging-portal.chalmerssangkor.se/api/auth`. Register each
 staging app's OIDC client there, with the same callback path as in
 [setup.md](setup.md#8-the-other-apps) on the staging host, never in production Hub:
-`scripts/wizard-hub-clients.sh --staging` walks you through them.
+`scripts/wizard-hub-clients.sh --staging` walks you through them. Then run
+`scripts/csk secrets encrypt staging`, review, commit and push before planning each stack.
 
 **Check** each stack as for production, then create a test organisation and admin in staging Hub.
 

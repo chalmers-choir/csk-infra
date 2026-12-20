@@ -1,11 +1,11 @@
 """Offline integration tests. All remote calls use the fixture below."""
-import base64
 import contextlib
 import io
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,17 +31,21 @@ class TestCLI(unittest.TestCase):
                           AdditionalFiles=['staging/demo/compose.yml'],
                           Env=[dict(name=k, value='original') for k in ('A', 'B', 'D')])
         self.writes = []
-        self.created = False
-        self.history = []
-        self.destroyed = set()
+        self.root = root
+        self.enc = root / 'secrets/staging/demo.enc.env'
+        self.keys = [root / f'key{i}' for i in range(2)]
+        for key in self.keys:
+            subprocess.run(['age-keygen', '-o', key], check=True, capture_output=True)
+        self.configure(self.keys)
+        self.git('init', '-q')
         for mock in (patch.dict(cli, ROOT=root, request=self.request),
-                     patch.dict(os.environ, PORTAINER_URL='https://portainer.test',
-                                PORTAINER_API_KEY='token', GOOGLE_CLOUD_PROJECT='demo-project'),
-                     patch('subprocess.check_output', return_value='fake')):
+                     patch.dict(os.environ, clear=True, PATH=os.environ['PATH'], HOME=str(root),
+                                PORTAINER_URL='https://portainer.test', PORTAINER_API_KEY='token',
+                                SOPS_AGE_KEY_FILE=str(self.keys[0]))):
             mock.start()
             self.addCleanup(mock.stop)
 
-    def request(self, host, auth, path, method='GET', body=None, missing=False):
+    def request(self, host, auth, path, method='GET', body=None):
         if method != 'GET':
             self.writes.append((method, path))
         if host == 'portainer.test':
@@ -51,37 +55,28 @@ class TestCLI(unittest.TestCase):
                 self.stack['Env'] = body['Env']
                 return {}
             return [self.stack] if path == '/api/stacks' else self.stack
-        self.assertEqual(host, 'secretmanager.googleapis.com')
-        self.assertEqual(auth, {'Authorization': 'Bearer fake'})
-        prefix = '/v1/projects/demo-project/secrets'
-        if path == prefix + '?secretId=csk-staging':
-            self.created = True
-            return {}
-        self.assertTrue(path.startswith(prefix + '/csk-staging'))
-        suffix = path[len(prefix + '/csk-staging'):]
-        if not suffix:
-            return {'etag': 'v'} if self.created else None
-        if suffix == ':addVersion':
-            self.history.append(body['payload']['data'])
-            return {'name': f'v/{len(self.history)}'}
-        if suffix.startswith('/versions?'):
-            return {'versions': [dict(name=f'v/{n}', etag=str(n),
-                                      state='DESTROYED' if n in self.destroyed else 'ENABLED')
-                                 for n in range(1, len(self.history)+1)]}
-        if suffix == '/versions/latest:access':
-            suffix = f'/versions/{len(self.history)}:access'
-        n = int(suffix.split('/')[-1].split(':')[0])
-        if suffix.endswith(':destroy'):
-            self.assertEqual(body, {'etag': str(n)})
-            self.destroyed.add(n)
-            return {}
-        self.assertTrue(suffix.endswith(':access'))
-        return {'name': f'v/{n}', 'payload': {'data': self.history[n-1]}}
+        self.fail('Unexpected host')
 
-    def invoke(self, target='google', approval=None, flags=()):
-        args = ['csk', target, 'plan' if approval is None else 'apply', 'staging']
-        if target == 'portainer':
-            args.append('demo-staging')
+    def configure(self, keys):
+        recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
+        config = json.loads(Path(__file__).resolve().parents[1].joinpath('.sops.yaml').read_text())
+        config['creation_rules'][0]['age'] = ','.join(recipients)
+        (self.root / '.sops.yaml').write_text(json.dumps(config))
+
+    def git(self, *args):
+        subprocess.run(['git', *args], cwd=self.root, check=True, capture_output=True)
+
+    def secrets(self, action, *flags):
+        with patch.object(sys, 'argv', ['csk', 'secrets', action, 'staging', *flags]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            try:
+                cli['main']()
+            finally:
+                self.output = out.getvalue()
+                self.assertNotIn('secret value', self.output)
+
+    def invoke(self, approval=None, flags=()):
+        args = ['csk', 'portainer', 'plan' if approval is None else 'apply', 'staging', 'demo-staging']
         if approval is not None:
             args.extend(['--approve', approval])
         before = len(self.writes)
@@ -94,68 +89,144 @@ class TestCLI(unittest.TestCase):
             return json.loads(out.getvalue())
 
     def publish(self):
-        self.invoke(approval=self.invoke()['digest'])
+        self.secrets('encrypt')
+        self.git('add', '.sops.yaml', 'secrets')
+        self.git('-c', 'user.name=test', '-c', 'user.email=test@example.org',
+                 'commit', '-qm', 'synthetic')
 
     def test_end_to_end(self):
         self.publish()
-        self.assertEqual(len(self.writes), 2)
-        self.publish()
-        self.assertEqual(len(self.writes), 2)
         self.env.unlink()
-        plan = self.invoke('portainer')
+        self.enc.write_text('uncommitted')
+        plan = self.invoke()
         self.assertEqual(plan['change'], ['A'])
         self.assertEqual(plan['add'], ['C'])
-        self.invoke('portainer', plan['digest'])
+        self.invoke(plan['digest'])
         self.assertEqual(cli['remote_env'](self.stack),
                          dict(A='secret value', B='original', C='x=y', D='original'))
-        self.invoke('portainer', self.invoke('portainer')['digest'])
-        self.assertEqual(len(self.writes), 3)
+        self.invoke(self.invoke()['digest'])
+        self.assertEqual(len(self.writes), 1)
 
     def test_stale(self):
+        self.publish()
         plan = self.invoke()
         self.env.write_text('A=changed\n')
+        self.publish()
         with self.assertRaises(SystemExit):
             self.invoke(approval=plan['digest'])
         flags = ['--local']
-        plan = self.invoke('portainer', flags=flags)
+        plan = self.invoke(flags=flags)
         self.stack['Env'][0]['value'] = 'drift'
         with self.assertRaises(SystemExit):
-            self.invoke('portainer', plan['digest'], flags)
+            self.invoke(plan['digest'], flags)
         self.assertFalse(self.writes)
 
     def test_wrong_paths_and_invalid_files(self):
         self.stack['AdditionalFiles'] = ['production/demo/compose.yml']
         with self.assertRaises(SystemExit):
-            self.invoke('portainer', flags=['--local'])
+            self.invoke(flags=['--local'])
         for text in ('A=a\nA=b', 'X=y', 'A="unterminated', 'export A=x'):
             self.env.write_text(text)
             with self.assertRaises(SystemExit):
-                self.invoke()
+                self.secrets("encrypt")
         self.assertFalse(self.writes)
 
-    def test_retention_and_merge(self):
+    def test_round_trip(self):
+        original = self.env.read_bytes()
         self.publish()
-        for n in (2, 3):
-            self.env.write_text(f'A=value{n}\nC=\n')
-            self.publish()
-        self.env.write_text('A=value4')
+        raw = self.enc.read_bytes()
+        self.assertNotIn(b'secret value', raw)
+        self.secrets('encrypt')
+        self.assertEqual(self.enc.read_bytes(), raw)
+        self.secrets('diff')
+        self.assertFalse(self.output)
+        self.env.unlink()
+        os.environ['SOPS_AGE_KEY_FILE'] = str(self.keys[1])
+        self.secrets('decrypt', 'demo')
+        self.assertEqual(self.env.read_bytes(), original)
+        self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
+        self.configure(self.keys[1:])
+        self.secrets('encrypt')
+        self.assertNotEqual(self.enc.read_bytes(), raw)
+        os.environ['SOPS_AGE_KEY_FILE'] = str(self.keys[0])
         with self.assertRaises(SystemExit):
-            self.publish()
-        flags = ['--prune']
-        plan = self.invoke(flags=flags)
-        self.assertEqual(plan['destroy'], [2, 1])
-        self.invoke(approval=plan['digest'], flags=flags)
-        self.assertEqual(self.destroyed, {1, 2})
-        self.assertEqual(json.loads(base64.b64decode(self.history[-1]))['demo-staging']['C'], 'x=y')
+            self.secrets('decrypt')
 
-    def test_remote_google_drift(self):
+    def test_diff_and_overwrite(self):
         self.publish()
-        self.env.write_text('A=next')
-        plan = self.invoke()
-        self.history.append(self.history[-1])
+        self.env.write_text('A=new\nD=secret value\n')
+        with self.assertRaises(SystemExit) as err:
+            self.secrets('diff')
+        self.assertEqual(err.exception.code, 2)
+        self.assertEqual(json.loads(self.output.split(' ', 1)[1]),
+                         dict(added=['D'], removed=['B', 'C'], changed=['A']))
         with self.assertRaises(SystemExit):
-            self.invoke(approval=plan['digest'])
-        self.assertEqual(len(self.history), 2)
+            self.secrets('decrypt')
+        with patch('builtins.input', return_value='no'), self.assertRaises(SystemExit):
+            self.secrets('decrypt', '--overwrite')
+        self.assertIn('A=new', self.env.read_text())
+        with patch('builtins.input', return_value='yes'):
+            self.secrets('decrypt', '--overwrite')
+        self.secrets('diff')
+
+    def test_fail_closed(self):
+        with self.assertRaises(SystemExit):
+            self.secrets('decrypt')
+        self.publish()
+        before = self.enc.read_bytes()
+        self.env.write_text('A=changed')
+        for key in ('missing', 'bad'):
+            os.environ['SOPS_AGE_KEY_FILE'] = str(self.root / key)
+            with self.assertRaises(SystemExit):
+                self.secrets('encrypt')
+            self.assertEqual(before, self.enc.read_bytes())
+            (self.root / 'bad').write_text('invalid')
+        self.enc.write_text('A=plain')
+        with self.assertRaises(SystemExit):
+            self.secrets('decrypt')
+
+    def test_environments(self):
+        self.publish()
+        prod = self.env.with_name('demo.env')
+        prod.write_text('A=production\n')
+        with patch.object(sys, 'argv', ['csk', 'secrets', 'encrypt']):
+            cli['main']()
+        self.assertTrue((self.root / 'secrets/production/demo.enc.env').exists())
+        self.secrets('diff')
+        self.assertFalse(self.output)
+
+    def test_batch_failure_keeps_previous_files(self):
+        prod = self.env.with_name('demo.env')
+        prod.write_text('A=initial')
+        with patch.object(sys, 'argv', ['csk', 'secrets', 'encrypt']), contextlib.redirect_stdout(io.StringIO()):
+            cli['main']()
+            path = self.root / 'secrets/production/demo.enc.env'
+            original = path.read_bytes()
+            prod.write_text('A=next')
+            self.env.write_text('INVALID=secret value')
+            with self.assertRaises(SystemExit):
+                cli['main']()
+            self.assertEqual(original, path.read_bytes())
+
+    def test_index(self):
+        self.publish()
+        def scan():
+            return subprocess.run([sys.executable, Path(__file__).with_name('check-secrets.py').resolve()],
+                                  cwd=self.root, capture_output=True).returncode
+        self.assertEqual(scan(), 0)
+        self.configure(self.keys[:1])
+        self.git('add', '.sops.yaml')
+        self.assertNotEqual(scan(), 0)
+        self.git('restore', '--staged', '.sops.yaml')
+        self.enc.write_bytes(self.enc.read_bytes() + b'X=plain\n')
+        self.git('add', 'secrets')
+        self.assertNotEqual(scan(), 0)
+        self.git('restore', '--staged', 'secrets')
+        self.git('add', '-f', 'key0')
+        self.assertNotEqual(scan(), 0)
+        self.git('restore', '--staged', 'key0')
+        self.git('add', '-f', '.secrets')
+        self.assertNotEqual(scan(), 0)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Check the Git index, including force-added files, without an age identity."""
+import re
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+cli = runpy.run_path(str(Path(__file__).with_name('csk')))
+
+
+def staged(path):
+    return subprocess.check_output(['git', 'show', ':' + path], stderr=subprocess.DEVNULL)
+
+
+def check_index():
+    files = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+    for path in filter(None, files):
+        if '.secrets' in path.split('/') or path.endswith('.agekey'):
+            sys.exit('Refusing plaintext or private key file')
+        raw = staged(path)
+        if b'AGE-SECRET-' + b'KEY-' in raw:
+            sys.exit('Refusing age private key')
+        if path.startswith('secrets/'):
+            if not re.fullmatch(r'secrets/(production|staging)/[a-z0-9-]+\.enc\.env', path):
+                sys.exit('Unexpected path under secrets/')
+            if cli['metadata'](raw) != cli['recipients'](staged('.sops.yaml')):
+                sys.exit('Wrong SOPS recipients')
+        elif path.endswith('.env') or '.env.' in path and not path.endswith('.example'):
+            sys.exit('Refusing plaintext dotenv')
+
+
+if __name__ == '__main__':
+    try:
+        check_index()
+    except Exception:
+        sys.exit('Could not verify staged secrets')

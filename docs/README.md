@@ -8,8 +8,7 @@ repeating it. For what the setup is and why, read the [repository README](../REA
 | --- | --- | --- |
 | [maintenance.md](maintenance.md) | Container maintenance commands and permissions. | You need to check a running release or add a menu command. |
 | [setup.md](setup.md) | Building production from nothing, in order: what others provide, secrets, Portainer, the shared stacks, Hub, the other apps. | You set up a new host, replace the old one, or add a new app. |
-| [google-cloud.md](google-cloud.md) | Google Cloud project, billing, Workspace groups and first publication. | You enable shared secrets or hand over access. |
-| [secrets-cli.md](secrets-cli.md) | Review and apply stack variables. | You publish secrets or update a Portainer stack. |
+| [secrets-cli.md](secrets-cli.md) | Manage SOPS and age, recover stack files and deploy with Portainer. | You publish secrets or update a Portainer stack. |
 | [releases.md](releases.md) | How a change gets from an app's repository to production: release, deployment PR, merge, checks, rollback. Who does each step, and what the shared workflows in `chalmers-choir/.github` do. | You release an app, review a deployment PR, or a deployment goes wrong. |
 | [environment.md](environment.md) | How the stacks' variables work: names in Git and values in Portainer, where each value comes from, values shared between stacks, adding or removing a variable, and what checks them. | An app adds a variable, you run `generate-secrets.sh`, or a value must change in two stacks. |
 | [credentials.md](credentials.md) | Every password, key and token: what it's for, where it lives, how to create it and how to renew it. | You set up, a token expires, someone leaves, or you rotate a secret. |

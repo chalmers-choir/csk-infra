@@ -1,0 +1,8 @@
+{
+  "creation_rules": [
+    {
+      "path_regex": "^secrets/(production|staging)/[a-z0-9-]+[.]enc[.]env$",
+      "age": ""
+    }
+  ]
+}

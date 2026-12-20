@@ -5,36 +5,20 @@ values must match between stacks, how a variable is added or removed, and what c
 stack's variables and what each means are in its `stack.env.example`; every secret's lifecycle is
 in [credentials.md](credentials.md).
 
-## Names in Git, values in Portainer
-
-Every variable lives in two places, kept apart on purpose because this repository is public:
+## Stack variables in Git and Portainer
 
 ```text
-NAMES (public Git)                               VALUES (never in Git)
-
-base/<app>/compose.yml     reads ${NAME}         scripts/generate-secrets.sh
-<stack>/stack.env.example  lists NAME=             │ writes
-          │                                        ▼
-          │ CI: check-env.sh                     .secrets/<stack>.env  ──▶ password manager
-          │ (the two lists match)                  │ "Load variables from .env file"
-          ▼                                        ▼
-merge to main ──▶ Portainer polls (5 min) ──▶ the Portainer stack's environment
-                                │
-                                ▼
-                 docker compose fills each ${NAME} from the stack's environment
-                                │
-                                ▼
-                 containers start, and check their own settings
+generator, wizard or editor → .secrets/<stack>[-staging].env
+    → scripts/csk secrets encrypt → secrets/<environment>/<stack>.enc.env
+    → review, commit and push → scripts/csk portainer plan/apply → Portainer
 ```
 
 - **The names** are in each stack's `compose.yml`, which reads them, and its `stack.env.example`,
   which lists every one with a comment saying where its value comes from. Infrastructure stacks
   keep both files in `infrastructure/<stack>/`, apps in `base/<app>/`. The pins files under
   `production/` and `staging/` read no variables.
-- **The values** can also be shared through [Google Secret Manager](google-cloud.md).
-  The manual workflow stores them in Portainer, the maintainers' password manager and the
-  gitignored `.secrets/` folder on the machine that ran `generate-secrets.sh`.
-- **They first meet when Portainer deploys.** Nothing compares them before a merge.
+- **The values** are encrypted with SOPS and age. Follow the [CLI guide](secrets-cli.md).
+  Git polling handles Compose changes. The CLI supplies the decrypted stack environment.
 
 Values in Portainer are plain text: anyone who can open the stack, read `portainer.db` or run
 `docker inspect` on the host can read them.
@@ -66,7 +50,7 @@ listed at the end for you to fill in. The exact formats are in the
 | **Staging only** | `DATABASE_NETWORK`, `TRAEFIK_ROUTER`, `POSTGRES_VOLUME` (empty in production) | the script, with `--staging` |
 | **From outside** | Hub sign-in clients, Mollie keys, SMTP logins, PostHog, `TRUSTED_PROXIES` | you, from the account or command the example's comment names |
 
-Copy each written file to the password manager, then load it into its stack in Portainer.
+Encrypt, review and commit each change before applying it to the stack.
 
 ## Values shared between stacks
 
@@ -109,9 +93,9 @@ the same change that pins the release.
    commit, so add it after the PR has settled, or merge the configuration change in its own PR
    first.
 3. **Locally:** pull, rerun `scripts/generate-secrets.sh` (and with `--staging`), fill in anything
-   empty, and save it to the password manager.
-4. **In Portainer, before merging:** add the variable to the stack's environment without
-   redeploying. Then merge.
+   empty, then encrypt, review, commit and push.
+4. **Before merging a release requiring a new variable**, use Portainer plan/apply from the
+   reviewed commit while the previous release is still on main. Apply redeploys main.
 5. **Removing a variable:** only after the release that stops reading it is deployed, remove it
    from `compose.yml` and `stack.env.example`. The next script run drops it from your `.secrets`
    file; remove it from the Portainer stack by hand.

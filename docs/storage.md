@@ -72,6 +72,8 @@ entry typed into the variable by hand is dropped the next time it runs. Add the 
 
 ## Change or remove access
 
+For stack updates, [encrypt, commit and use Portainer plan/apply](secrets-cli.md).
+
 - **CORS origins:** for Chalmers Sångkör, edit its entry in `.secrets/storage.env` (the script
   keeps the origins already there); for another app, change them in the script. Rerun it and update
   the stack. Setup replaces the bucket's origins.
