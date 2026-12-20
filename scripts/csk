@@ -62,7 +62,7 @@ def parse_env(text, filename):
 
 
 def templates(environment, revision=None):
-    suffix = '-staging' if environment == 'staging' else ''
+    suffix = '' if environment == 'production' else '-' + environment
     if revision is None:
         paths = [p for folder in ('base', 'infrastructure')
                  for p in sorted((ROOT / folder).glob('*/stack.env.example'))]
@@ -72,6 +72,8 @@ def templates(environment, revision=None):
         check(listing.returncode == 0, 'Could not list committed stack templates')
         paths = [ROOT / name for name in listing.stdout.decode().split('\0')
                  if re.fullmatch(r'(base|infrastructure)/[^/]+/stack\.env\.example', name)]
+    if environment == "dev":
+        paths = [p for p in paths if p.parent.name in ("postgres", "storage", "csk-hub")]
     return unique((path.parent.name + suffix, path) for path in paths)
 
 
@@ -214,6 +216,9 @@ def write_file(path, data):
 
 def selected(args):
     for environment in ([args.environment] if args.environment else ENVIRONMENTS):
+        if (environment == 'dev' and not args.environment and not (ROOT / 'secrets/dev').exists()
+                and not (ROOT / '.secrets/csk-hub-dev.env').exists()):
+            continue
         for name, template in templates(environment).items():
             if args.stack and args.stack not in (name, template.parent.name):
                 continue
@@ -353,31 +358,45 @@ def portainer_sync(args, files):
     ref = git.get('ReferenceName')
     template = files[name].parent.relative_to(ROOT)
     extras = [f'{args.environment}/{template.name}/compose.yml'] if template.parts[0] == 'base' else []
+    dev = args.environment == 'dev'
+    standalone = dev and template.parts[0] == 'infrastructure'
+    branch = 'dev' if dev else 'main'
     check(stack['Name'] == name and stack['Id'] == sid and endpoint > 0
-          and stack['Type'] == 2 and stack['Status'] == 1
-          and repo.rstrip('/').removesuffix('.git').lower() ==
-          'https://github.com/chalmers-choir/csk-infra'
-          and ref in ('main', 'refs/heads/main')
-          and stack['EntryPoint'] == f'{template}/compose.yml'
-          and (stack.get('AdditionalFiles') or []) == extras,
-          'Expected active csk-infra Compose stack on main with matching paths')
+          and stack['Type'] == 2 and stack['Status'] == 1, 'Expected active Compose stack')
+    compose = None
+    if standalone:
+        check(not git and not stack.get('AdditionalFiles'), 'Expected standalone dev stack')
+        compose = api(path + '/file')['StackFileContent']
+        check(compose, 'Missing dev Compose file')
+    else:
+        check(repo.rstrip('/').removesuffix('.git').lower() ==
+              'https://github.com/chalmers-choir/csk-infra'
+              and ref in (branch, 'refs/heads/' + branch)
+              and stack['EntryPoint'] == f'{template}/compose.yml'
+              and (stack.get('AdditionalFiles') or []) == extras,
+              f'Expected active csk-infra Compose stack on {branch} with matching paths')
     old = remote_env(stack)
     merged, diff = merge(old, desired)
     plan = dict(host=host, stack=name, id=sid, endpoint=endpoint, source=source,
-                redeploy_main=merged != old, ignored_undeclared=ignored, **diff)
-    if not review(args, plan, [stack, desired]):
+                ignored_undeclared=ignored, **diff)
+    plan['redeploy_dev' if dev else 'redeploy_main'] = merged != old
+    if not review(args, plan, [stack, desired, compose]):
         return
     if merged == old:
         print('No changes')
         return
-    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()],
-            'RepositoryReferenceName': ref}
-    api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
+    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()]}
+    if standalone:
+        body['StackFileContent'] = compose
+        api(f'{path}?endpointId={endpoint}', method='PUT', body=body)
+    else:
+        body['RepositoryReferenceName'] = ref
+        api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
     check(remote_env(api(path)) == merged, 'Redeploy sent but environment differs. Inspect stack.')
     print('Redeploy requested. Stored environment verified.')
 
 
-ENVIRONMENTS = ('production', 'staging')
+ENVIRONMENTS = ('production', 'staging', 'dev')
 
 
 def main():

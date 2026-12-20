@@ -1,0 +1,107 @@
+name: Deploy shared dev
+
+on:
+  workflow_call:
+    secrets:
+      CSK_INFRA_TOKEN:
+        required: true
+    inputs:
+      app:
+        required: true
+        type: string
+      pr:
+        required: true
+        type: number
+
+concurrency:
+  group: shared-dev-${{ inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      packages: write
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      api: ${{ steps.images.outputs.api }}
+      web: ${{ steps.images.outputs.web }}
+    steps:
+      - id: resolve
+        name: Resolve open same-repository PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          APP: ${{ inputs.app }}
+        run: |
+          set -euo pipefail
+          [[ "$APP" == csk-hub ]]
+          [[ "$PR" =~ ^[1-9][0-9]*$ && "$GITHUB_REPOSITORY" == "chalmers-choir/$APP" ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.state=="open" and .head.repo.full_name==$repo) | .head.sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=dev-$sha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          persist-credentials: false
+          path: source
+      - id: images
+        name: Publish immutable API and web images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for target in api web; do
+            tag="ghcr.io/$GITHUB_REPOSITORY-$target:$VERSION"
+            docker buildx build --file source/deploy/Dockerfile --target "$target" \
+              --build-arg "APP_VERSION=$VERSION" --tag "$tag" --push \
+              --metadata-file "$RUNNER_TEMP/$target.json" source
+            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/$target.json")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$target=$tag@$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment:
+      name: dev
+      url: https://dev-portal.chalmerssangkor.se
+    steps:
+      - name: Dispatch the trusted infra workflow
+        env:
+          GH_TOKEN: ${{ secrets.CSK_INFRA_TOKEN }}
+          API_IMAGE: ${{ needs.build.outputs.api }}
+          WEB_IMAGE: ${{ needs.build.outputs.web }}
+        run: |
+          set -euo pipefail
+          gh workflow run pin-dev.yml -R chalmers-choir/csk-infra --ref main \
+            -f "api=$API_IMAGE" -f "web=$WEB_IMAGE"
+      - name: Wait for this build and the web frontend
+        id: health
+        env:
+          HOST: dev-portal.chalmerssangkor.se
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          for _ in {1..72}; do
+            if curl -fsS --max-time 5 "https://$HOST/api/health" |
+              jq -e --arg version "$VERSION" '.status=="ok" and .version==$version' >/dev/null &&
+              web_version=$(curl -fsS --max-time 5 "https://$HOST/build-version.txt") &&
+              [[ "$web_version" == "$VERSION" ]] &&
+              [[ "$(curl -fsS --max-time 5 -o /dev/null -w '%{http_code}' "https://$HOST/")" == 200 ]]; then
+              echo "url=https://$HOST/" >> "$GITHUB_OUTPUT"
+              echo "Deployed $VERSION to https://$HOST/" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Check the csk-infra pin-dev run and Portainer logs"
+          exit 1

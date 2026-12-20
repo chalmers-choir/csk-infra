@@ -2,6 +2,7 @@
 # Writes .secrets/<stack>.env for every stack, ready for scripts/csk secrets encrypt.
 #
 #   scripts/generate-secrets.sh            production: .secrets/<stack>.env
+#   scripts/generate-secrets.sh --dev      shared Hub dev, Postgres and Garage only
 #   scripts/generate-secrets.sh --staging  staging: .secrets/<stack>-staging.env (docs/staging.md)
 #
 # Each file follows its stack's stack.env.example. A value already in .secrets/<stack>.env is kept,
@@ -25,18 +26,14 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/.secrets"
-staging=false
+environment=production
+suffix=""
 case "${1:-}" in
   "") ;;
-  --staging) staging=true ;;
-  *) echo "Usage: $0 [--staging]" >&2; exit 2 ;;
+  --staging | --dev) environment="${1#--}"; suffix="-$environment" ;;
+  *) echo "Usage: $0 [--staging|--dev]" >&2; exit 2 ;;
 esac
-# Each stack's file: .secrets/<stack>.env, or .secrets/<stack>-staging.env, the staging stack's name.
-suffix=""
-$staging && suffix="-staging"
 env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
-environment=production
-$staging && environment=staging
 # Compare with committed SOPS values before writing or generating anything.
 python3 "$root/scripts/csk" secrets verify "$environment"
 umask 077
@@ -52,6 +49,10 @@ chalmers-sangkor base/chalmers-sangkor csk_sangkor
 postgres infrastructure/postgres -
 storage infrastructure/storage -
 "
+
+if [ "$environment" = dev ]; then
+  stacks="$(printf '%s\n' "$stacks" | awk '$1 == "csk-hub"')"
+fi
 
 hex32() { openssl rand -hex 32; }
 base64_32() { openssl rand -base64 32; }
@@ -74,21 +75,27 @@ value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 
 die() { echo "✖ $*" >&2; exit 1; }
 
-# Staging's value for a variable whose example default (or emptiness) is production's, or nothing.
-staging_default() {
+# Override production defaults for staging and shared dev.
+preview_default() {
   local stack="$1" key="$2" domain=chalmerssangkor.se
+  if [ "$environment" = dev ]; then
+    case "$key" in
+      S3_ENDPOINT) echo http://csk-dev-garage:3900; return ;;
+      S3_HOST) echo csk-dev-garage; return ;;
+    esac
+  fi
   case "$key" in
-    DATABASE_NETWORK) echo csk-staging-database; return ;;
+    DATABASE_NETWORK) echo "csk-$environment-database"; return ;;
   esac
   case "$stack/$key" in
-    csk-hub/PUBLIC_HOST) echo "staging-portal.$domain" ;;
+    csk-hub/PUBLIC_HOST) echo "$environment-portal.$domain" ;;
     csk-bookie/PUBLIC_HOST) echo "staging-bookie.$domain" ;;
     klokkylen/PUBLIC_HOST) echo "staging-klokkylen.$domain" ;;
     utantill/PUBLIC_HOST) echo "staging-utantill.$domain" ;;
     chalmers-sangkor/PUBLIC_HOST) echo "staging.$domain" ;;
     storage/S3_HOST) echo "staging-s3.$domain" ;;
-    postgres/POSTGRES_VOLUME) echo csk-staging-postgres-data ;;
-    */TRAEFIK_ROUTER) echo "$stack-staging" ;;
+    postgres/POSTGRES_VOLUME) echo "csk-$environment-postgres-data" ;;
+    */TRAEFIK_ROUTER) echo "$stack$suffix" ;;
     */S3_ENDPOINT) echo "https://staging-s3.$domain" ;;
     */HUB_ISSUER | */*_HUB_ISSUER) echo "https://staging-portal.$domain/api/auth" ;;
     chalmers-sangkor/BOOKIE_URL) echo "https://staging-bookie.$domain" ;;
@@ -142,11 +149,11 @@ render() {
     default="${line#*=}"
     old="$(value "$file" "$key")"
     staged=""
-    $staging && staged="$(staging_default "$stack" "$key")"
+    [ -n "$suffix" ] && staged="$(preview_default "$stack" "$key")"
     case "$stack/$key" in
       postgres/DATABASES) new="$databases" ;;
       storage/STORAGE_BUCKETS) new="$storage_buckets" ;;
-      */TRUSTED_PROXIES) if $staging && [ -z "$old" ]; then new="$(value "$out/$stack.env" "$key")"; else new="$old"; fi ;;
+      */TRUSTED_PROXIES) if [ -n "$suffix" ] && [ -z "$old" ]; then new="$(value "$out/$stack.env" "$key")"; else new="$old"; fi ;;
       *)
         if [ -n "$old" ]; then new="$old"
         elif [ -n "$staged" ]; then new="$staged"
@@ -186,7 +193,7 @@ render() {
   return 0
 }
 
-if $staging; then echo "Writing $out/*-staging.env"; else echo "Writing $out/"; fi
+echo "Writing $out/*$suffix.env"
 
 # csk-hub's VAPID pair: generated only when both halves are missing, never replaced, since a new
 # pair stops every existing push subscription.
@@ -232,5 +239,5 @@ cat <<EOF
 
 Fill in what's still empty by hand: each stack.env.example says where each value comes from, and
 docs/credentials.md says where each account comes from.
-Run scripts/csk secrets encrypt, review, commit and push, then use Portainer plan/apply (docs/secrets-cli.md).
+Run scripts/csk secrets encrypt $environment, review, commit and push, then use Portainer plan/apply (docs/secrets-cli.md).
 EOF

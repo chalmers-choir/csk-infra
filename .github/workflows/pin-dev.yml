@@ -1,0 +1,44 @@
+name: Update shared Hub dev
+run-name: Deploy ${{ inputs.api }} to shared dev
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: Digest-pinned Hub API image
+        required: true
+        type: string
+      web:
+        description: Digest-pinned Hub web image
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pin-shared-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check webhook configuration
+        env:
+          WEBHOOK: ${{ secrets.HUB_DEV_WEBHOOK }}
+        run: |
+          [[ "$WEBHOOK" == https://*/api/stacks/webhooks/* ]] || { echo "Missing or invalid HUB_DEV_WEBHOOK"; exit 1; }
+      - name: Publish pins on first attempt or verify them on retry
+        env:
+          API_IMAGE: ${{ inputs.api }}
+          WEB_IMAGE: ${{ inputs.web }}
+        run: python3 scripts/pin-dev.py
+      - name: Notify Portainer
+        env:
+          WEBHOOK: ${{ secrets.HUB_DEV_WEBHOOK }}
+        run: |
+          curl --fail --silent --show-error --max-time 300 --output /dev/null --request POST "$WEBHOOK"

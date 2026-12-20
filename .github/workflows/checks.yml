@@ -38,5 +38,8 @@ jobs:
       - name: Secrets CLI offline tests
         run: python3 scripts/test_csk.py
 
+      - name: Shared dev bootstrap and deployment tests
+        run: python3 scripts/test_dev.py
+
       - name: Scripts pass shellcheck
         run: shellcheck scripts/*.sh

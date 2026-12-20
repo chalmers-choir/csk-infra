@@ -2,6 +2,7 @@
 !*.env.example
 node_modules/
 !/secrets/production/*.enc.env
+!/secrets/dev/*.enc.env
 !/secrets/staging/*.enc.env
 .secrets/
 *.agekey
