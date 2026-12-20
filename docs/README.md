@@ -6,6 +6,7 @@ repeating it. For what the setup is and why, read the [repository README](../REA
 
 | Document | Its job | Read it when |
 | --- | --- | --- |
+| [maintenance.md](maintenance.md) | Container maintenance commands and permissions. | You need to check a running release or add a menu command. |
 | [setup.md](setup.md) | Building production from nothing, in order: what others provide, secrets, Portainer, the shared stacks, Hub, the other apps. | You set up a new host, replace the old one, or add a new app. |
 | [google-cloud.md](google-cloud.md) | Google Cloud project, billing, Workspace groups and first publication. | You enable shared secrets or hand over access. |
 | [secrets-cli.md](secrets-cli.md) | Review and apply stack variables. | You publish secrets or update a Portainer stack. |
