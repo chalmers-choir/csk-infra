@@ -2,7 +2,7 @@
 # Checks that a stack serves the release its pins file names, after Portainer has deployed it. The
 # "Check deployment" workflow runs it after each deployment; run it by hand the same way.
 #
-#   scripts/check-deployment.sh <environment> <app> [--timeout <seconds>]
+#   scripts/check-deployment.sh <environment> <app> [--timeout <seconds>] [--print-host]
 #
 #   environment   production or staging
 #   app           csk-hub, csk-bookie, klokkylen, utantill or chalmers-sangkor
@@ -21,10 +21,12 @@ set -euo pipefail
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
 
+print_host=false
 timeout=1200
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --print-host) print_host=true; shift ;;
     --timeout) timeout="${2:-}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) args+=("$1"); shift ;;
@@ -52,6 +54,7 @@ case "$environment" in
   *) echo "Environment must be production or staging, not $environment" >&2; exit 2 ;;
 esac
 host="$(host_of)"
+if $print_host; then echo "$host"; exit 0; fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 expected="$("$root/scripts/pin-release.sh" --current "$root/$environment/$app/compose.yml" "$app")"
 [ -n "$expected" ] || { echo "$environment/$app/compose.yml pins no version" >&2; exit 1; }

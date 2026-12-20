@@ -34,7 +34,8 @@ Ask for these first. Nothing below works without them.
    Fill in required values locally, then encrypt, review, commit and push.
 
 2. **Create the GitHub tokens and settings** listed under *GitHub* in
-   [credentials.md](credentials.md): `CSK_INFRA_TOKEN` in each app repository, and permission for
+   [credentials.md](credentials.md). Run `scripts/wizard-infra-token.sh` to set `CSK_INFRA_TOKEN`
+   in each app repository. Separately, grant permission for
    this repository's Actions to open PRs.
 3. Record each credential’s owner and expiry date privately.
 
@@ -57,7 +58,14 @@ Portainer tests the connection at the bottom of the form. Choose **Continue**, p
 
 ## 4. How to create a stack
 
-Every stack below is created the same way. **Stacks → Add stack**, build method **Git
+Before the first app deploy, run [`scripts/wizard-ghcr.sh`](../scripts/README.md#wizard-ghcrsh)
+to verify anonymous access to the pinned images. After merging stack configuration and encrypted
+secrets, fetch main and run [`scripts/wizard-portainer-stack.sh`](../scripts/README.md#wizard-portainer-stacksh).
+Choose the environment, stack and endpoint, then confirm creation. Follow the DNS instructions
+and run the offered app check once DNS and TLS are ready. Keep the production website on its
+current host until its content and media have been imported and checked.
+
+For manual creation, use **Stacks → Add stack**, build method **Git
 Repository**:
 
 | Field | Value |
@@ -75,8 +83,8 @@ Repository**:
 to the committed ciphertext and deploy the stack. For existing stacks use
 [Portainer plan/apply](secrets-cli.md) after each encrypted change, including wizard updates.
 
-If a pull fails with "denied" or "unauthorized", the image's package is private: make it public
-on GitHub (**Package settings → Change visibility**) and deploy again.
+If a pull fails, rerun `scripts/wizard-ghcr.sh`. Check the pin and package permissions before
+changing visibility. GitHub makes publication permanent.
 
 ## 5. The shared PostgreSQL
 
@@ -173,7 +181,9 @@ before deploying. Leave the Hub client credentials empty until the client exists
    ([staging.md](staging.md#how-a-stack-is-split)). Give it a Traefik router name no other stack uses and its own
    `PUBLIC_HOST`. Add it to the app list and image list in
    `.github/workflows/propose-deployment.yml`, and to the stack list in
-   `scripts/generate-secrets.sh`.
+   `scripts/generate-secrets.sh`. Update the image mapping in `scripts/pin-release.sh`,
+   both hostnames in `scripts/check-deployment.sh` and the repository list in
+   `scripts/wizard-infra-token.sh`. Verify the new pins with `scripts/wizard-ghcr.sh`.
 3. Its database: a line in the stack list of `scripts/generate-secrets.sh`, which adds it to
    `DATABASES` ([postgres.md](postgres.md#give-an-app-a-database)). If it stores files, a bucket
    ([storage.md](storage.md#give-an-app-a-bucket)).

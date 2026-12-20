@@ -96,6 +96,11 @@ staging app's OIDC client there, with the same callback path as in
 `scripts/wizard-hub-clients.sh --staging` walks you through them. Then run
 `scripts/csk secrets encrypt staging`, review, commit and push before planning each stack.
 
+After merging the pins and encrypted files, run `scripts/wizard-ghcr.sh`, then
+`scripts/wizard-portainer-stack.sh` and choose **staging** for each new stack.
+If you deferred the DNS and TLS check, run `scripts/check-deployment.sh staging <app>`
+using the app name without the `-staging` suffix.
+
 **Check** each stack as for production, then create a test organisation and admin in staging Hub.
 
 ## Deploying to staging

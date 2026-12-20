@@ -9,6 +9,9 @@ Keep age identities, Portainer API tokens and GitHub automation credentials outs
 
 ### `CSK_INFRA_TOKEN`
 
+Run [`scripts/wizard-infra-token.sh`](../scripts/README.md#wizard-infra-tokensh) for initial
+setup or renewal across all five app repositories. The manual steps below cover the same settings.
+
 Lets an app's published release start this repository's *Propose deployment* workflow
 ([releases.md](releases.md#the-flow)). It can't push code or merge PRs: this repository's workflow
 opens the PR with its own `GITHUB_TOKEN`.

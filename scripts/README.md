@@ -4,6 +4,8 @@
 | --- | --- |
 | [csk](../docs/secrets-cli.md) | Encrypts, recovers and compares SOPS files. Plans and applies Portainer updates. |
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
+| [wizard-ghcr.sh](#wizard-ghcrsh) | Checks anonymous access to every pinned app image and guides package publication. |
+| [wizard-infra-token.sh](#wizard-infra-tokensh) | Sets or renews the deployment secret across the five app repositories. |
 | [wizard-hub-clients.sh](#wizard-hub-clientssh) | Walks you through creating each app's Hub sign-in client and writes its issuer, ID and secret to `.secrets/`. |
 | [wizard-portainer-stack.sh](#wizard-portainer-stacksh) | Creates any declared production or staging stack through Portainer, decrypting its committed secrets and applying its environment. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
@@ -125,6 +127,30 @@ follow the stacks as they change.
 Test a change from an empty `.secrets/` (move yours aside first), run it twice to check the second
 run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.sh`.
 
+## wizard-ghcr.sh
+
+Run `scripts/wizard-ghcr.sh` with Bash, curl and jq before the first deploy of a new image.
+It reads both environments' local Compose pins, deduplicates references and requests each manifest
+by digest using an anonymous GHCR pull token. This checks registry access without downloading layers.
+
+On access denial, review the package in GitHub. **Making a package public is permanent** and
+exposes its other versions too. Only publish approved packages. The wizard retries after your
+manual change and exits nonzero with any unresolved pins. For a missing digest or network error,
+check the release and connectivity before changing visibility.
+
+## wizard-infra-token.sh
+
+Run `scripts/wizard-infra-token.sh` from a terminal with GitHub CLI signed in to github.com
+and permission to manage Actions secrets on all five app repositories.
+It opens the fine-grained token form or accepts an existing token. Check the scope and approval
+in [credentials.md](../docs/credentials.md#csk_infra_token) before continuing.
+
+The wizard reads the token once with echo off and sends it through stdin to GitHub CLI for
+each repository after confirmation. It never saves the token locally. Repository secrets override
+an organisation secret of the same name. If you manage this centrally, renew the organisation
+secret instead. Writes are independent. On partial failure, run the printed retry commands
+with the same token. Keep the previous token active until you verify the release workflows.
+
 ## wizard-hub-clients.sh
 
 Utantill, Klokkylen, Bookie and the website sign in with Hub, each through its own client in Hub's
@@ -190,6 +216,13 @@ Portainer before retrying. If an app needs Hub sign-in, create its client first
 with [wizard-hub-clients.sh](#wizard-hub-clientssh), encrypt and merge the changed stack secrets,
 then run this wizard. It creates the services, so confirm only when the selected environment and
 stack are ready to deploy.
+
+After creation the wizard shows the DNS record for apps and storage. PostgreSQL stays private.
+For apps it checks the committed hostname against the deployment checker and offers to run
+`scripts/check-deployment.sh <environment> <app>` (curl and jq, up to 20 minutes).
+The local pins must match the reviewed revision. If DNS or TLS is pending, run the check later.
+A failed check leaves the stack in place. Inspect it in Portainer before taking further action.
+For the production website, defer the apex DNS change until the content and media are ready.
 
 ## check-env.sh
 

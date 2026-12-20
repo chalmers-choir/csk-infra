@@ -39,6 +39,15 @@ scripts/                     generate-secrets.sh, setup wizards, checks (scripts
   Values with a default are optional; an empty one is yours to fill in, and its comment says
   where it comes from. SOPS protects the values in Git. Portainer receives them at deployment.
 
+## Setup wizards
+
+Follow [setup](docs/setup.md) for the order and prerequisites. Run each wizard from a terminal.
+
+- [Check GHCR image visibility](scripts/README.md#wizard-ghcrsh)
+- [Create or renew the deployment token](scripts/README.md#wizard-infra-tokensh)
+- [Register Hub clients](scripts/README.md#wizard-hub-clientssh)
+- [Create a Portainer stack, configure DNS and check deployment](scripts/README.md#wizard-portainer-stacksh)
+
 ## How it's set up
 
 ```text

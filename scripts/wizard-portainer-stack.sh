@@ -187,7 +187,7 @@ finish() {
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 ENV_FILE="$ROOT/.env"
-TOTAL_STAGES=3
+TOTAL_STAGES=4
 repository=https://github.com/chalmers-choir/csk-infra
 branch=refs/heads/main
 : "$RED" # Part of the shared wizard template; keep it marked as used for shellcheck.
@@ -221,7 +221,8 @@ print(f'Connected to Portainer. Found {len(endpoints)} endpoint(s).')
 PY
 step "Read the current main revision from GitHub."
 main_ref=$(git ls-remote --exit-code "$repository" "$branch")
-revision=${main_ref%%
+revision=${main_ref%%$'\t'*}
+git cat-file -e "$revision^{commit}" 2>/dev/null || { warn "Fetch main and rerun to load $revision."; exit 1; }
 select environment in production staging; do
   [[ -n "${environment:-}" ]] && break
   warn "Choose 1 or 2."
@@ -300,6 +301,16 @@ export SOPS_AGE_KEY_FILE="$AGE_KEY_FILE"
 note "For apps with Hub sign-in, create the client in the matching Hub, then encrypt and merge its credentials to main before deploying."
 pause "Ready to choose an endpoint?"
 
+app=$stack
+if [[ "$environment" == staging ]]; then app=${stack%-staging}; fi
+host=""
+case "$app" in
+  postgres) ;;
+  storage) host=s3.chalmerssangkor.se
+    if [[ "$environment" == staging ]]; then host="staging-$host"; fi ;;
+  *) host=$(scripts/check-deployment.sh "$environment" "$app" --print-host) ;;
+esac
+
 stage "Choose the endpoint, review and deploy"
 endpoint_rows="$(python3 - <<'PY'
 import importlib.machinery, importlib.util
@@ -325,7 +336,8 @@ select endpoint_label in "${endpoint_labels[@]}"; do
   warn "Choose one of the listed endpoints."
 done
 endpoint_id="${endpoint_ids[$((REPLY - 1))]}"
-python3 - "$environment" "$stack" "$endpoint_id" "$repository" "$branch" "$revision" 3<&0 <<'PY'
+result=0
+python3 - "$environment" "$stack" "$endpoint_id" "$repository" "$branch" "$revision" "$host" 3<&0 <<'PY' || result=$?
 import ipaddress
 import os
 import re
@@ -335,7 +347,7 @@ import importlib.machinery, importlib.util
 spec = importlib.util.spec_from_loader('csk', importlib.machinery.SourceFileLoader('csk', 'scripts/csk'))
 csk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(csk)
-environment, name, endpoint_id, repository, branch, revision = sys.argv[1:]
+environment, name, endpoint_id, repository, branch, revision, host = sys.argv[1:]
 endpoint_id = int(endpoint_id)
 _, api = csk.portainer_client()
 template = csk.templates(environment, revision)[name]
@@ -346,6 +358,10 @@ compose = template.parent / 'compose.yml'
 additional = []
 if template.relative_to(csk.ROOT).parts[0] == 'base':
     additional.append(csk.ROOT / environment / template.parent.name / 'compose.yml')
+if host:
+    key = 'PUBLIC_HOST' if additional else 'S3_HOST'
+    csk.check(values.get(key) == host, f'{key} does not match {host}. Review DNS and stack settings.')
+    print(f'Public hostname: {host}')
 required = set()
 for path in [compose, *additional]:
     required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?', csk.committed(path, revision).decode('utf8')))
@@ -384,7 +400,7 @@ print(f'Create {name} with its {len(values)} environment values? [y/N] ', end=''
 with os.fdopen(3) as confirmation:
     if confirmation.readline().strip().lower() not in ('y', 'yes'):
         print('Stopped without creating the stack.')
-        sys.exit(0)
+        sys.exit(10)
 
 # Keep branch-based polling and verify the commit fetched during creation.
 remote = subprocess.run(['git', 'ls-remote', '--exit-code', repository, branch],
@@ -415,3 +431,36 @@ if (actual.get('Name') != name or actual.get('EndpointId') != endpoint_id
     raise SystemExit(f'Stack was created (ID {sid}), but its stored configuration did not match. Inspect Portainer.')
 print(f'Created and verified {name} (stack ID {sid}); Portainer is deploying it from Git.')
 PY
+
+if [[ "$result" == 10 ]]; then exit 0; fi
+if [[ "$result" != 0 ]]; then exit "$result"; fi
+
+stage "Verify $stack after creation"
+say "Portainer has created $stack. Check its containers in Stacks → $stack."
+if [[ "$app" == postgres ]]; then
+  step "No public DNS record is needed. Follow docs/setup.md §5 to check database setup."
+  exit 0
+fi
+if [[ "$host" == chalmerssangkor.se ]]; then
+  warn "Keep the existing site live until the content and media have been imported and verified."
+  step "Only at the approved cutover, ask the zone administrator to point the apex A record to 129.16.159.15."
+else
+  step "Ask the chalmerssangkor.se administrator to add or verify this DNS record:"
+  say "$host → CNAME portainer.chs.se. (or A 129.16.159.15)"
+fi
+if [[ "$app" == storage ]]; then
+  step "Follow docs/setup.md §6 and docs/storage.md to check Garage and the buckets."
+  exit 0
+fi
+step "Check that migrate exited with code 0 and the app started."
+say "After DNS and TLS are ready, check the release and front page (up to 20 minutes)."
+note "To run later from updated main: scripts/check-deployment.sh $environment $app"
+confirm "Check https://$host now?" || exit 0
+pins="$environment/$app/compose.yml"
+if ! git show "$revision:$pins" | cmp -s - "$pins"; then
+  warn "Local pins differ from the deployed revision. Check from a checkout of $revision."
+  exit 1
+fi
+scripts/check-deployment.sh "$environment" "$app"
+step "Open the app and verify sign-in. For a new Hub, bootstrap the admin first (docs/setup.md §7)."
+open_url "https://$host"
