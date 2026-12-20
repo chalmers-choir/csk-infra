@@ -30,9 +30,9 @@ When the release is already published (step 4 worked, but the deploy didn't run)
 checkout of this repository:
 
 ```bash
-scripts/deploy-release.sh --app csk-hub --version 0.2.0 --migrations no \
-  --release-url https://github.com/liamcco/csk-hub/releases/tag/v0.2.0 \
-  "$(gh release view v0.2.0 -R liamcco/csk-hub --json body -q .body |
+scripts/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
+  --release-url https://github.com/chalmers-choir/csk-hub/releases/tag/v0.5.0 \
+  "$(gh release view v0.5.0 -R chalmers-choir/csk-hub --json body -q .body |
      grep -oE 'ghcr\.io/[a-z0-9-]+/[a-z0-9-]+:[^@` ]+@sha256:[0-9a-f]{64}' | sort -u | tr '\n' ' ')"
 ```
 

@@ -5,8 +5,7 @@ one assumes the ones before it. Field names follow Portainer 2.4x; if your scree
 for the closest match. After setup, every change is a PR ([releases.md](releases.md)).
 
 **Replacing an older setup** (such as the stacks that ran their own PostgreSQL, or GUD's
-hand-made csk-hub stack running `ghcr.io/herr-ek/csk-hub`): remove those stacks and their volumes
-in Portainer first, then follow this page. Nothing in them is worth keeping yet. Once real data
+hand-made csk-hub stack): remove those stacks and their volumes in Portainer first, then follow this page. Nothing in them is worth keeping yet. Once real data
 exists, plan a migration instead.
 
 ## 1. What others provide
