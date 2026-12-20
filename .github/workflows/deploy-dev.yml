@@ -9,9 +9,10 @@ on:
       app:
         required: true
         type: string
+      # Manual dispatch can pass numeric inputs as strings. Validate the ID in resolve.
       pr:
         required: true
-        type: number
+        type: string
 
 concurrency:
   group: shared-dev-${{ inputs.app }}
