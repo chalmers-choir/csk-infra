@@ -69,7 +69,7 @@ services:
     environment:
       DATABASE_URL: *app-url
       UTANTILL_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
-      # Hub sign-in: set the issuer, client ID and secret together, or none for guest playback only.
+      # Hub sign-in uses the public host for the callback origin.
       UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
       UTANTILL_HUB_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
       UTANTILL_HUB_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}

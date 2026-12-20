@@ -68,7 +68,7 @@ services:
     environment:
       DATABASE_URL: *app-url
       KLOKKYLEN_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
-      # Hub sign-in: set all five together, or none (the API then starts without sign-in).
+      # Hub sign-in uses the public host for the callback origin.
       KLOKKYLEN_HUB_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
       KLOKKYLEN_HUB_CLIENT_ID: ${KLOKKYLEN_HUB_CLIENT_ID:-}
       KLOKKYLEN_HUB_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
@@ -85,8 +85,8 @@ services:
     logging: *logging
     restart: unless-stopped
     environment:
-      # The traefik_proxy subnet, so rate limits see the real client. Empty trusts no proxy.
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # The traefik_proxy subnet, so rate limits see the real client.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES to the Traefik subnet}
     depends_on:
       api:
         condition: service_healthy
