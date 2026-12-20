@@ -5,6 +5,7 @@
 | [csk](../docs/secrets-cli.md) | Encrypts, recovers and compares SOPS files. Plans and applies Portainer updates. |
 | [generate-secrets.sh](#generate-secretssh) | Writes every stack's variables to `.secrets/`, generating the random ones. |
 | [wizard-hub-clients.sh](#wizard-hub-clientssh) | Walks you through creating each app's Hub sign-in client and writes its issuer, ID and secret to `.secrets/`. |
+| [wizard-portainer-stack.sh](#wizard-portainer-stacksh) | Creates any declared production or staging stack through Portainer, decrypting its committed secrets and applying its environment. |
 | [check-env.sh](#check-envsh) | Checks that each stack's `compose.yml` and `stack.env.example` name the same variables. CI runs it. |
 | [deploy-release.sh](deploy-release.sh) | Deploys a release to staging and opens its production PR: everything the deploy workflow does, runnable by hand ([emergency.md](../docs/emergency.md)). |
 | [check-stacks.sh](check-stacks.sh) | Checks every Compose file on its own and merged, as Portainer reads them, and that every `migrate` runs `bun run db:migrate`. CI runs it. |
@@ -157,6 +158,34 @@ What each client needs, which the wizard shows:
 
 **Changing it:** an app's client is one `client` line near the end, with its form values. The
 library above the `STAGES` marker comes from the `/wizard` skill and stays as it is.
+
+## wizard-portainer-stack.sh
+
+Creates a stack declared under `infrastructure/` or `base/` in either environment. It checks
+Portainer for an existing stack of that name, decrypts the selected committed SOPS file in memory,
+lets you choose a Docker endpoint, then creates the Git backed stack and verifies its paths and
+environment values through the API. It reads `SOPS_AGE_KEY_FILE` from the shell or
+`.env`, and detects the SOPS guide's `~/.config/sops/age/keys.txt` and macOS's
+`~/Library/Application Support/sops/age/keys.txt`. It requires Python 3, `scripts/csk`
+prerequisites, a Portainer API key in the repo's `.env`, and a terminal.
+
+For staging app stacks, an empty or missing `TRUSTED_PROXIES` is read from the selected endpoint's
+`traefik_proxy` Docker network, as required by [staging setup](../docs/staging.md).
+
+```bash
+scripts/wizard-portainer-stack.sh
+```
+
+The wizard reads the Compose files, allowed environment keys, and encrypted values from the
+same GitHub `main` revision. It checks the SOPS recipients against that revision's policy and
+sends only declared keys. Review and merge Compose and encrypted secret changes before running
+it. Portainer follows `main` with five-minute Git polling. The wizard rechecks the branch before
+creating the stack and checks Portainer's cloned commit afterward. If `main` moves during the
+create request, the stack may already exist when the wizard reports the mismatch. Inspect it in
+Portainer before retrying. If an app needs Hub sign-in, create its client first
+with [wizard-hub-clients.sh](#wizard-hub-clientssh), encrypt and merge the changed stack secrets,
+then run this wizard. It creates the services, so confirm only when the selected environment and
+stack are ready to deploy.
 
 ## check-env.sh
 
