@@ -40,6 +40,10 @@ and owns its volumes. The API reaches Garage at `http://csk-dev-garage:3900`.
 The regular Git-backed stack `csk-hub-dev` uses `refs/heads/dev`, Compose path
 `base/csk-hub/compose.yml` and additional path `dev/csk-hub/compose.yml`.
 GitOps updates use Webhook. Leave Re-pull and Force redeployment off.
+Before creating Hub, the wizard waits up to five minutes per job for Postgres
+`provision` and Garage `setup` to exit successfully. If a job fails or is missing,
+inspect its logs, correct the data stack and rerun the wizard. The local operator
+needs access to list and inspect containers on the endpoint.
 The wizard preserves existing stacks. If an earlier standalone Hub dev stack exists,
 inspect and retire it before provisioning Git-backed Hub. Preserve the data stacks.
 
@@ -62,17 +66,27 @@ Hub builds and publishes the exact PR head. A separate job dispatches
 `pin-dev.yml` on infra main with both digest-pinned images. The infra workflow
 checks matching build tags, copies the reviewed Hub base and updated pins into a
 commit on dev, then POSTs to the GitOps webhook. The migration and API use the same
-image. Hub checks the exact API version and homepage. Run again for new commits.
+image. Hub requires the requested version at both `/api/health` and
+`/build-version.txt`, plus HTTP 200 from the homepage. PRs branched before the
+web marker was introduced need the updated Hub Dockerfile to pass this check. Run again for new commits.
 Closing a PR leaves the last deployment running. Never merge dev into main.
 
 ## Maintenance
 
-If the push succeeded but the webhook failed, rerun the infra workflow with the
-same inputs. It retries the notification without an empty commit. GitHub-hosted
-runners need HTTPS access to Portainer and the dev site. For rollback, rerun a
-previous successful infra run after checking schema compatibility. Changing images
-does not undo migrations. Each run uses the Hub Compose template at its workflow
-revision. Review base changes before rolling back.
+If the push succeeded but the webhook failed, rerun the same **infra** run.
+Reruns only notify Portainer if the current Hub Compose and both pins still match.
+A stale rerun exits without writing or notifying. If the original push never
+succeeded, start a new deployment. GitHub-hosted runners need HTTPS access to
+Portainer and the dev site.
+
+For an intentional rollback, check schema compatibility and start a **new** run of
+`pin-dev.yml` on main with the previous matching dev image pair. Copy the full
+references from a known good dev commit. This uses the current main Compose template.
+Changing images does not undo migrations.
+
+```bash
+gh workflow run pin-dev.yml -R chalmers-choir/csk-infra --ref main -f "api=$API_IMAGE" -f "web=$WEB_IMAGE"
+```
 
 For secret updates use [plan and apply](secrets-cli.md) with `dev csk-hub-dev`,
 `dev postgres-dev` or `dev storage-dev`. Avoid simultaneous deployments.

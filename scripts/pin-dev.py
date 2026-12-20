@@ -1,30 +1,14 @@
 """Publish the reviewed Hub Compose and fresh image pins on dev without checking out dev."""
 import os
-import re
 import subprocess
 import tempfile
 from pathlib import Path
 
-PINS = 'dev/csk-hub/compose.yml'
-BASE = 'base/csk-hub/compose.yml'
+from dev_images import BASE, PINS, pin
 
 
 def git(*args, data=None):
     return subprocess.check_output(['git', *args], input=data, text=True).strip()
-
-
-def pin(template, api, web):
-    version = None
-    for target, image, expected in [('api', api, 2), ('web', web, 1)]:
-        prefix = f'ghcr.io/chalmers-choir/csk-hub-{target}:'
-        match = re.fullmatch(re.escape(prefix) + r'(dev-[0-9a-f]{40}-[0-9]+-[0-9]+)@sha256:[0-9a-f]{64}', image)
-        if not match or (version and match[1] != version):
-            raise SystemExit('Expected matching Hub dev tags with SHA-256 image digests')
-        version = match[1]
-        template, count = re.subn(r'(?m)^    image: ' + re.escape(prefix) + r'\S+$', '    image: ' + image, template)
-        if count != expected:
-            raise SystemExit('Unexpected Hub pins template')
-    return template, version
 
 
 def main():
@@ -40,6 +24,8 @@ def main():
     if tree == git('rev-parse', parent + '^{tree}'):
         print('Already pinned. Retrying the webhook.')
         return
+    if int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1:
+        raise SystemExit('Dev differs from this run. Retry refused. Start a new deployment or explicit rollback.')
     commit = git('-c', 'user.name=github-actions[bot]', '-c',
                  'user.email=41898282+github-actions[bot]@users.noreply.github.com',
                  'commit-tree', tree, '-p', parent, '-m', f'Deploy Hub {version}')

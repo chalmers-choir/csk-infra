@@ -6,13 +6,54 @@ import runpy
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
+
+from dev_images import verify_branch
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class SharedDev(unittest.TestCase):
+    def test_job_gate(self):
+        wait = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['wait_for_job']
+        found = [{'Id': 'abc'}]
+        api = Mock(side_effect=[[], found, {'State': {'Status': 'running'}},
+                                found, {'State': {'Status': 'exited', 'ExitCode': 0}}])
+        with patch('time.sleep') as sleep:
+            wait(api, '/docker', 'postgres-dev', 'provision')
+            self.assertEqual(sleep.call_count, 2)
+        filters = parse_qs(urlsplit(api.call_args_list[0].args[0]).query)
+        self.assertEqual(json.loads(filters['filters'][0])['label'],
+                         ['com.docker.compose.project=postgres-dev', 'com.docker.compose.service=provision'])
+        api = Mock(side_effect=[found, {'State': {'Status': 'exited', 'ExitCode': 1}}])
+        with self.assertRaisesRegex(SystemExit, 'setup exited 1'):
+            wait(api, '/docker', 'storage-dev', 'setup')
+        with self.assertRaisesRegex(SystemExit, 'Timed out'):
+            wait(api, '/docker', 'storage-dev', 'setup', timeout=0)
+
+    def test_health_requires_both_versions(self):
+        workflow = (ROOT / '.github/workflows/deploy-dev.yml').read_text()
+        step = textwrap.dedent(workflow.split('run: |')[-1])
+        mock = """
+        sleep() { :; }
+        curl() {
+          case "$*" in
+            */api/health) echo '{"status":"ok","version":"new"}' ;;
+            */build-version.txt) echo "$MARKER" ;;
+            *) echo 200 ;;
+          esac
+        }
+        """
+        for marker in ['old', '', 'new']:
+            result = subprocess.run(['bash', '-c', mock + step.replace('{1..72}', '{1..1}')],
+                                    capture_output=True, env=dict(os.environ, VERSION='new', HOST='test.invalid',
+                                                                  MARKER=marker, GITHUB_STEP_SUMMARY=os.devnull,
+                                                                  GITHUB_OUTPUT=os.devnull))
+            self.assertEqual(result.returncode == 0, marker == 'new', result.stderr)
+
     def test_update(self):
         version = 'dev-' + 'a' * 40 + '-123-1'
         images = {target.upper() + '_IMAGE':
@@ -31,7 +72,7 @@ class SharedDev(unittest.TestCase):
             git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'initial')
             git('branch', 'dev')
             git('remote', 'add', 'origin', str(root))
-            env = dict(os.environ, **images)
+            env = dict(os.environ, GITHUB_RUN_ATTEMPT='1', **images)
             script = ['python3', ROOT / 'scripts/pin-dev.py']
             subprocess.run(script, cwd=root, env=env, check=True)
             self.assertEqual(git('diff', '--name-only', 'main', 'dev', '--'), 'dev/csk-hub/compose.yml')
@@ -39,16 +80,33 @@ class SharedDev(unittest.TestCase):
             self.assertEqual(pins.count(images['API_IMAGE']), 2)
             self.assertEqual(pins.count(images['WEB_IMAGE']), 1)
             head = git('rev-parse', 'refs/heads/dev')
-            subprocess.run(script, cwd=root, env=env, check=True)
+            retry = dict(env, GITHUB_RUN_ATTEMPT='2')
+            subprocess.run(script, cwd=root, env=retry, check=True)
             self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
             ensure = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['ensure_branch']
             original = subprocess.check_output
             with patch.dict(ensure.__globals__, URL=str(root)), patch.object(
                     subprocess, 'check_output', side_effect=lambda *a, **kw: original(*a, **kw, cwd=root)):
                 self.assertEqual(ensure(), head)
+            template = (root / 'dev/csk-hub/compose.yml').read_text().strip()
+            verify_branch(template, template)
+            with self.assertRaises(SystemExit):
+                verify_branch(template, pins.replace('-123-', '-321-', 2))
+            with self.assertRaises(SystemExit):
+                verify_branch(template, pins.replace('512m', '513m'))
             env['WEB_IMAGE'] = images['WEB_IMAGE'].replace('-123-', '-321-')
             self.assertNotEqual(subprocess.run(script, cwd=root, env=env).returncode, 0)
             self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
+
+            env['API_IMAGE'] = images['API_IMAGE'].replace('-123-', '-321-')
+            subprocess.run(script, cwd=root, env=env, check=True)
+            newer = git('rev-parse', 'refs/heads/dev')
+            self.assertNotEqual(head, newer)
+            self.assertNotEqual(subprocess.run(script, cwd=root, env=retry).returncode, 0)
+            self.assertEqual(newer, git('rev-parse', 'refs/heads/dev'))
+            # A fresh dispatch with the earlier pair is an intentional rollback.
+            subprocess.run(script, cwd=root, env=dict(env, **images), check=True)
+            self.assertEqual(pins, git('show', 'dev:dev/csk-hub/compose.yml'))
 
     def test_bootstrap(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -114,11 +172,20 @@ class SharedDev(unittest.TestCase):
                                                ConfigHash='revision'), EntryPoint=body['ComposeFile'],
                                 AdditionalFiles=body['AdditionalFiles'], AutoUpdate=body['AutoUpdate'])
                         return {'Id': len(writes)}
+                    if '/containers/json?' in path:
+                        return [{'Id': 'fixture'}]
+                    if path.endswith('/containers/fixture/json'):
+                        return {'State': {'Status': 'exited', 'ExitCode': 0}}
                     if path in created:
                         return created[path]
                     return {} if path.endswith('/volumes') else []
 
                 with patch('builtins.input', return_value='yes'):
+                    with patch.dict(dev['provision'].__globals__, wait_for_job=Mock(side_effect=SystemExit('failed'))):
+                        with self.assertRaisesRegex(SystemExit, 'failed'):
+                            dev['provision'](api, 1, stacks, 'revision')
+                        self.assertFalse(any('/repository?' in path for path in writes))
+                    writes.clear()
                     hook = dev['provision'](api, 1, stacks, 'revision')
                     self.assertEqual(hook, stacks['csk-hub-dev']['AutoUpdate']['Webhook'])
                 self.assertEqual(len(writes), 5)

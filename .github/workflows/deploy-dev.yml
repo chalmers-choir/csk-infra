@@ -94,7 +94,9 @@ jobs:
           for _ in {1..72}; do
             if curl -fsS --max-time 5 "https://$HOST/api/health" |
               jq -e --arg version "$VERSION" '.status=="ok" and .version==$version' >/dev/null &&
-              curl -fsS --max-time 5 "https://$HOST/" >/dev/null; then
+              web_version=$(curl -fsS --max-time 5 "https://$HOST/build-version.txt") &&
+              [[ "$web_version" == "$VERSION" ]] &&
+              [[ "$(curl -fsS --max-time 5 -o /dev/null -w '%{http_code}' "https://$HOST/")" == 200 ]]; then
               echo "url=https://$HOST/" >> "$GITHUB_OUTPUT"
               echo "Deployed $VERSION to https://$HOST/" >> "$GITHUB_STEP_SUMMARY"
               exit 0

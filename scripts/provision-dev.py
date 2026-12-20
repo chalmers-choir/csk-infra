@@ -1,20 +1,23 @@
 """Bootstrap shared dev from committed Compose files and SOPS values."""
 import ipaddress
+import json
 import re
 import runpy
 import subprocess
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlencode
+
+from dev_images import BASE, PINS, verify_branch
 
 csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('csk'))))
 REPO = 'chalmers-choir/csk-infra'
 URL = 'https://github.com/' + REPO
 BRANCH = 'refs/heads/dev'
 HUB = 'csk-hub-dev'
-BASE = 'base/csk-hub/compose.yml'
-PINS = 'dev/csk-hub/compose.yml'
 NETWORK = 'csk-dev-database'
 VOLUME = 'csk-dev-postgres-data'
 HOST = 'dev-portal.chalmerssangkor.se'
@@ -87,16 +90,7 @@ def ensure_branch():
     dev = git('rev-parse', 'FETCH_HEAD')
     csk.check(git('show', f'{dev}:{BASE}') == git('show', f'HEAD:{BASE}'),
               'Review the differing dev Hub base before provisioning.')
-    template = git('show', f'HEAD:{PINS}')
-    pins = git('show', f'{dev}:{PINS}')
-    for target, count in [('api', 2), ('web', 1)]:
-        pattern = rf'(?m)^    image: ghcr.io/chalmers-choir/csk-hub-{target}:[a-zA-Z0-9_.-]+@sha256:[0-9a-f]{{64}}$'
-        images = re.findall(pattern, pins)
-        csk.check(len(images) == count and len(set(images)) == 1, 'Invalid dev image pins')
-        initial = re.search(pattern, template)
-        csk.check(initial, 'Invalid bootstrap image pins')
-        pins = re.sub(pattern, initial[0], pins)
-    csk.check(pins == template, 'Unexpected dev Compose changes')
+    verify_branch(git('show', f'HEAD:{PINS}'), git('show', f'{dev}:{PINS}'))
     return dev
 
 
@@ -108,6 +102,27 @@ def webhook(stack):
               and stack.get('AdditionalFiles') == [PINS] and re.fullmatch(r'[0-9a-fA-F-]{36}', hook),
               'Expected Hub GitOps stack on dev with webhook. Inspect it in Portainer.')
     return hook
+
+
+def wait_for_job(api, docker, project, service, timeout=300):
+    job = f'{project}/{service}'
+    print(f'Waiting for {job} to finish')
+    labels = [f'com.docker.compose.project={project}', f'com.docker.compose.service={service}']
+    query = urlencode({'all': 1, 'filters': json.dumps({'label': labels})})
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        containers = api(f'{docker}/containers/json?{query}')
+        csk.check(len(containers) <= 1, f'Multiple containers for {job}. Inspect the stack.')
+        if containers:
+            cid = containers[0]['Id']
+            state = api(f'{docker}/containers/{cid}/json')['State']
+            if state['Status'] == 'exited':
+                csk.check(state['ExitCode'] == 0, f"{job} exited {state['ExitCode']}. Check its logs.")
+                return
+            csk.check(state['Status'] in ('created', 'running', 'restarting'),
+                      f"{job} is {state['Status']}. Inspect the stack.")
+        time.sleep(2)
+    raise SystemExit(f'Timed out waiting for {job}. Check the container and its logs.')
 
 
 def provision(api, endpoint, stacks, revision):
@@ -141,6 +156,9 @@ def provision(api, endpoint, stacks, revision):
         api(docker + '/volumes/create', method='POST', body=dict(Name=VOLUME))
     for name, payload in stacks.items():
         if name not in existing:
+            if name == HUB:
+                wait_for_job(api, docker, 'postgres-dev', 'provision')
+                wait_for_job(api, docker, 'storage-dev', 'setup')
             mode = 'repository' if name == HUB else 'string'
             result = api(f'/stacks/create/standalone/{mode}?endpointId={endpoint}', method='POST', body=payload)
             sid = int(result['Id'])
