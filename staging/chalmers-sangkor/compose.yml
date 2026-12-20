@@ -12,4 +12,4 @@ services:
     mem_limit: 512m
   app:
     image: ghcr.io/chalmers-choir/chalmers-sangkor:0.0.6@sha256:d971cdacaf3964a8cb011e4a50accb46fde73b4cb2ff634dcdde3ccbb0922e04
-    mem_limit: 1g
+    mem_limit: 3g
