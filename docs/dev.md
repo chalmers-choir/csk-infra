@@ -45,7 +45,7 @@ public and share a Docker host with production. Use synthetic dev data.
    Review the proposed commit initializing missing Compose paths on the existing
    `dev` branch. It preserves Hub's deployed pins. Review the Portainer changes too.
    The shared Postgres and Garage stacks may restart while adding the new roles,
-   databases, keys, buckets and website upload route. Existing credentials must match.
+   databases, keys, buckets and browser upload routes. Existing credentials must match.
    The wizard waits for both setup jobs to exit successfully before creating apps.
    The five-minute timeout applies to each job. Inspect their logs before retrying.
 5. Accept the prompt for each new webhook. URLs go to GitHub through stdin and stay
@@ -68,11 +68,19 @@ and merge their credentials, then provision the other four apps. Omit app argume
 to process all five. Existing app stacks are kept. Use [plan and apply](secrets-cli.md)
 to update credentials on already provisioned stacks.
 
-Garage listens internally at `http://csk-dev-garage:3900`. The website uses
-`https://dev-s3.chalmerssangkor.se` because browsers upload directly with signed URLs.
-Traefik routes only `/chalmers-sangkor/` on that host to Garage's S3 port, and Garage
-allows browser uploads from `https://dev.chalmerssangkor.se`. Test one upload after
-sign-in. The other apps use the internal endpoint.
+## Shared S3 endpoint
+
+All dev apps use `https://dev-s3.chalmerssangkor.se`. The same Traefik rules serve
+dev, staging and production. Each private bucket allows browser access from its own
+app's HTTPS origin. The legacy internal alias stays available during the transition.
+
+For an existing installation, run `scripts/wizard-portainer-stack.sh --dev` from
+merged main **before** syncing storage variables. The wizard applies the shared
+routes to the standalone Garage stack when adding the app origins. An environment-only
+sync reuses the old Compose file. Verify the storage setup log and the public endpoint
+from the host. Then use [plan and apply](secrets-cli.md) for `dev csk-hub-dev`,
+`dev csk-bookie-dev`, `dev klokkylen-dev` and `dev utantill-dev` to update existing
+endpoints. The website already uses the shared endpoint.
 
 ## Deploy and verify
 

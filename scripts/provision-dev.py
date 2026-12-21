@@ -66,11 +66,11 @@ def prepare(subnet, apps):
             buckets = values['STORAGE_BUCKETS'].split()
         else:
             expected = {'PUBLIC_HOST': app.host, 'DATABASE_NETWORK': NETWORK, 'TRAEFIK_ROUTER': name,
-                        'S3_ENDPOINT': 'http://csk-dev-garage:3900'}
+                        'S3_ENDPOINT': 'https://' + S3_HOST}
             bucket = f"{app.name},{values['S3_ACCESS_KEY_ID']},{values['S3_SECRET_ACCESS_KEY']}"
+            bucket += ',https://' + app.host
             if app.name == 'chalmers-sangkor':
-                expected.update(S3_ENDPOINT='https://' + S3_HOST, BOOKIE_URL='https://' + APPS['csk-bookie'].host)
-                bucket += ',https://' + app.host
+                expected['BOOKIE_URL'] = 'https://' + APPS['csk-bookie'].host
             if app.name == 'csk-bookie':
                 expected.update(CHOIR_WEBSITE_URL='https://' + APPS['chalmers-sangkor'].host, MOLLIE_LIVE_API_KEY='')
             if app.name == 'csk-hub':
@@ -173,8 +173,16 @@ def shared_update(name, current, payload):
     allowed = {aggregate}
     if name == 'storage-dev' and old.get('S3_HOST') == 'csk-dev-garage':
         allowed.add('S3_HOST')
+    entries = set(desired[aggregate].split())
+    if name == 'storage-dev':
+        # Upgrade a legacy entry only when credentials match and the sole origin belongs to the app.
+        for entry in desired[aggregate].split():
+            fields = entry.split(',')
+            app = APPS.get(fields[0])
+            if app and len(fields) == 4 and fields[3] == 'https://' + app.host:
+                entries.add(','.join(fields[:3]))
     csk.check(changed <= allowed and old.get(aggregate) and
-              set(old[aggregate].split()) <= set(desired[aggregate].split()),
+              set(old[aggregate].split()) <= entries,
               f'{name}: existing credentials differ. Review with scripts/csk portainer plan dev {name}.')
     return dict(stackFileContent=payload['stackFileContent'],
                 env=[dict(name=k, value=v) for k, v in {**old, **desired}.items()])
@@ -209,9 +217,9 @@ def provision(api, endpoint, stacks, revision):
     has_volume = bool(matches)
     print('Keep existing stacks:', ', '.join(sorted(existing.keys() - updates.keys())) or 'none')
     if updates:
-        print('Redeploy with committed Compose and additional dev credentials:', ', '.join(updates))
+        print('Redeploy with committed Compose and updated dev settings:', ', '.join(updates))
     if 'storage-dev' in updates or 'storage-dev' not in existing:
-        print(f'Enable HTTPS on {S3_HOST} for the website bucket. Other buckets stay internal.')
+        print(f'Enable HTTPS on {S3_HOST} for all private app buckets.')
     print('Create missing resources:', ', '.join(
         ([NETWORK] if not networks else []) + ([VOLUME] if not has_volume else [])
         + [name for name in stacks if name not in existing]) or 'none')

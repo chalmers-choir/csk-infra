@@ -74,9 +74,6 @@ die() { echo "✖ $*" >&2; exit 1; }
 # Override production defaults for staging and shared dev.
 preview_default() {
   local stack="$1" key="$2" domain=chalmerssangkor.se
-  if [ "$environment" = dev ] && [ "$key" = S3_ENDPOINT ] && [ "$stack" != chalmers-sangkor ]; then
-    echo http://csk-dev-garage:3900; return
-  fi
   case "$key" in
     DATABASE_NETWORK) echo "csk-$environment-database"; return ;;
   esac
@@ -143,6 +140,8 @@ render() {
     old="$(value "$file" "$key")"
     # The original Garage stack used its internal alias as the unused S3_HOST.
     if [ "$environment/$stack/$key/$old" = dev/storage/S3_HOST/csk-dev-garage ]; then old=""; fi
+    # Migrate only the former dev default. Preserve custom endpoints.
+    if [ "$environment/$key/$old" = dev/S3_ENDPOINT/http://csk-dev-garage:3900 ]; then old=""; fi
     staged=""
     [ -n "$suffix" ] && staged="$(preview_default "$stack" "$key")"
     case "$stack/$key" in
@@ -216,10 +215,7 @@ while read -r stack dir db; do
 
   file="$(env_file "$stack")"
   bucket="$stack,$(value "$file" S3_ACCESS_KEY_ID),$(value "$file" S3_SECRET_ACCESS_KEY)"
-  # Only Sångkör currently uploads directly from the browser.
-  if [ "$stack" = chalmers-sangkor ]; then
-    bucket="$bucket,https://$(value "$file" PUBLIC_HOST)"
-  fi
+  bucket="$bucket,https://$(value "$file" PUBLIC_HOST)"
   storage_buckets="$storage_buckets $bucket"
 done <<EOF
 $stacks
