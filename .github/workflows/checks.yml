@@ -42,6 +42,7 @@ jobs:
         run: python3 scripts/test_dev.py
 
       - run: python3 scripts/test_release.py
+      - run: python3 scripts/test_promotion.py
 
       - name: Scripts pass shellcheck
         run: shellcheck scripts/*.sh
