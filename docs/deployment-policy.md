@@ -24,7 +24,7 @@ files with both running pins so skipped releases cannot conceal changes.
    dispatches require version, images and release URL. Git pushes and PR operations
    use the same repository-scoped installation token. There is no fallback token.
 4. Target main with an active ruleset requiring a squash PR and the GitHub Actions
-   `required` check on an up-to-date branch. Block deletion and force pushes. Use zero
+   `stacks` check in the repository’s `Repository CI` ruleset on an up-to-date branch. Block deletion and force pushes. Use zero
    mandatory reviewers and no bypass actors. The bot waits up to ten minutes for a
    successful check on the exact head and rechecks main before requesting a merge.
    Retry from the latest main after a race or failed check.
@@ -34,7 +34,7 @@ files with both running pins so skipped releases cannot conceal changes.
 
 ## Checks
 
-Every PR to main reports `required` after `stacks` succeeds, including pin-only changes. Compose validation,
+Every PR to main reports `stacks`, including pin-only changes. Compose validation,
 environment checks and plaintext detection always run. The changed paths determine
 which test suites and linters run. SOPS and age are cached for dev and secrets tests.
 Automatic deploys verify live pins inline. Their squash commit carries
