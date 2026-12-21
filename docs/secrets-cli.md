@@ -104,7 +104,7 @@ unset PORTAINER_API_KEY
 
 Review each plan separately and replace DIGEST with its digest on the same machine.
 The CLI decrypts committed ciphertext in memory. For [shared dev](dev.md), use
-`dev csk-hub-dev`, `dev postgres-dev` or `dev storage-dev`. Hub dev redeploys from the `dev` branch. Postgres and Garage dev reuse their saved
+`dev <app>-dev`, `dev postgres-dev` or `dev storage-dev`. Apps redeploy from the `dev` branch. Postgres and Garage dev reuse their saved
 standalone Compose files. For production and staging the CLI checks the active Git stack, main
 reference and Compose paths. Blank, missing and undeclared variables preserve remote
 settings. Remove obsolete settings manually after deployment. An unchanged plan skips

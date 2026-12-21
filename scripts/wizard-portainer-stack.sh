@@ -195,22 +195,25 @@ branch=refs/heads/main
 case "${1:-}" in
   --dev-secrets)
     scripts/generate-secrets.sh --dev
+    if [[ -t 0 ]] && confirm "Register or review the four app clients in dev Hub now?"; then
+      DEV_SECRETS_WIZARD=1 scripts/wizard-hub-clients.sh --dev
+    fi
     step "Review .secrets/*-dev.env locally. Empty SMTP values are fine. Provisioning can detect TRUSTED_PROXIES."
     read -r -p "Type yes to encrypt dev files with SOPS: " answer
     [[ "$answer" == yes ]] || exit 0
     scripts/csk secrets encrypt dev
-    files=(secrets/dev/{postgres,storage,csk-hub}.enc.env)
+    files=(secrets/dev/{postgres,storage,csk-hub,csk-bookie,klokkylen,utantill,chalmers-sangkor}.enc.env)
     git add -- "${files[@]}"
     python3 scripts/check-secrets.py
     git diff --cached --stat -- "${files[@]}"
     git diff --cached --quiet -- "${files[@]}" && exit 0
-    read -r -p "Type yes to commit only the three encrypted dev files: " answer
+    read -r -p "Type yes to commit only the seven encrypted dev files: " answer
     [[ "$answer" == yes ]] || exit 0
     git commit --only -m "Configure encrypted shared dev credentials" -- "${files[@]}"
     exit 0 ;;
   --dev) TOTAL_STAGES=1 ;;
   "") ;;
-  *) echo "Usage: $0 [--dev-secrets|--dev]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--dev-secrets|--dev [app ...]]" >&2; exit 2 ;;
 esac
 
 banner "Create a Portainer stack"
@@ -232,7 +235,8 @@ fi
 export PORTAINER_URL PORTAINER_API_KEY
 chmod 600 "$ENV_FILE"
 if [[ ${1:-} == --dev ]]; then
-  exec python3 scripts/provision-dev.py
+  shift
+  exec python3 scripts/provision-dev.py "$@"
 fi
 python3 - <<'PY'
 import importlib.machinery, importlib.util

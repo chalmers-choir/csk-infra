@@ -1,15 +1,20 @@
-# Garage is reachable only on internal networks. Its setup job uses the default network.
+# Browser PUTs use presigned, path-style URLs. Keep the other buckets internal.
 services:
   garage:
     labels: !override
-      - traefik.enable=false
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.storage-dev.rule=Host(`${S3_HOST:?Set dev S3 host}`) && PathPrefix(`/chalmers-sangkor/`)
+      - traefik.http.routers.storage-dev.entrypoints=websecure
+      - traefik.http.routers.storage-dev.tls.certresolver=letsencrypt
+      - traefik.http.services.storage-dev.loadbalancer.server.port=3900
     networks: !override
       default:
+      traefik_proxy:
       database:
         aliases: [csk-dev-garage]
 
 networks:
-  traefik_proxy: !reset null
   default:
     internal: true
   database:

@@ -190,9 +190,33 @@ TOTAL_STAGES=3
 ENV_FILE=/dev/null
 repos=(csk-hub utantill csk-bookie klokkylen chalmers-sangkor)
 case "${1:-}" in
-  --dev) repos=(csk-hub) ;;
+  --dev)
+    shift
+    if (( $# )); then
+      for app in "$@"; do
+        case "$app" in
+          csk-hub|csk-bookie|klokkylen|utantill|chalmers-sangkor) ;;
+          *) warn "Unknown app $app"; exit 2 ;;
+        esac
+      done
+      repos=("$@")
+    else
+      missing=()
+      for repo in "${repos[@]}"; do
+        if ! names=$(gh secret list -R "chalmers-choir/$repo" --json name --jq '.[].name'); then
+          warn "$repo: could not check CSK_INFRA_TOKEN. Verify gh access."
+          exit 1
+        elif grep -qx CSK_INFRA_TOKEN <<<"$names"; then
+          note "$repo: CSK_INFRA_TOKEN is already configured."
+        else
+          missing+=("$repo")
+        fi
+      done
+      if (( ${#missing[@]} == 0 )); then exit 0; fi
+      repos=("${missing[@]}")
+    fi ;;
   "") ;;
-  *) echo "Usage: $0 [--dev]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--dev [app ...]]" >&2; exit 2 ;;
 esac
 export GH_HOST=github.com
 [[ -t 0 ]] || { warn "Run in a terminal for hidden entry."; exit 1; }

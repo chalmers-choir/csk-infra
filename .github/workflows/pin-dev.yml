@@ -1,23 +1,27 @@
-name: Update shared Hub dev
+name: Update shared dev
 run-name: Deploy ${{ inputs.api }} to shared dev
 
 on:
   workflow_dispatch:
     inputs:
+      app:
+        description: Application
+        type: choice
+        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
+        default: csk-hub
       api:
-        description: Digest-pinned Hub API image
+        description: Digest-pinned API or single app image
         required: true
         type: string
       web:
-        description: Digest-pinned Hub web image
-        required: true
+        description: Digest-pinned web image for split apps
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: pin-shared-dev
+  group: pin-shared-dev-${{ inputs.app }}
   cancel-in-progress: false
 
 jobs:
@@ -25,13 +29,19 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: dev
+    env:
+      APP: ${{ inputs.app }}
     steps:
       - uses: actions/checkout@v5
+      - id: config
+        name: Select the app's webhook secret name
+        run: |
+          python3 -c 'import os, sys; sys.path.insert(0, "scripts"); from dev_images import APPS; print("key=" + APPS[os.environ["APP"]].webhook)' >> "$GITHUB_OUTPUT"
       - name: Check webhook configuration
         env:
-          WEBHOOK: ${{ secrets.HUB_DEV_WEBHOOK }}
+          WEBHOOK: ${{ secrets[steps.config.outputs.key] }}
         run: |
-          [[ "$WEBHOOK" == https://*/api/stacks/webhooks/* ]] || { echo "Missing or invalid HUB_DEV_WEBHOOK"; exit 1; }
+          [[ "$WEBHOOK" == https://*/api/stacks/webhooks/* ]] || { echo "Missing or invalid dev webhook for $APP"; exit 1; }
       - name: Publish pins on first attempt or verify them on retry
         env:
           API_IMAGE: ${{ inputs.api }}
@@ -39,6 +49,6 @@ jobs:
         run: python3 scripts/pin-dev.py
       - name: Notify Portainer
         env:
-          WEBHOOK: ${{ secrets.HUB_DEV_WEBHOOK }}
+          WEBHOOK: ${{ secrets[steps.config.outputs.key] }}
         run: |
           curl --fail --silent --show-error --max-time 300 --output /dev/null --request POST "$WEBHOOK"
