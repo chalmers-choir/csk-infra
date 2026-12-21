@@ -38,7 +38,7 @@ fi
 file="$1" app="$2" version="$3"
 shift 3
 allowed="$(images_of "$app")"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a version: $version" >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Not a version: $version" >&2; exit 1; }
 [ -f "$file" ] || { echo "No such file: $file" >&2; exit 1; }
 
 seen=""
@@ -48,6 +48,7 @@ for ref in "$@"; do
   [[ " $allowed " == *" $image "* ]] || { echo "$image is not one of $app's images ($allowed)" >&2; exit 1; }
   [ "$tag" = "$version" ] || { echo "$ref is not version $version" >&2; exit 1; }
   grep -qE "ghcr\.io/($owners)/$image:" "$file" || { echo "$file does not use $image" >&2; exit 1; }
+  [[ " $seen " != *" $image "* ]] || { echo "Duplicate image $image" >&2; exit 1; }
   seen="$seen $image"
 done
 for image in $allowed; do

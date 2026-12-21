@@ -1,11 +1,17 @@
 # Bootstrap pins. Deployments update these references on the dev branch.
 services:
   migrate:
+    environment:
+      ENVIRONMENT: development
     image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.6@sha256:01865e212bf92353983f40c422ad377aa6ddcf7d6d0d91aa5eb0174aaaffacca
     mem_limit: 512m
   api:
+    environment:
+      ENVIRONMENT: development
     image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.6@sha256:01865e212bf92353983f40c422ad377aa6ddcf7d6d0d91aa5eb0174aaaffacca
     mem_limit: 512m
   web:
+    environment:
+      ENVIRONMENT: development
     image: ghcr.io/chalmers-choir/csk-bookie-web:0.0.6@sha256:493583420e85ad6d9e33d5e5921a110887b391a0bc83755c42d62ccdb36518e9
     mem_limit: 128m

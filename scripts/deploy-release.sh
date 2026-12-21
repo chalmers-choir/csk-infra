@@ -39,7 +39,7 @@ done
 # Accept references as separate arguments or as one space-separated list, as zsh passes "$list".
 read -r -a images <<<"${images[*]+"${images[*]}"}"
 [ -n "$app" ] && [ -n "$version" ] && [ -n "$release_url" ] && [ ${#images[@]} -gt 0 ] || { usage >&2; exit 2; }
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a version: $version" >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Not a version: $version" >&2; exit 1; }
 case "$migrations" in yes | no | unknown) ;; *) echo "--migrations is yes, no or unknown" >&2; exit 2 ;; esac
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
@@ -99,6 +99,32 @@ open_pr() {
 }
 
 # ---- Staging ------------------------------------------------------------------------------------
+automatic=false
+if [[ -n "${RELEASE_SHA:-}" ]]; then
+  automatic=true
+  [[ "$migrations" == no ]] || { echo "Review migrations before deploying" >&2; exit 1; }
+  scripts/verify-release.sh "$app" "$version" "$RELEASE_SHA" "$release_url" "${images[@]}"
+fi
+
+guard() {
+  git fetch -q origin main
+  [[ "$(git rev-parse origin/main)" == "$(git rev-parse HEAD^)" ]] || {
+    echo "Infrastructure changed during deployment. Retry against main." >&2; exit 1;
+  }
+  [[ ! -e DEPLOYMENT_FREEZE ]] || { echo "Deployment freeze active" >&2; exit 1; }
+  scripts/check-env.sh
+  scripts/check-stacks.sh
+}
+
+verify_live() {
+  local env=$1 file="$1/$app/compose.yml"
+  pin "$file"
+  git diff --exit-code -- "$file" || { echo "Live pins differ from requested release" >&2; exit 1; }
+  scripts/check-deployment.sh "$env" "$app"
+  if [[ -x "scripts/smoke/$app" ]]; then "scripts/smoke/$app" "$env" "$version"; fi
+}
+
+[[ ! -e DEPLOYMENT_FREEZE ]] || { echo "Deployment freeze active" >&2; exit 1; }
 staging_file="staging/$app/compose.yml"
 if [ ! -f "$staging_file" ]; then
   notice "$app has no staging stack ($staging_file) yet; skipping staging."
@@ -108,6 +134,10 @@ else
     notice "Staging runs $app $current; $version isn't newer, so staging stays."
   else
     pin "$staging_file"
+    # Hub 0.5 rejects staging. Change the setting atomically with its first compatible image.
+    if $automatic && [[ "$app" == csk-hub ]] && ! grep -q 'ENVIRONMENT: staging' "$staging_file"; then
+      sed -i '/^    image:/i\    environment:\n      ENVIRONMENT: staging' "$staging_file"
+    fi
     if git diff --quiet; then
       notice "$staging_file already pins $app $version."
     else
@@ -126,9 +156,10 @@ else
         git switch -q -C "$branch"
         created+=("$branch")
         git commit -qam "Deploy $app $version to staging" -m "Release: $release_url"
+        guard
         git push -q -f origin "$branch"
         open_pr "$branch" "$work/staging-body.md" "Deploy $app $version to staging"
-        if ! gh pr merge "$branch" -R "$repo" --squash --delete-branch; then
+        if ! gh pr merge "$branch" --match-head-commit "$(git rev-parse HEAD)" -R "$repo" --squash --delete-branch; then
           echo "Couldn't merge the staging PR for $app $version; merge it by hand. main's rules may require a review." >&2
           exit 1
         fi
@@ -142,17 +173,24 @@ else
 fi
 
 # ---- Production ---------------------------------------------------------------------------------
+if $automatic && ! $dry_run; then verify_live staging; fi
 $real || exit 0
 file="production/$app/compose.yml"
 if [ ! -f "$file" ]; then
   notice "$app has no production stack ($file) yet; nothing to propose."
   exit 0
 fi
+deployed=$("$scripts/pin-release.sh" --current "$file" "$app")
+if [[ "$version" != "$deployed" ]]; then
+  "$scripts/version-newer.sh" "$version" "$deployed" || { echo "Refusing production downgrade"; exit 1; }
+fi
 pin "$file"
 if git diff --quiet; then
+  if $automatic; then verify_live production; fi
   notice "$file already pins $app $version."
   exit 0
 fi
+[[ "$version" != "$deployed" ]] || { echo "Conflicting production digest"; exit 1; }
 branch="deploy/$app-$version"
 diff="$(git diff -U0 -- "$file" | grep -E '^[-+][^-+]' || true)"
 
@@ -216,3 +254,13 @@ created+=("$branch")
 git commit -qam "Deploy $app $version" -m "Release: $release_url"
 git push -q -f origin "$branch"
 open_pr "$branch" "$work/production-body.md" "Deploy $app $version"
+
+if $automatic && [[ " ${ENABLED_APPS:-} " == *" $app "* ]]; then
+  guard
+  scripts/check-deployment.sh staging "$app"
+  guard
+  gh pr merge "$branch" -R "$repo" --match-head-commit "$(git rev-parse HEAD)" --squash --delete-branch
+  git fetch -q origin main
+  git switch -q --detach origin/main
+  verify_live production
+fi
