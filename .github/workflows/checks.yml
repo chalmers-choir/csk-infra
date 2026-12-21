@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Always report this required check, including on pin-only and documentation PRs.
+  # Always run the stack checks, including on pin-only and documentation PRs.
   stacks:
     runs-on: ubuntu-latest
     steps:
@@ -62,3 +62,14 @@ jobs:
         run: shellcheck scripts/*.sh
       - if: steps.scope.outputs.all == 'true'
         run: python3 scripts/test_check_scope.py
+
+  required:
+    needs: [stacks]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every dependency to succeed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length > 0 and all(.[]; . == "success")' <<< "$RESULTS"
