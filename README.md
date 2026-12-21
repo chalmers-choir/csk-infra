@@ -11,6 +11,13 @@ running it.
 **Merging to `main` deploys.** Portainer polls this repository and redeploys any stack whose files
 changed.
 
+## Local operator settings
+
+Run `cp -n .example.env .env` and fill in the Portainer credentials in `.env`.
+Check the age key path against the [secrets CLI setup](docs/secrets-cli.md).
+The Portainer wizard reads credentials from `.env`. For `scripts/csk`, export the
+settings in your shell with `set -a && source .env && set +a`.
+
 ## What's in this repository
 
 ```text

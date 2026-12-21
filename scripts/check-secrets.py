@@ -28,6 +28,14 @@ def check_index():
                 sys.exit('Unexpected path under secrets/')
             if cli['metadata'](raw) != cli['recipients'](staged('.sops.yaml')):
                 sys.exit('Wrong SOPS recipients')
+        elif path == '.example.env':
+            settings = [line for line in raw.splitlines() if line and not line.startswith(b'#')]
+            if settings != [
+                b'PORTAINER_URL=',
+                b'PORTAINER_API_KEY=',
+                b'SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt"',
+            ]:
+                sys.exit('Refusing unexpected operator template settings')
         elif path.endswith('.env') or '.env.' in path and not path.endswith('.example'):
             sys.exit('Refusing plaintext dotenv')
 
