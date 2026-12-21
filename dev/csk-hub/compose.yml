@@ -1,11 +1,11 @@
 # Initial pins for shared dev. Subsequent deployments update only the dev branch.
 services:
   migrate:
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.5.0@sha256:54a53a42cdd9a2bd2e20b59b4a5257a7dfb84cded78bc69730255a6942079d4c
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-5c11665a84e1259fe848bae64105867cd651e44f-50697788503-1@sha256:22d612d19c626851e5b18879e393e7a24a8b3599f20ae57f63bf2bcacdd07d7e
     mem_limit: 512m
   api:
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.5.0@sha256:54a53a42cdd9a2bd2e20b59b4a5257a7dfb84cded78bc69730255a6942079d4c
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-5c11665a84e1259fe848bae64105867cd651e44f-50697788503-1@sha256:22d612d19c626851e5b18879e393e7a24a8b3599f20ae57f63bf2bcacdd07d7e
     mem_limit: 512m
   web:
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.5.0@sha256:94b95b4e9d2bd8980874f8efa411be020afb311ad00e4b2fe30a784ce3ee5394
+    image: ghcr.io/chalmers-choir/csk-hub-web:dev-5c11665a84e1259fe848bae64105867cd651e44f-50697788503-1@sha256:0e7d4761fd4590b3e0b8bfee5c82df5d6c37a1b0798a58f0bdcc2e5706cc786d
     mem_limit: 128m
