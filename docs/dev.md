@@ -45,7 +45,7 @@ public and share a Docker host with production. Use synthetic dev data.
    Review the proposed commit initializing missing Compose paths on the existing
    `dev` branch. It preserves Hub's deployed pins. Review the Portainer changes too.
    The shared Postgres and Garage stacks may restart while adding the new roles,
-   databases, keys, buckets and website upload route. Existing credentials must match.
+   databases, keys, buckets and browser upload routes. Existing credentials must match.
    The wizard waits for both setup jobs to exit successfully before creating apps.
    The five-minute timeout applies to each job. Inspect their logs before retrying.
 5. Accept the prompt for each new webhook. URLs go to GitHub through stdin and stay
@@ -68,11 +68,19 @@ and merge their credentials, then provision the other four apps. Omit app argume
 to process all five. Existing app stacks are kept. Use [plan and apply](secrets-cli.md)
 to update credentials on already provisioned stacks.
 
-Garage listens internally at `http://csk-dev-garage:3900`. The website uses
-`https://dev-s3.chalmerssangkor.se` because browsers upload directly with signed URLs.
-Traefik routes only `/chalmers-sangkor/` on that host to Garage's S3 port, and Garage
-allows browser uploads from `https://dev.chalmerssangkor.se`. Test one upload after
-sign-in. The other apps use the internal endpoint.
+## Receipt uploads
+
+The website and Klokkylen use `https://dev-s3.chalmerssangkor.se` for signed URLs.
+Traefik routes only `/chalmers-sangkor/` and `/klokkylen/` to Garage. Each bucket allows
+only its own origin, respectively `https://dev.chalmerssangkor.se` and
+`https://dev-klokkylen.chalmerssangkor.se`. Other apps use `http://csk-dev-garage:3900`.
+
+For an existing installation, run `scripts/wizard-portainer-stack.sh --dev klokkylen`
+from merged main **before** syncing storage variables. The wizard applies the new
+standalone Garage Compose file when adding the Klokkylen origin. An environment-only
+sync reuses the old file. Check the storage setup log, then use
+`scripts/csk portainer plan dev klokkylen-dev` and the [reviewed apply](secrets-cli.md)
+to update the existing API endpoint. Test a receipt upload and preview after sign-in.
 
 ## Deploy and verify
 

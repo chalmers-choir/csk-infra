@@ -79,6 +79,21 @@ class SharedDev(unittest.TestCase):
         with self.assertRaises(SystemExit):
             update('postgres-dev', old, data)
 
+    def test_receipt_origin_upgrade(self):
+        update = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['shared_update']
+        old = dict(Env=[dict(name='STORAGE_BUCKETS', value='klokkylen,key,secret other,key,secret')])
+        origin = 'https://dev-klokkylen.chalmerssangkor.se'
+        def payload(entry):
+            return dict(stackFileContent='new routes',
+                        env=[dict(name='STORAGE_BUCKETS', value=entry + ' other,key,secret')])
+        desired = payload('klokkylen,key,secret,' + origin)
+        self.assertEqual(update('storage-dev', old, desired), desired)
+        self.assertIsNone(update('storage-dev', dict(Env=desired['env']), desired))
+        for bad in ('klokkylen,new,secret,' + origin, 'klokkylen,key,secret,https://other.example',
+                    'klokkylen,key,secret,' + origin + ',https://other.example'):
+            with self.assertRaises(SystemExit):
+                update('storage-dev', old, payload(bad))
+
     def test_token_status(self):
         check = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['token_status']
         for result, message in [({'CSK_INFRA_TOKEN'}, 'already configured'), (set(), 'not listed'),
@@ -208,8 +223,21 @@ class SharedDev(unittest.TestCase):
                     services = model['services']
                     if name == 'storage-dev':
                         self.assertIn('traefik_proxy', model['networks'])
-                        self.assertIn('PathPrefix(`/chalmers-sangkor/`)', services['garage']['labels']['traefik.http.routers.storage-dev.rule'])
+                        labels = services['garage']['labels']
+                        self.assertEqual(labels['traefik.http.routers.storage-dev.rule'],
+                                         'Host(`dev-s3.chalmerssangkor.se`) && '
+                                         '(PathPrefix(`/chalmers-sangkor/`) || PathPrefix(`/klokkylen/`))')
+                        self.assertEqual(labels['traefik.http.routers.storage-dev-receipts.rule'],
+                                         'Host(`dev-s3.chalmerssangkor.se`) && PathPrefix(`/klokkylen/pending/`) && Method(`PUT`)')
+                        self.assertEqual(labels['traefik.http.middlewares.storage-dev-receipts.buffering.maxRequestBodyBytes'], '150000')
+                        origins = {parts[0]: parts[3:] for parts in
+                                   (entry.split(',') for entry in values['STORAGE_BUCKETS'].split())}
+                        self.assertEqual({k: v for k, v in origins.items() if v}, {
+                            'klokkylen': ['https://dev-klokkylen.chalmerssangkor.se'],
+                            'chalmers-sangkor': ['https://dev.chalmerssangkor.se']})
                         self.assertIn('csk-dev-garage', services['garage']['networks']['database']['aliases'])
+                    if name == 'klokkylen-dev':
+                        self.assertEqual(services['api']['environment']['S3_ENDPOINT'], 'https://dev-s3.chalmerssangkor.se')
                     if name == 'csk-hub-dev':
                         self.assertEqual(services['api']['image'], services['migrate']['image'])
                         self.assertIn('csk-hub-web:', services['web']['image'])

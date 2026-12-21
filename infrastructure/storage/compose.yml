@@ -42,6 +42,13 @@ services:
       - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.entrypoints=websecure
       - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.tls.certresolver=letsencrypt
       - traefik.http.services.${TRAEFIK_ROUTER:-storage}.loadbalancer.server.port=3900
+      # Limit receipt staging PUTs without buffering previews or other applications' uploads.
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.rule=Host(`${S3_HOST:?Set S3 host}`) && PathPrefix(`/klokkylen/pending/`) && Method(`PUT`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.priority=200
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.tls.certresolver=letsencrypt
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.middlewares=${TRAEFIK_ROUTER:-storage}-receipts
+      - traefik.http.middlewares.${TRAEFIK_ROUTER:-storage}-receipts.buffering.maxRequestBodyBytes=150000
 
   setup:
     logging: *logging

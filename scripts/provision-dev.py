@@ -68,9 +68,11 @@ def prepare(subnet, apps):
             expected = {'PUBLIC_HOST': app.host, 'DATABASE_NETWORK': NETWORK, 'TRAEFIK_ROUTER': name,
                         'S3_ENDPOINT': 'http://csk-dev-garage:3900'}
             bucket = f"{app.name},{values['S3_ACCESS_KEY_ID']},{values['S3_SECRET_ACCESS_KEY']}"
-            if app.name == 'chalmers-sangkor':
-                expected.update(S3_ENDPOINT='https://' + S3_HOST, BOOKIE_URL='https://' + APPS['csk-bookie'].host)
+            if app.name in ('chalmers-sangkor', 'klokkylen'):
+                expected['S3_ENDPOINT'] = 'https://' + S3_HOST
                 bucket += ',https://' + app.host
+            if app.name == 'chalmers-sangkor':
+                expected['BOOKIE_URL'] = 'https://' + APPS['csk-bookie'].host
             if app.name == 'csk-bookie':
                 expected.update(CHOIR_WEBSITE_URL='https://' + APPS['chalmers-sangkor'].host, MOLLIE_LIVE_API_KEY='')
             if app.name == 'csk-hub':
@@ -173,8 +175,16 @@ def shared_update(name, current, payload):
     allowed = {aggregate}
     if name == 'storage-dev' and old.get('S3_HOST') == 'csk-dev-garage':
         allowed.add('S3_HOST')
+    entries = set(desired[aggregate].split())
+    if name == 'storage-dev':
+        # Accept the pre-receipts entry only with identical credentials and exactly the dev origin.
+        origin = 'https://' + APPS['klokkylen'].host
+        for entry in desired[aggregate].split():
+            fields = entry.split(',')
+            if len(fields) == 4 and fields[0] == 'klokkylen' and fields[3] == origin:
+                entries.add(','.join(fields[:3]))
     csk.check(changed <= allowed and old.get(aggregate) and
-              set(old[aggregate].split()) <= set(desired[aggregate].split()),
+              set(old[aggregate].split()) <= entries,
               f'{name}: existing credentials differ. Review with scripts/csk portainer plan dev {name}.')
     return dict(stackFileContent=payload['stackFileContent'],
                 env=[dict(name=k, value=v) for k, v in {**old, **desired}.items()])
@@ -211,7 +221,7 @@ def provision(api, endpoint, stacks, revision):
     if updates:
         print('Redeploy with committed Compose and additional dev credentials:', ', '.join(updates))
     if 'storage-dev' in updates or 'storage-dev' not in existing:
-        print(f'Enable HTTPS on {S3_HOST} for the website bucket. Other buckets stay internal.')
+        print(f'Enable HTTPS on {S3_HOST} for the website and Klokkylen buckets. Other buckets stay internal.')
     print('Create missing resources:', ', '.join(
         ([NETWORK] if not networks else []) + ([VOLUME] if not has_volume else [])
         + [name for name in stacks if name not in existing]) or 'none')

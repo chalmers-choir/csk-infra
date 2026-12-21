@@ -4,10 +4,17 @@ services:
     labels: !override
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
-      - traefik.http.routers.storage-dev.rule=Host(`${S3_HOST:?Set dev S3 host}`) && PathPrefix(`/chalmers-sangkor/`)
+      - traefik.http.routers.storage-dev.rule=Host(`${S3_HOST:?Set dev S3 host}`) && (PathPrefix(`/chalmers-sangkor/`) || PathPrefix(`/klokkylen/`))
       - traefik.http.routers.storage-dev.entrypoints=websecure
       - traefik.http.routers.storage-dev.tls.certresolver=letsencrypt
       - traefik.http.services.storage-dev.loadbalancer.server.port=3900
+      # Limit receipt staging PUTs without buffering previews or other applications' uploads.
+      - traefik.http.routers.storage-dev-receipts.rule=Host(`${S3_HOST:?Set S3 host}`) && PathPrefix(`/klokkylen/pending/`) && Method(`PUT`)
+      - traefik.http.routers.storage-dev-receipts.priority=200
+      - traefik.http.routers.storage-dev-receipts.entrypoints=websecure
+      - traefik.http.routers.storage-dev-receipts.tls.certresolver=letsencrypt
+      - traefik.http.routers.storage-dev-receipts.middlewares=storage-dev-receipts
+      - traefik.http.middlewares.storage-dev-receipts.buffering.maxRequestBodyBytes=150000
     networks: !override
       default:
       traefik_proxy:

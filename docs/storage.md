@@ -69,11 +69,20 @@ entry typed into the variable by hand is dropped the next time it runs. Add the 
 3. **Run the script** (and with `--staging`), then update the storage stack first: its `setup`
    container runs again and logs the new bucket. Then set the keys in the app's stack.
 
+## Klokkylen receipts
+
+Traefik caps PUT bodies under `/klokkylen/pending/` at 150,000 bytes. Keep this in sync
+with the receipt limit in Klokkylen. The regular S3 route handles preflight and downloads.
+After merging, plan and apply the storage stack for staging and production using
+[the secrets CLI](secrets-cli.md). For shared dev follow [the dev upgrade](dev.md#receipt-uploads).
+Check the setup log for the matching Klokkylen origin. From that origin test a signed PUT
+and preview. A preflight from a different environment must not grant access.
+
 ## Change or remove access
 
 For stack updates, [encrypt, commit and use Portainer plan/apply](secrets-cli.md).
 
-- **CORS origins:** Chalmers Sångkör uses its `PUBLIC_HOST`. For other apps, add origins in
+- **CORS origins:** Chalmers Sångkör and Klokkylen each use their own `https://<PUBLIC_HOST>`. For other apps, add origins in
   the generator. Rerun it and update the storage stack. Setup replaces the bucket's origins.
 - **Rotate a key:** setup only adds keys. Empty `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in
   the app's `.secrets` file and rerun `scripts/generate-secrets.sh`, which generates a new key and
