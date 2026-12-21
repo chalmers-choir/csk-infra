@@ -1,22 +1,27 @@
 name: Propose deployment
 
 on:
+  # Verify credentials after workflow updates without opening a deployment PR.
+  push:
+    branches: [main]
+    paths: [.github/workflows/propose-deployment.yml]
   workflow_dispatch:
     inputs:
+      check_only:
+        description: Validate the App installation without deploying (leave release fields empty)
+        type: boolean
+        default: false
       app:
         description: The app whose stack to update
         type: choice
-        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
         required: true
+        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
       version:
         description: The release version, without the v (0.2.0 deploys to staging and proposes production; 0.2.0-rc.1 staging only)
-        required: true
       images:
         description: Space-separated image references, each ghcr.io/<owner>/<image>:<version>@sha256:<digest>
-        required: true
       release_url:
         description: Link to the GitHub Release
-        required: true
       sha:
         description: Merged release commit. Required for automatic promotion.
         type: string
@@ -25,30 +30,53 @@ on:
         default: unknown
 
 concurrency:
-  group: propose-${{ inputs.app }}
+  group: propose-${{ inputs.check_only && 'preflight' || inputs.app || 'preflight' }}
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   propose:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Issue a repository-scoped installation token
+        id: bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CSK_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CSK_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
 
-      - name: Deploy to staging, propose production
+      - name: Verify repository and check access
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/main/check-runs?per_page=1" --silent
+          gh api "repos/$GITHUB_REPOSITORY/pulls?per_page=1" --silent
+
+      - uses: actions/checkout@v6
+        if: github.event_name == 'workflow_dispatch' && !inputs.check_only
+        with:
+          token: ${{ steps.bot.outputs.token }}
+          fetch-depth: 0
+
+      - name: Deploy to staging and promote eligible releases
+        if: github.event_name == 'workflow_dispatch' && !inputs.check_only
         env:
           RELEASE_SHA: ${{ inputs.sha }}
           ENABLED_APPS: ${{ vars.AUTO_PROMOTE_APPS }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BOT_SLUG: ${{ steps.bot.outputs.app-slug }}
           APP: ${{ inputs.app }}
           VERSION: ${{ inputs.version }}
           IMAGES: ${{ inputs.images }}
           RELEASE_URL: ${{ inputs.release_url }}
           MIGRATIONS: ${{ inputs.migrations }}
         run: |
+          : "${VERSION:?Missing version}" "${IMAGES:?Missing images}" "${RELEASE_URL:?Missing release URL}"
           scripts/deploy-release.sh --app "$APP" --version "$VERSION" --release-url "$RELEASE_URL" \
             --migrations "${MIGRATIONS:-unknown}" "$IMAGES"

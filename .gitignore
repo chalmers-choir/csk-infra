@@ -9,3 +9,6 @@ node_modules/
 keys.txt
 *.env.*.bak
 __pycache__/
+
+# Downloaded GitHub App keys
+*.pem
