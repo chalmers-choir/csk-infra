@@ -72,8 +72,6 @@ def templates(environment, revision=None):
         check(listing.returncode == 0, 'Could not list committed stack templates')
         paths = [ROOT / name for name in listing.stdout.decode().split('\0')
                  if re.fullmatch(r'(base|infrastructure)/[^/]+/stack\.env\.example', name)]
-    if environment == "dev":
-        paths = [p for p in paths if p.parent.name in ("postgres", "storage", "csk-hub")]
     return unique((path.parent.name + suffix, path) for path in paths)
 
 
@@ -236,6 +234,10 @@ def secrets(args):
         source = ROOT / '.secrets' / (name + '.env')
         check(not any(p.is_symlink() for p in (source, path, path.parent, path.parent.parent)),
               'Refusing linked secret path')
+        # A Hub-only dev installation has no ciphertext for the other apps yet.
+        if environment == 'dev' and not args.stack and not path.exists() and not source.exists():
+            if args.action in ('decrypt', 'encrypt', 'diff'):
+                continue
         if args.action == 'encrypt':
             keys = recipients((ROOT / '.sops.yaml').read_bytes())
             values = local(name, template)

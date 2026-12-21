@@ -4,7 +4,7 @@
 #
 #   scripts/check-deployment.sh <environment> <app> [--timeout <seconds>] [--print-host]
 #
-#   environment   production or staging
+#   environment   production, staging or dev
 #   app           csk-hub, csk-bookie, klokkylen, utantill or chalmers-sangkor
 #
 # It reads the version <environment>/<app>/compose.yml pins (scripts/pin-release.sh --current),
@@ -38,25 +38,30 @@ environment="${args[0]}" app="${args[1]}"
 # Each stack's PUBLIC_HOST (docs/setup.md and docs/staging.md).
 host_of() {
   local prefix=""
-  [ "$environment" = staging ] && prefix="staging-"
+  [ "$environment" = production ] || prefix="$environment-"
   case "$app" in
     csk-hub) echo "${prefix}portal.chalmerssangkor.se" ;;
     csk-bookie) echo "${prefix}bookie.chalmerssangkor.se" ;;
     klokkylen) echo "${prefix}klokkylen.chalmerssangkor.se" ;;
     utantill) echo "${prefix}utantill.chalmerssangkor.se" ;;
-    chalmers-sangkor) [ "$environment" = staging ] && echo "staging.chalmerssangkor.se" || echo "chalmerssangkor.se" ;;
+    chalmers-sangkor) [ "$environment" != production ] && echo "$environment.chalmerssangkor.se" || echo "chalmerssangkor.se" ;;
     *) echo "Unknown app $app" >&2; return 1 ;;
   esac
 }
 
 case "$environment" in
-  production | staging) ;;
-  *) echo "Environment must be production or staging, not $environment" >&2; exit 2 ;;
+  production | staging | dev) ;;
+  *) echo "Environment must be production, staging or dev, not $environment" >&2; exit 2 ;;
 esac
 host="$(host_of)"
 if $print_host; then echo "$host"; exit 0; fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
-expected="$("$root/scripts/pin-release.sh" --current "$root/$environment/$app/compose.yml" "$app")"
+if [[ "$environment" == dev ]]; then
+  git -C "$root" fetch --quiet origin refs/heads/dev
+  expected="$(git -C "$root" show "FETCH_HEAD:dev/$app/compose.yml" | "$root/scripts/pin-release.sh" --current /dev/stdin "$app")"
+else
+  expected="$("$root/scripts/pin-release.sh" --current "$root/$environment/$app/compose.yml" "$app")"
+fi
 [ -n "$expected" ] || { echo "$environment/$app/compose.yml pins no version" >&2; exit 1; }
 
 echo "Waiting for https://$host to serve $app $expected (at most ${timeout}s)"
@@ -69,7 +74,15 @@ while :; do
   version="$(jq -r '.version // empty' <<< "$body" 2>/dev/null || true)"
   seen="$code ${version:-no version}"
   [ "$seen" != "$last" ] && echo "  /api/health: $seen" && last="$seen"
-  [ "$code" = 200 ] && [ "$version" = "$expected" ] && break
+  if [[ "$code" == 200 && "$version" == "$expected" ]]; then
+    case "$environment/$app/$expected" in
+      dev/csk-hub/dev-*|dev/csk-bookie/dev-*|dev/klokkylen/dev-*)
+        marker="$(curl -fsS --max-time 5 "https://$host/build-version.txt" || true)"
+        [[ "$marker" == "$expected" ]] && break
+        last="web marker ${marker:-unavailable}" ;;
+      *) break ;;
+    esac
+  fi
   if [ $SECONDS -ge $deadline ]; then
     echo "✗ $app on $host did not serve $expected within ${timeout}s; last answer: $seen" >&2
     exit 1

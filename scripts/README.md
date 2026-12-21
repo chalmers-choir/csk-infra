@@ -15,7 +15,7 @@
 | [pin-release.sh](pin-release.sh) | Checks a release's image references and pins them in a pins file. The deploy workflow runs it. |
 | [version-newer.sh](version-newer.sh) | Compares two versions by semver, so the deploy workflow never moves staging back. |
 
-For [shared Hub dev](../docs/dev.md), use `wizard-portainer-stack.sh --dev-secrets` to generate and commit encrypted values, then `wizard-portainer-stack.sh --dev` to initialize the dev branch, provision resources and install the GitOps webhook. Use `wizard-infra-token.sh --dev` for Hub alone if it lacks its release dispatch token.
+For [shared dev](../docs/dev.md), use `wizard-portainer-stack.sh --dev-secrets` to generate and commit encrypted values, then `wizard-portainer-stack.sh --dev [app ...]` to provision all or selected apps and install their GitOps webhooks. Use `wizard-hub-clients.sh --dev` for sign-in and `wizard-infra-token.sh --dev <app>` only for missing release dispatch tokens.
 
 ## generate-secrets.sh
 
@@ -131,7 +131,7 @@ run reports every stack unchanged, and run `shellcheck scripts/generate-secrets.
 ## wizard-ghcr.sh
 
 Run `scripts/wizard-ghcr.sh` with Bash, curl and jq before the first deploy of a new image.
-It reads both environments' local Compose pins, deduplicates references and requests each manifest
+It reads all three environments' local Compose pins, deduplicates references and requests each manifest
 by digest using an anonymous GHCR pull token. This checks registry access without downloading layers.
 
 On access denial, review the package in GitHub. **Making a package public is permanent** and

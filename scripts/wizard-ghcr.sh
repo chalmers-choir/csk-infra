@@ -210,7 +210,7 @@ probe() {
   esac
 }
 
-pins=$(awk '$1 == "image:" {print $2}' production/*/compose.yml staging/*/compose.yml | sort -u)
+pins=$(awk '$1 == "image:" {print $2}' production/*/compose.yml staging/*/compose.yml dev/*/compose.yml | sort -u)
 [[ -n "$pins" ]] || { warn "No image pins found."; exit 1; }
 TOTAL_STAGES=$(wc -l <<< "$pins" | tr -d ' ')
 while read -r pin <&3; do

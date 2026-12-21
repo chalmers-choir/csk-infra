@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from dev_images import verify_branch
+from dev_images import APPS, pin, verify_branch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,6 +54,39 @@ class SharedDev(unittest.TestCase):
                                                                   GITHUB_OUTPUT=os.devnull))
             self.assertEqual(result.returncode == 0, marker == 'new', result.stderr)
 
+    def test_layouts(self):
+        for app in APPS.values():
+            tag = 'dev-' + 'a' * 40 + '-123-1'
+            refs = [f"ghcr.io/chalmers-choir/{image}:{tag}@sha256:" + 'b' * 64 for image in app.images]
+            template = (ROOT / app.pins).read_text()
+            current, actual = pin(app, template, refs)
+            self.assertEqual(actual, tag)
+            verify_branch(app, template, current)
+            self.assertEqual(current.count(refs[0]), 2)
+            with self.assertRaises(SystemExit):
+                pin(app, template, [refs[0].replace(app.name, 'other'), *refs[1:]])
+            with self.assertRaises(SystemExit):
+                pin(app, template, refs + [refs[0]])
+
+    def test_additive_upgrade(self):
+        update = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['shared_update']
+        old = dict(Env=[dict(name='DATABASES', value='hub,old'), dict(name='EXTRA', value='keep')])
+        data = dict(stackFileContent='db', env=[dict(name='DATABASES', value='hub,old next,new')])
+        result = update('postgres-dev', old, data)
+        self.assertIn(dict(name='EXTRA', value='keep'), result['env'])
+        self.assertIsNone(update('postgres-dev', dict(Env=result['env']), data))
+        data['env'][0]['value'] = 'hub,changed next,new'
+        with self.assertRaises(SystemExit):
+            update('postgres-dev', old, data)
+
+    def test_token_status(self):
+        check = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['token_status']
+        for result, message in [({'CSK_INFRA_TOKEN'}, 'already configured'), (set(), 'not listed'),
+                                (None, 'cannot check')]:
+            with patch.dict(check.__globals__, secret_names=lambda repo: result), patch('builtins.print') as log:
+                check('utantill')
+                self.assertIn(message, log.call_args.args[0])
+
     def test_update(self):
         version = 'dev-' + 'a' * 40 + '-123-1'
         images = {target.upper() + '_IMAGE':
@@ -87,13 +120,13 @@ class SharedDev(unittest.TestCase):
             original = subprocess.check_output
             with patch.dict(ensure.__globals__, URL=str(root)), patch.object(
                     subprocess, 'check_output', side_effect=lambda *a, **kw: original(*a, **kw, cwd=root)):
-                self.assertEqual(ensure(), head)
+                self.assertEqual(ensure(['csk-hub']), head)
             template = (root / 'dev/csk-hub/compose.yml').read_text().strip()
-            verify_branch(template, template)
+            verify_branch(APPS['csk-hub'], template, template)
             with self.assertRaises(SystemExit):
-                verify_branch(template, pins.replace('-123-', '-321-', 2))
+                verify_branch(APPS['csk-hub'], template, pins.replace('-123-', '-321-', 2))
             with self.assertRaises(SystemExit):
-                verify_branch(template, pins.replace('512m', '513m'))
+                verify_branch(APPS['csk-hub'], template, pins.replace('512m', '513m'))
             env['WEB_IMAGE'] = images['WEB_IMAGE'].replace('-123-', '-321-')
             self.assertNotEqual(subprocess.run(script, cwd=root, env=env).returncode, 0)
             self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
@@ -107,6 +140,31 @@ class SharedDev(unittest.TestCase):
             # A fresh dispatch with the earlier pair is an intentional rollback.
             subprocess.run(script, cwd=root, env=dict(env, **images), check=True)
             self.assertEqual(pins, git('show', 'dev:dev/csk-hub/compose.yml'))
+
+            # Upgrade a Hub-only dev branch, preserving the live Hub preview.
+            for app in APPS.values():
+                if app.name != 'csk-hub':
+                    for path in (app.base, app.pins):
+                        (root / path).parent.mkdir(parents=True)
+                        shutil.copy(ROOT / path, root / path)
+            git('config', 'user.name', 'test')
+            git('config', 'user.email', 'test@example.com')
+            git('add', '.')
+            git('commit', '-qm', 'Add the remaining apps')
+            with patch.dict(ensure.__globals__, URL=str(root)), patch.object(
+                    subprocess, 'check_output', side_effect=lambda *a, **kw: original(*a, **kw, cwd=root)), \
+                    patch('builtins.input', return_value='yes'):
+                upgraded = ensure(APPS)
+                self.assertEqual(ensure(APPS), upgraded)
+            for app in APPS.values():
+                if app.name == 'csk-hub':
+                    continue
+                refs = [f'ghcr.io/chalmers-choir/{name}:{version}@sha256:' + 'c'*64 for name in app.images]
+                app_env = dict(env, APP=app.name, API_IMAGE=refs[0], WEB_IMAGE=refs[1] if app.split else '')
+                subprocess.run(script, cwd=root, env=app_env, check=True)
+                self.assertEqual(git('diff', '--name-only', 'dev^', 'refs/heads/dev', '--'), app.pins)
+                self.assertEqual(git('show', f'dev:{app.pins}').count(refs[0]), 2)
+                self.assertEqual(pins, git('show', 'dev:dev/csk-hub/compose.yml'))
 
     def test_bootstrap(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -130,16 +188,16 @@ class SharedDev(unittest.TestCase):
                 run('git', 'add', '.')
                 run('git', 'commit', '-qm', 'fixtures')
                 run('scripts/wizard-portainer-stack.sh', '--dev-secrets', input=b'yes\nyes\n')
-                self.assertEqual(len(list((root / 'secrets/dev').glob('*.enc.env'))), 3)
+                self.assertEqual(len(list((root / 'secrets/dev').glob('*.enc.env'))), 7)
                 run('scripts/generate-secrets.sh', '--dev')
                 run('scripts/csk', 'secrets', 'diff', 'dev')
                 dev = runpy.run_path(str(root / 'scripts/provision-dev.py'))
-                stacks = dev['prepare']('172.16.0.0/16')
-                self.assertEqual(set(stacks), {'postgres-dev', 'storage-dev', 'csk-hub-dev'})
+                stacks = dev['prepare']('172.16.0.0/16', APPS)
+                self.assertEqual(set(stacks), {'postgres-dev', 'storage-dev'} | {key + '-dev' for key in APPS})
                 for name, payload in stacks.items():
                     values = {v['name']: v['value'] for v in payload['env']}
                     content = payload.get('stackFileContent')
-                    if name == 'csk-hub-dev':
+                    if 'RepositoryURL' in payload:
                         self.assertEqual(payload['RepositoryReferenceName'], 'refs/heads/dev')
                         self.assertNotIn('stackFileContent', payload)
                         content = dev['render']([payload['ComposeFile'], *payload['AdditionalFiles']],
@@ -149,7 +207,8 @@ class SharedDev(unittest.TestCase):
                                            env={**os.environ, **values}))
                     services = model['services']
                     if name == 'storage-dev':
-                        self.assertNotIn('traefik_proxy', model['networks'])
+                        self.assertIn('traefik_proxy', model['networks'])
+                        self.assertIn('PathPrefix(`/chalmers-sangkor/`)', services['garage']['labels']['traefik.http.routers.storage-dev.rule'])
                         self.assertIn('csk-dev-garage', services['garage']['networks']['database']['aliases'])
                     if name == 'csk-hub-dev':
                         self.assertEqual(services['api']['image'], services['migrate']['image'])
@@ -187,8 +246,20 @@ class SharedDev(unittest.TestCase):
                         self.assertFalse(any('/repository?' in path for path in writes))
                     writes.clear()
                     hook = dev['provision'](api, 1, stacks, 'revision')
-                    self.assertEqual(hook, stacks['csk-hub-dev']['AutoUpdate']['Webhook'])
-                self.assertEqual(len(writes), 5)
+                    self.assertEqual(hook, {a: stacks[a + '-dev']['AutoUpdate']['Webhook'] for a in APPS})
+                self.assertEqual(len(writes), 9)
+                # Existing GitOps stacks keep their own webhook and environment.
+                def rerun(path, **kwargs):
+                    if path == '/stacks':
+                        return [dict(item, Id=int(key.split('/')[-1])) for key, item in created.items()]
+                    if path.endswith('/networks'):
+                        return [dict(Name=dev['NETWORK'], Internal=True, Driver='bridge')]
+                    if path.endswith('/volumes'):
+                        return dict(Volumes=[dict(Name=dev['VOLUME'], Driver='local')])
+                    return api(path, **kwargs)
+                with patch('builtins.input', return_value='yes'):
+                    self.assertEqual(hook, dev['provision'](rerun, 1, stacks, 'revision'))
+                self.assertEqual(len(writes), 9)
 
 
 if __name__ == '__main__':

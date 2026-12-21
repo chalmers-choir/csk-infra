@@ -2,7 +2,7 @@
 # Writes .secrets/<stack>.env for every stack, ready for scripts/csk secrets encrypt.
 #
 #   scripts/generate-secrets.sh            production: .secrets/<stack>.env
-#   scripts/generate-secrets.sh --dev      shared Hub dev, Postgres and Garage only
+#   scripts/generate-secrets.sh --dev      shared dev: .secrets/<stack>-dev.env
 #   scripts/generate-secrets.sh --staging  staging: .secrets/<stack>-staging.env (docs/staging.md)
 #
 # Each file follows its stack's stack.env.example. A value already in .secrets/<stack>.env is kept,
@@ -50,10 +50,6 @@ postgres infrastructure/postgres -
 storage infrastructure/storage -
 "
 
-if [ "$environment" = dev ]; then
-  stacks="$(printf '%s\n' "$stacks" | awk '$1 == "csk-hub"')"
-fi
-
 hex32() { openssl rand -hex 32; }
 base64_32() { openssl rand -base64 32; }
 s3_key_id() { printf 'GK%s' "$(openssl rand -hex 12)"; }
@@ -78,28 +74,25 @@ die() { echo "✖ $*" >&2; exit 1; }
 # Override production defaults for staging and shared dev.
 preview_default() {
   local stack="$1" key="$2" domain=chalmerssangkor.se
-  if [ "$environment" = dev ]; then
-    case "$key" in
-      S3_ENDPOINT) echo http://csk-dev-garage:3900; return ;;
-      S3_HOST) echo csk-dev-garage; return ;;
-    esac
+  if [ "$environment" = dev ] && [ "$key" = S3_ENDPOINT ] && [ "$stack" != chalmers-sangkor ]; then
+    echo http://csk-dev-garage:3900; return
   fi
   case "$key" in
     DATABASE_NETWORK) echo "csk-$environment-database"; return ;;
   esac
   case "$stack/$key" in
     csk-hub/PUBLIC_HOST) echo "$environment-portal.$domain" ;;
-    csk-bookie/PUBLIC_HOST) echo "staging-bookie.$domain" ;;
-    klokkylen/PUBLIC_HOST) echo "staging-klokkylen.$domain" ;;
-    utantill/PUBLIC_HOST) echo "staging-utantill.$domain" ;;
-    chalmers-sangkor/PUBLIC_HOST) echo "staging.$domain" ;;
-    storage/S3_HOST) echo "staging-s3.$domain" ;;
+    csk-bookie/PUBLIC_HOST) echo "$environment-bookie.$domain" ;;
+    klokkylen/PUBLIC_HOST) echo "$environment-klokkylen.$domain" ;;
+    utantill/PUBLIC_HOST) echo "$environment-utantill.$domain" ;;
+    chalmers-sangkor/PUBLIC_HOST) echo "$environment.$domain" ;;
+    storage/S3_HOST) echo "$environment-s3.$domain" ;;
     postgres/POSTGRES_VOLUME) echo "csk-$environment-postgres-data" ;;
     */TRAEFIK_ROUTER) echo "$stack$suffix" ;;
-    */S3_ENDPOINT) echo "https://staging-s3.$domain" ;;
-    */HUB_ISSUER | */*_HUB_ISSUER) echo "https://staging-portal.$domain/api/auth" ;;
-    chalmers-sangkor/BOOKIE_URL) echo "https://staging-bookie.$domain" ;;
-    csk-bookie/CHOIR_WEBSITE_URL) echo "https://staging.$domain" ;;
+    */S3_ENDPOINT) echo "https://$environment-s3.$domain" ;;
+    */HUB_ISSUER | */*_HUB_ISSUER) echo "https://$environment-portal.$domain/api/auth" ;;
+    chalmers-sangkor/BOOKIE_URL) echo "https://$environment-bookie.$domain" ;;
+    csk-bookie/CHOIR_WEBSITE_URL) echo "https://$environment.$domain" ;;
   esac
 }
 
@@ -148,6 +141,8 @@ render() {
     key="${line%%=*}"
     default="${line#*=}"
     old="$(value "$file" "$key")"
+    # The original Garage stack used its internal alias as the unused S3_HOST.
+    if [ "$environment/$stack/$key/$old" = dev/storage/S3_HOST/csk-dev-garage ]; then old=""; fi
     staged=""
     [ -n "$suffix" ] && staged="$(preview_default "$stack" "$key")"
     case "$stack/$key" in

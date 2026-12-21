@@ -192,20 +192,20 @@ finish() {
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/.secrets"
-staging=false
+environment=production
 case "${1:-}" in
   "") ;;
-  --staging) staging=true ;;
-  *) echo "Usage: $0 [--staging]" >&2; exit 2 ;;
+  --staging | --dev) environment="${1#--}" ;;
+  *) echo "Usage: $0 [--staging|--dev]" >&2; exit 2 ;;
 esac
 suffix=""
-$staging && suffix="-staging"
+[ "$environment" = production ] || suffix="-$environment"
 env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
 value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 
 for stack in csk-hub utantill klokkylen csk-bookie chalmers-sangkor; do
   [ -f "$(env_file "$stack")" ] || {
-    echo "${RED}✖${RESET} $(env_file "$stack") is missing. Run scripts/generate-secrets.sh${suffix:+ --staging} first." >&2
+    echo "${RED}✖${RESET} $(env_file "$stack") is missing. Run scripts/generate-secrets.sh${suffix:+ --$environment} first." >&2
     exit 1
   }
 done
@@ -213,8 +213,9 @@ done
 hub_host="$(value "$(env_file csk-hub)" PUBLIC_HOST)"
 issuer="https://$hub_host/api/auth"
 admin_url="https://$hub_host/admin/oidc-clients"
-environment=production
-$staging && environment=staging
+if [[ "$environment" == dev && "$hub_host" != dev-portal.chalmerssangkor.se ]]; then
+  warn "Expected the dev Hub hostname."; exit 1
+fi
 
 # copy TEXT puts TEXT on the clipboard where there is one, so it can be pasted into Hub.
 copy() {
@@ -236,6 +237,9 @@ client() {
   local host callback id secret
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
+  if [[ "$environment" == dev && "$host" != "$(bash "$root/scripts/check-deployment.sh" dev "$stack" --print-host)" ]]; then
+    warn "Unexpected dev hostname for $stack."; exit 1
+  fi
   callback="https://$host$callback_path"
 
   stage "$name ($stack$suffix)"
@@ -325,6 +329,10 @@ if (( ${#UPDATED_STACKS[@]} )); then
   say "The new values are only in .secrets/ so far. For each of these stacks:"
   for stack in "${UPDATED_STACKS[@]}"; do step "$stack"; done
   printf '\n'
+  if [[ "$environment" == dev && "${DEV_SECRETS_WIZARD:-}" == 1 ]]; then
+    say "Return to the dev secrets wizard to encrypt and commit the files."
+    exit 0
+  fi
   step "Run scripts/csk secrets encrypt $environment"
   step "Review the encrypted Git diff, then commit and push the encrypted files."
   step "Use scripts/csk portainer plan and apply for each stack (docs/secrets-cli.md)."
