@@ -42,9 +42,8 @@ Check these once whenever an app starts storing files. Browser uploads through T
 are the one path the apps' automated tests don't cover, so upload one file by hand.
 
 - **A CORS error in the browser console:** the app's origin (`https://<PUBLIC_HOST>`, exactly,
-  with no trailing slash) is missing from its entry in `STORAGE_BUCKETS`. For Chalmers Sångkör,
-  rerun `scripts/generate-secrets.sh`, which sets it to `https://<PUBLIC_HOST>`; for another app, add the
-  origin in the script. Then update the storage stack.
+  with no trailing slash) must match its entry in `STORAGE_BUCKETS`. Check the app's
+  `PUBLIC_HOST`, rerun the generator for that environment and update the storage stack.
 - **The app's server can't reach storage** (a 503 from its image or file service, or a build that
   fails reading images): apps use the public hostname even on the same host, so the host must be
   able to reach its own public address (hairpin NAT). Check from the host:
@@ -65,25 +64,29 @@ entry typed into the variable by hand is dropped the next time it runs. Add the 
    required variables (`${NAME:?Set NAME}`), as `base/utantill/compose.yml` does. List the three
    variables in its `stack.env.example`.
 2. The generator creates a bucket entry for every app with a database in `stacks`.
-   Add a CORS origin in the generator only if browsers upload directly.
+   The generator attaches the app's HTTPS origin automatically.
 3. **Run the script** (and with `--staging`), then update the storage stack first: its `setup`
    container runs again and logs the new bucket. Then set the keys in the app's stack.
 
-## Klokkylen receipts
+## Upload policy
 
-Traefik caps PUT bodies under `/klokkylen/pending/` at 150,000 bytes. Keep this in sync
-with the receipt limit in Klokkylen. The regular S3 route handles preflight and downloads.
-After merging, plan and apply the storage stack for staging and production using
-[the secrets CLI](secrets-cli.md). For shared dev follow [the dev upgrade](dev.md#receipt-uploads).
-Check the setup log for the matching Klokkylen origin. From that origin test a signed PUT
-and preview. A preflight from a different environment must not grant access.
+Traefik limits each PUT or POST request to **100 MB (100,000,000 bytes)** on the
+environment's S3 hostname. Requests over the limit receive HTTP 413. Downloads and
+preflight requests bypass buffering. For multipart uploads the ceiling applies per
+request. Each app owns its object paths, permissions, file types, final size checks
+and cleanup. New features within a bucket require no new routes.
+
+For the initial rollout, plan and apply the staging and production storage stacks
+using [the secrets CLI](secrets-cli.md). For shared dev follow [the dev upgrade](dev.md#shared-s3-endpoint).
+Check the setup log for one matching origin per bucket. Test a signed PUT and GET from
+the owning app and confirm a different app's origin receives no CORS grant.
 
 ## Change or remove access
 
 For stack updates, [encrypt, commit and use Portainer plan/apply](secrets-cli.md).
 
-- **CORS origins:** Chalmers Sångkör and Klokkylen each use their own `https://<PUBLIC_HOST>`. For other apps, add origins in
-  the generator. Rerun it and update the storage stack. Setup replaces the bucket's origins.
+- **CORS origins:** The generator sets each bucket's origin to `https://<PUBLIC_HOST>`
+  from the matching app. Regenerate and redeploy storage when that hostname changes.
 - **Rotate a key:** setup only adds keys. Empty `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in
   the app's `.secrets` file and rerun `scripts/generate-secrets.sh`, which generates a new key and
   rebuilds the entry. For Utantill, also delete its entry from `.secrets/storage.env`: the script

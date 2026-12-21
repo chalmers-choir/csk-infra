@@ -79,20 +79,24 @@ class SharedDev(unittest.TestCase):
         with self.assertRaises(SystemExit):
             update('postgres-dev', old, data)
 
-    def test_receipt_origin_upgrade(self):
+    def test_bucket_origin_upgrade(self):
         update = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['shared_update']
-        old = dict(Env=[dict(name='STORAGE_BUCKETS', value='klokkylen,key,secret other,key,secret')])
-        origin = 'https://dev-klokkylen.chalmerssangkor.se'
+
         def payload(entry):
-            return dict(stackFileContent='new routes',
-                        env=[dict(name='STORAGE_BUCKETS', value=entry + ' other,key,secret')])
-        desired = payload('klokkylen,key,secret,' + origin)
-        self.assertEqual(update('storage-dev', old, desired), desired)
-        self.assertIsNone(update('storage-dev', dict(Env=desired['env']), desired))
-        for bad in ('klokkylen,new,secret,' + origin, 'klokkylen,key,secret,https://other.example',
-                    'klokkylen,key,secret,' + origin + ',https://other.example'):
-            with self.assertRaises(SystemExit):
-                update('storage-dev', old, payload(bad))
+            return dict(stackFileContent='new routes', env=[dict(name='STORAGE_BUCKETS', value=entry)])
+
+        for name, app in APPS.items():
+            with self.subTest(app=name):
+                entry = f'{name},key,secret'
+                old = dict(Env=payload(entry)['env'])
+                origin = 'https://' + app.host
+                desired = payload(entry + ',' + origin)
+                self.assertEqual(update('storage-dev', old, desired), desired)
+                self.assertIsNone(update('storage-dev', dict(Env=desired['env']), desired))
+                for bad in (f'{name},new,secret,{origin}', entry + ',https://other.example',
+                            entry + ',' + origin + ',https://other.example'):
+                    with self.assertRaises(SystemExit):
+                        update('storage-dev', old, payload(bad))
 
     def test_token_status(self):
         check = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['token_status']
@@ -224,20 +228,21 @@ class SharedDev(unittest.TestCase):
                     if name == 'storage-dev':
                         self.assertIn('traefik_proxy', model['networks'])
                         labels = services['garage']['labels']
-                        self.assertEqual(labels['traefik.http.routers.storage-dev.rule'],
-                                         'Host(`dev-s3.chalmerssangkor.se`) && '
-                                         '(PathPrefix(`/chalmers-sangkor/`) || PathPrefix(`/klokkylen/`))')
-                        self.assertEqual(labels['traefik.http.routers.storage-dev-receipts.rule'],
-                                         'Host(`dev-s3.chalmerssangkor.se`) && PathPrefix(`/klokkylen/pending/`) && Method(`PUT`)')
-                        self.assertEqual(labels['traefik.http.middlewares.storage-dev-receipts.buffering.maxRequestBodyBytes'], '150000')
+                        host = 'Host(`dev-s3.chalmerssangkor.se`)'
+                        self.assertEqual(labels['traefik.http.routers.storage-dev.rule'], host)
+                        router = 'traefik.http.routers.storage-dev-uploads.'
+                        self.assertEqual(labels[router + 'rule'], host + ' && (Method(`PUT`) || Method(`POST`))')
+                        self.assertEqual(labels[router + 'middlewares'], 'storage-dev-uploads')
+                        self.assertEqual(labels['traefik.http.middlewares.storage-dev-uploads.buffering.maxRequestBodyBytes'],
+                                         '100000000')
                         origins = {parts[0]: parts[3:] for parts in
                                    (entry.split(',') for entry in values['STORAGE_BUCKETS'].split())}
-                        self.assertEqual({k: v for k, v in origins.items() if v}, {
-                            'klokkylen': ['https://dev-klokkylen.chalmerssangkor.se'],
-                            'chalmers-sangkor': ['https://dev.chalmerssangkor.se']})
+                        self.assertEqual(origins, {key: ['https://' + app.host] for key, app in APPS.items()})
                         self.assertIn('csk-dev-garage', services['garage']['networks']['database']['aliases'])
-                    if name == 'klokkylen-dev':
-                        self.assertEqual(services['api']['environment']['S3_ENDPOINT'], 'https://dev-s3.chalmerssangkor.se')
+                    if 'RepositoryURL' in payload:
+                        endpoints = [service['environment']['S3_ENDPOINT'] for service in services.values()
+                                     if 'S3_ENDPOINT' in service.get('environment', {})]
+                        self.assertEqual(set(endpoints), {'https://dev-s3.chalmerssangkor.se'})
                     if name == 'csk-hub-dev':
                         self.assertEqual(services['api']['image'], services['migrate']['image'])
                         self.assertIn('csk-hub-web:', services['web']['image'])

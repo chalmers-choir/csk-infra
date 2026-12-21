@@ -42,13 +42,13 @@ services:
       - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.entrypoints=websecure
       - traefik.http.routers.${TRAEFIK_ROUTER:-storage}.tls.certresolver=letsencrypt
       - traefik.http.services.${TRAEFIK_ROUTER:-storage}.loadbalancer.server.port=3900
-      # Limit receipt staging PUTs without buffering previews or other applications' uploads.
-      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.rule=Host(`${S3_HOST:?Set S3 host}`) && PathPrefix(`/klokkylen/pending/`) && Method(`PUT`)
-      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.priority=200
-      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.entrypoints=websecure
-      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.tls.certresolver=letsencrypt
-      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-receipts.middlewares=${TRAEFIK_ROUTER:-storage}-receipts
-      - traefik.http.middlewares.${TRAEFIK_ROUTER:-storage}-receipts.buffering.maxRequestBodyBytes=150000
+      # Cap upload requests at 100 MB. Downloads and preflight requests bypass buffering.
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-uploads.rule=Host(`${S3_HOST:?Set S3 host}`) && (Method(`PUT`) || Method(`POST`))
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-uploads.priority=200
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-uploads.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-uploads.tls.certresolver=letsencrypt
+      - traefik.http.routers.${TRAEFIK_ROUTER:-storage}-uploads.middlewares=${TRAEFIK_ROUTER:-storage}-uploads
+      - traefik.http.middlewares.${TRAEFIK_ROUTER:-storage}-uploads.buffering.maxRequestBodyBytes=100000000
 
   setup:
     logging: *logging

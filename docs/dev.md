@@ -68,19 +68,19 @@ and merge their credentials, then provision the other four apps. Omit app argume
 to process all five. Existing app stacks are kept. Use [plan and apply](secrets-cli.md)
 to update credentials on already provisioned stacks.
 
-## Receipt uploads
+## Shared S3 endpoint
 
-The website and Klokkylen use `https://dev-s3.chalmerssangkor.se` for signed URLs.
-Traefik routes only `/chalmers-sangkor/` and `/klokkylen/` to Garage. Each bucket allows
-only its own origin, respectively `https://dev.chalmerssangkor.se` and
-`https://dev-klokkylen.chalmerssangkor.se`. Other apps use `http://csk-dev-garage:3900`.
+All dev apps use `https://dev-s3.chalmerssangkor.se`. The same Traefik rules serve
+dev, staging and production. Each private bucket allows browser access from its own
+app's HTTPS origin. The legacy internal alias stays available during the transition.
 
-For an existing installation, run `scripts/wizard-portainer-stack.sh --dev klokkylen`
-from merged main **before** syncing storage variables. The wizard applies the new
-standalone Garage Compose file when adding the Klokkylen origin. An environment-only
-sync reuses the old file. Check the storage setup log, then use
-`scripts/csk portainer plan dev klokkylen-dev` and the [reviewed apply](secrets-cli.md)
-to update the existing API endpoint. Test a receipt upload and preview after sign-in.
+For an existing installation, run `scripts/wizard-portainer-stack.sh --dev` from
+merged main **before** syncing storage variables. The wizard applies the shared
+routes to the standalone Garage stack when adding the app origins. An environment-only
+sync reuses the old Compose file. Verify the storage setup log and the public endpoint
+from the host. Then use [plan and apply](secrets-cli.md) for `dev csk-hub-dev`,
+`dev csk-bookie-dev`, `dev klokkylen-dev` and `dev utantill-dev` to update existing
+endpoints. The website already uses the shared endpoint.
 
 ## Deploy and verify
 

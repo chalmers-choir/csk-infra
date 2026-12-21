@@ -67,8 +67,8 @@ Its server answers as `csk-postgres` only on `csk-staging-database`, so apps nee
 
 - `S3_HOST=staging-s3.chalmerssangkor.se`, `TRAEFIK_ROUTER=storage-staging`
 - its own `GARAGE_RPC_SECRET` and `GARAGE_ADMIN_TOKEN`
-- `STORAGE_BUCKETS` with separate staging keys for all five apps. Only `chalmers-sangkor`
-  allows browser uploads from `https://staging.chalmerssangkor.se`. Its volumes belong to the stack, so they're
+- `STORAGE_BUCKETS` with separate staging keys for all five apps. Each bucket allows
+  only its app's staging origin. Its volumes belong to the stack, so they're
   separate from production's already.
 
 ## Set up each app's staging stack

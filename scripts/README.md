@@ -64,8 +64,8 @@ Two variables are **always rebuilt from the app files**, so both sides of a shar
 
 - **`DATABASES`** in `postgres.env`: one `<database>,<owner password>,<app password>` entry per app,
   from each app's `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD`.
-- **`STORAGE_BUCKETS`** in `storage.env` uses each app's own key. Only Chalmers Sångkör
-  gets a CORS origin, `https://<PUBLIC_HOST>`.
+- **`STORAGE_BUCKETS`** in `storage.env` uses each app's own key and HTTPS origin,
+  `https://<PUBLIC_HOST>`. All apps use the environment's public S3 endpoint.
 
 ### Staging
 
