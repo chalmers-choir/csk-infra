@@ -36,7 +36,7 @@ packaging work and put privileged operations alongside routine checks.
 
 ## Registering a command
 
-The four apps use [@chalmers-choir/maintenance](../maintenance/index.ts).
+The four apps use [@chalmers-choir/maintenance](https://github.com/chalmers-choir/csk-shared/tree/main/packages/maintenance).
 Call `maintenance(appName, target, commands)` and assign its result to `process.exitCode`.
 Use `targetLabel(origin, productionHosts, stagingHost)` for exact hostname matching.
 The package uses Clack on a TTY and line input for `--simple`. Without a TTY or arguments it prints help.
@@ -51,29 +51,13 @@ Keep database queries, host lists and privileged job instructions in each app.
 
 ## Installing and upgrading the shared package
 
-The repository root is a private Bun package installed directly from public GitHub source.
-Use an exact release tag in each app's `package.json`, for example
+Install an exact public npm version in the application package with
+`bun add --exact @chalmers-choir/maintenance@0.1.0`.
+Review version updates and commit the manifest and Bun lockfile together.
+CI and image builds use `bun install --frozen-lockfile`.
 
-```json
-{
-  "dependencies": {
-    "@chalmers-choir/maintenance": "github:chalmers-choir/csk-infra#maintenance-v0.1.0"
-  }
-}
-```
-
-To upgrade, change the tag and run `bun install` from the app's workspace root.
-Bun 1.4.5 records the abbreviated annotated tag object ID and an archive integrity hash in
-`bun.lock`. Check both the tag and its target with
-`git ls-remote https://github.com/chalmers-choir/csk-infra.git 'refs/tags/maintenance-v0.1.0*'`.
-For v0.1.0 the tag ID starts with `0c46cf9` and the `^{}` line shows commit `08d6d8c`.
-Commit both files together. Use `bun install --frozen-lockfile` in CI and image builds.
-
-To release a new version, update the root `package.json` version with the package changes.
-On the reviewed, merged commit, run `bun install --frozen-lockfile` and `bun test maintenance`.
-Create an annotated tag matching that version with `git tag -a maintenance-vX.Y.Z -m "Maintenance CLI vX.Y.Z"`
-and push it with `git push origin refs/tags/maintenance-vX.Y.Z`. Never move or reuse a
-published tag. Release fixes under a new version.
+See [csk-shared](https://github.com/chalmers-choir/csk-shared#releasing-maintenance)
+for library releases. Each application adopts updates through its own release process.
 
 ## Release checklist
 
