@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys one app release: to staging at once, and to production through a reviewed PR. The
+# Deploys one app release: to staging at once, and to production through a checked PR. The
 # "Propose deployment" workflow runs exactly this; in an emergency, run it from your own machine
 # (docs/emergency.md). It opens the same branches, commits and PRs either way.
 #
@@ -75,8 +75,8 @@ trap cleanup EXIT
 git -C "$root" worktree add -q --detach "$work" origin/main
 cd "$work"
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  git config user.name "github-actions[bot]"
-  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+  git config user.name "${BOT_SLUG:-github-actions}[bot]"
+  git config user.email "${BOT_SLUG:-github-actions}[bot]@users.noreply.github.com"
 fi
 
 pin() { # <file>: pins the release's images in a pins file
@@ -112,8 +112,31 @@ guard() {
     echo "Infrastructure changed during deployment. Retry against main." >&2; exit 1;
   }
   [[ ! -e DEPLOYMENT_FREEZE ]] || { echo "Deployment freeze active" >&2; exit 1; }
-  scripts/check-env.sh
-  scripts/check-stacks.sh
+}
+
+# A newly opened PR can have no check runs yet. Require explicit success on this
+# exact commit from GitHub Actions. GitHub also enforces the ruleset at merge.
+merge_checked() {
+  local head result deadline body
+  head=$(git rev-parse HEAD)
+  deadline=$((SECONDS + 600))
+  while :; do
+    result=$(gh api "repos/$repo/commits/$head/check-runs?check_name=stacks&filter=latest" \
+      --jq '[.check_runs[] | select(.app.id == 15368 and .name == "stacks")] |
+        if length == 0 then "pending" elif length != 1 then "ambiguous"
+        else .[0].conclusion // "pending" end')
+    case "$result" in
+      success) break ;;
+      pending)
+        (( SECONDS < deadline )) || { echo "Timed out waiting for stacks on $head" >&2; exit 1; }
+        sleep 5 ;;
+      *) echo "stacks on $head returned $result. Leaving PR open." >&2; exit 1 ;;
+    esac
+  done
+  guard
+  body="Release: $release_url"
+  if $automatic; then body+=$'\n\nCSK-Verify: inline'; fi
+  gh pr merge "$branch" -R "$repo" --match-head-commit "$head" --squash --delete-branch --body "$body"
 }
 
 verify_live() {
@@ -159,10 +182,7 @@ else
         guard
         git push -q -f origin "$branch"
         open_pr "$branch" "$work/staging-body.md" "Deploy $app $version to staging"
-        if ! gh pr merge "$branch" --match-head-commit "$(git rev-parse HEAD)" -R "$repo" --squash --delete-branch; then
-          echo "Couldn't merge the staging PR for $app $version; merge it by hand. main's rules may require a review." >&2
-          exit 1
-        fi
+        merge_checked
         note "Staging: $app ${current:-nothing} → $version."
         # The production PR starts from main as it is now, staging change included.
         git fetch -q origin main
@@ -241,7 +261,7 @@ esac
   echo "- **Variables:** $variables"
   echo "- **Configuration:** read the release notes for new or changed environment variables, and add them to the Portainer stack *before* merging."
   echo
-  echo "Merging deploys on Portainer's next poll. Merge at a quiet time, then check the stack ([docs/releases.md]($server/$repo/blob/main/docs/releases.md))."
+  echo "Merging deploys on Portainer's next poll. See [deployment policy]($server/$repo/blob/main/docs/deployment-policy.md)."
 } >"$work/production-body.md"
 
 if $dry_run; then
@@ -257,9 +277,8 @@ open_pr "$branch" "$work/production-body.md" "Deploy $app $version"
 
 if $automatic && [[ " ${ENABLED_APPS:-} " == *" $app "* ]]; then
   guard
-  scripts/check-deployment.sh staging "$app"
-  guard
-  gh pr merge "$branch" -R "$repo" --match-head-commit "$(git rev-parse HEAD)" --squash --delete-branch
+  verify_live staging
+  merge_checked
   git fetch -q origin main
   git switch -q --detach origin/main
   verify_live production

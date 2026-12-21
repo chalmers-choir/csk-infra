@@ -14,7 +14,7 @@ setup or renewal across all five app repositories. The manual steps below cover 
 
 Lets an app's published release start this repository's *Propose deployment* workflow
 ([releases.md](releases.md#the-flow)). It can't push code or merge PRs: this repository's workflow
-opens the PR with its own `GITHUB_TOKEN`.
+uses the [release App](deployment-policy.md#enablement) to push and merge deployment PRs.
 
 - **Kind:** a fine-grained token. **Resource owner** `chalmers-choir`; repository access *Only
   select repositories* → `csk-infra`; permissions *Actions: Read and write*, nothing else. If the

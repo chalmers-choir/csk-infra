@@ -1,19 +1,10 @@
-# After a deployment, waits for each changed stack to serve the release its pins file names, loads
-# its front page, and comments the result on the PR that deployed it (scripts/check-deployment.sh).
-#
-# A production deployment is a person merging a PR, which pushes to main. Staging's PRs are merged
-# by the Propose deployment workflow with GITHUB_TOKEN, and those pushes start no workflows, so
-# staging is checked when that workflow finishes instead. Run it by hand from the Actions tab.
-
+# Manual merges and operator checks. Automatic merges verify the exact pins inline.
 name: Check deployment
 
 on:
   push:
     branches: [main]
     paths: ["production/*/compose.yml", "staging/*/compose.yml"]
-  workflow_run:
-    workflows: [Propose deployment]
-    types: [completed]
   workflow_dispatch:
     inputs:
       environment:
@@ -32,7 +23,10 @@ jobs:
   stacks:
     name: Stacks to check
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.sender.type != 'Bot' ||
+      !contains(github.event.head_commit.message, 'CSK-Verify: inline')
     outputs:
       stacks: ${{ steps.changed.outputs.stacks }}
     steps:
@@ -47,14 +41,11 @@ jobs:
           BEFORE: ${{ github.event.before }}
           ENVIRONMENT: ${{ inputs.environment }}
           APP: ${{ inputs.app }}
-          # When Propose deployment started, so only staging commits it made count.
-          SINCE: ${{ github.event.workflow_run.run_started_at }}
         run: |
           set -euo pipefail
           case "$EVENT" in
             workflow_dispatch) files="$ENVIRONMENT/$APP/compose.yml" ;;
             push) files="$(git diff --name-only "$BEFORE" HEAD -- 'production/*/compose.yml' 'staging/*/compose.yml')" ;;
-            workflow_run) files="$(git log --since="$SINCE" --name-only --format= -- 'staging/*/compose.yml')" ;;
           esac
           # [{"environment":"production","app":"csk-hub"}, …]
           stacks="$(printf '%s\n' "$files" | sort -u | awk -F/ 'NF == 3 { print $1 "\t" $2 }' |
@@ -99,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           # The PR that last changed this pins file.
-          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$ENVIRONMENT/$APP/compose.yml&sha=main&per_page=1" -q '.[0].sha')"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$ENVIRONMENT/$APP/compose.yml&sha=$GITHUB_SHA&per_page=1" -q '.[0].sha')"
           pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].number // empty')"
           [ -n "$pr" ] || { echo "No PR for $commit; not commenting."; exit 0; }
           if [ "$OUTCOME" = success ]; then mark="✅"; else mark="❌"; fi

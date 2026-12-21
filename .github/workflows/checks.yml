@@ -1,48 +1,64 @@
-# Runs on every pull request and on main: checks that each stack's Compose files are valid and name
-# the same variables as its stack.env.example, and that the scripts pass shellcheck. Each step is a
-# script that runs the same locally.
-
 name: Checks
-
 on:
   pull_request:
-  push:
     branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: infra-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
+  # Always report this required check, including on pin-only and documentation PRs.
   stacks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Variables match each stack.env.example
-        run: scripts/check-env.sh
+      - name: Select tests from the complete PR diff
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" > "$RUNNER_TEMP/changed"
+          python3 scripts/check_scope.py < "$RUNNER_TEMP/changed" >> "$GITHUB_OUTPUT"
 
-      - name: Compose files are valid, merged and on their own
-        run: scripts/check-stacks.sh
+      - run: scripts/check-env.sh
+      - run: scripts/check-stacks.sh
+      - run: python3 scripts/check-secrets.py
 
-      - name: Reject plaintext and check SOPS recipients
-        run: python3 scripts/check-secrets.py
+      - uses: actions/cache@v5
+        if: steps.scope.outputs.tools == 'true'
+        id: tools
+        with:
+          path: ${{ runner.temp }}/tools
+          key: ${{ runner.os }}-${{ runner.arch }}-sops-3.13.3-age-1.4.0
 
       - name: Install SOPS and age for synthetic tests
+        if: steps.scope.outputs.tools == 'true' && steps.tools.outputs.cache-hit != 'true'
         run: |
+          export GOBIN="$RUNNER_TEMP/tools"
           go install github.com/getsops/sops/v3/cmd/sops@v3.13.3
           go install filippo.io/age/cmd/age-keygen@v1.4.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: Secrets CLI offline tests
+      - if: steps.scope.outputs.tools == 'true'
+        run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+
+      - if: steps.scope.outputs.secrets_tests == 'true'
         run: python3 scripts/test_csk.py
-
-      - name: Shared dev bootstrap and deployment tests
+      - if: steps.scope.outputs.dev == 'true'
         run: python3 scripts/test_dev.py
-
-      - run: python3 scripts/test_release.py
-      - run: python3 scripts/test_promotion.py
-
-      - name: Scripts pass shellcheck
+      - if: steps.scope.outputs.release == 'true'
+        run: |
+          python3 scripts/test_release.py
+          python3 scripts/test_promotion.py
+      - if: steps.scope.outputs.shell == 'true'
         run: shellcheck scripts/*.sh
+      - if: steps.scope.outputs.all == 'true'
+        run: python3 scripts/test_check_scope.py

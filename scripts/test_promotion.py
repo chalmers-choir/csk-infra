@@ -50,6 +50,7 @@ class Promotion(unittest.TestCase):
             stub(infra/'scripts/check-deployment.sh', 'test "$1" != "$FAIL_STAGE"')
             stub(tmp/'gh', """
 case "$*" in
+ "api repos/"*/check-runs*) echo "$CHECK" ;;
  "api repos/"*/releases/tags/*) echo "$RELEASE_JSON" ;;
  "pr merge "*) git push -q origin HEAD:main ;;
  "pr create "*) echo created ;;
@@ -63,7 +64,7 @@ esac
             save(app)
             git(app,'tag','v0.0.1')
 
-            def deploy(version, fail='', migrations='no'):
+            def deploy(version, fail='', migrations='no', check='success'):
                 if not git(app,'tag','-l','v'+version):
                     (app/'VERSION').write_text(version)
                     save(app)
@@ -74,11 +75,14 @@ esac
                 return subprocess.run(['scripts/deploy-release.sh','--app','utantill','--version',version,
                     '--release-url',url,'--migrations',migrations,image], cwd=infra, capture_output=True,
                     env=dict(env, RELEASE_SHA=git(app,'rev-parse','v'+version), FAIL_STAGE=fail,
-                             RELEASE_JSON=release))
+                             CHECK=check, RELEASE_JSON=release))
 
             def verify(stage, version):
                 self.assertIn(':'+version+'@', git(tmp/'remote','show','main:'+stage+'/utantill/compose.yml'))
 
+            for check in ('failure', 'cancelled', 'skipped', 'ambiguous'):
+                self.assertNotEqual(deploy('0.1.0-rc.1', check=check).returncode, 0)
+                verify('staging', '0.0.1')
             result = deploy('0.1.0-rc.1')
             self.assertEqual(result.returncode,0,result.stderr)
             verify('staging','0.1.0-rc.1')

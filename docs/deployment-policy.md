@@ -9,15 +9,38 @@ files with both running pins so skipped releases cannot conceal changes.
 
 ## Enablement
 
-Keep AUTO_PROMOTE_APPS unset during rollout. Configure it as a space-separated
-repository variable, initially just csk-hub, after checking a candidate and a stable
-release through staging. Add other applications only after verifying their runtime
-contract. Allow Actions to create PRs. Protect main against direct pushes and require
-up-to-date PRs without bypassing reviews or required checks. Bot-authored pushes
-do not start ordinary push CI. The same run validates Compose and environment names,
-checks the PR head before merging and verifies live services after each merge.
-If repository rules require additional checks, use a scoped GitHub App for PRs
-before enabling automatic merges. Never use admin override.
+1. Create a private [organization GitHub App](https://github.com/organizations/chalmers-choir/settings/apps/new).
+   Give it a unique name, use the infra repository URL for its homepage, disable webhooks
+   and select only this account. Under repository permissions grant Contents and Pull requests
+   read/write, Checks read-only. Leave other optional permissions off.
+2. Install on **csk-infra only**. Generate a private key and store the entire PEM in the
+   [Actions repository secret](https://github.com/chalmers-choir/csk-infra/settings/secrets/actions)
+   `CSK_RELEASE_APP_PRIVATE_KEY`. Store the Client ID in the
+   [Actions repository variable](https://github.com/chalmers-choir/csk-infra/settings/variables/actions)
+   `CSK_RELEASE_APP_CLIENT_ID`. Keep private keys out of the repository. Rotate by testing
+   a replacement before revoking the old key.
+3. The Propose deployment workflow tests token creation and access on changes to that
+   workflow on main. To repeat it manually select **check_only** on main. Normal
+   dispatches require version, images and release URL. Git pushes and PR operations
+   use the same repository-scoped installation token. There is no fallback token.
+4. Target main with an active ruleset requiring a squash PR and the GitHub Actions
+   `stacks` check on an up-to-date branch. Block deletion and force pushes. Use zero
+   mandatory reviewers and no bypass actors. The bot waits up to ten minutes for a
+   successful check on the exact head and rechecks main before requesting a merge.
+   Retry from the latest main after a race or failed check.
+5. `AUTO_PROMOTE_APPS` is a space-separated repository variable. Start with
+   `csk-hub` only. Remove an app to restore manual production merges. Cancel in-flight
+   runs as needed. Other apps still receive production PRs after staging verification.
+
+## Checks
+
+Every PR to main reports stacks, including pin-only changes. Compose validation,
+environment checks and plaintext detection always run. The changed paths determine
+which test suites and linters run. SOPS and age are cached for dev and secrets tests.
+Automatic deploys verify live pins inline. Their squash commit carries
+`CSK-Verify: inline` so the push verifier can skip duplicate work on bot merges.
+Manual merges retain push verification and PR feedback. Operators can rerun
+**Check deployment** for any stack.
 
 ## Gates and exceptions
 

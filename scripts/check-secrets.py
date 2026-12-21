@@ -19,6 +19,8 @@ def check_index():
         if '.secrets' in path.split('/') or path.endswith('.agekey'):
             sys.exit('Refusing plaintext or private key file')
         raw = staged(path)
+        if re.search(rb'-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----', raw):
+            sys.exit('Refusing private key material')
         if b'AGE-SECRET-' + b'KEY-' in raw:
             sys.exit('Refusing age private key')
         if path.startswith('secrets/'):
