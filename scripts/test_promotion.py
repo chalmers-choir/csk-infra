@@ -50,7 +50,7 @@ class Promotion(unittest.TestCase):
             stub(infra/'scripts/check-deployment.sh', 'test "$1" != "$FAIL_STAGE"')
             stub(tmp/'gh', """
 case "$*" in
- "api repos/"*/check-runs"?check_name=required&filter=latest"*) echo "$CHECK" ;;
+ "api repos/"*/check-runs"?check_name=stacks&filter=latest"*) echo "$CHECK" ;;
  "api repos/"*/releases/tags/*) echo "$RELEASE_JSON" ;;
  "pr merge "*) git push -q origin HEAD:main ;;
  "pr create "*) echo created ;;

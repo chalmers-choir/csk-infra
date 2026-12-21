@@ -121,16 +121,16 @@ merge_checked() {
   head=$(git rev-parse HEAD)
   deadline=$((SECONDS + 600))
   while :; do
-    result=$(gh api "repos/$repo/commits/$head/check-runs?check_name=required&filter=latest" \
-      --jq '[.check_runs[] | select(.app.id == 15368 and .name == "required")] |
+    result=$(gh api "repos/$repo/commits/$head/check-runs?check_name=stacks&filter=latest" \
+      --jq '[.check_runs[] | select(.app.id == 15368 and .name == "stacks")] |
         if length == 0 then "pending" elif length != 1 then "ambiguous"
         else .[0].conclusion // "pending" end')
     case "$result" in
       success) break ;;
       pending)
-        (( SECONDS < deadline )) || { echo "Timed out waiting for required on $head" >&2; exit 1; }
+        (( SECONDS < deadline )) || { echo "Timed out waiting for stacks on $head" >&2; exit 1; }
         sleep 5 ;;
-      *) echo "required on $head returned $result. Leaving PR open." >&2; exit 1 ;;
+      *) echo "stacks on $head returned $result. Leaving PR open." >&2; exit 1 ;;
     esac
   done
   guard
