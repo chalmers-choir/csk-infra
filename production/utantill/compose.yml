@@ -7,6 +7,10 @@
 
 services:
   migrate:
+    environment:
+      ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
   app:
+    environment:
+      ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45

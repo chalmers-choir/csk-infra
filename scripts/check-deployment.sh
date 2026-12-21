@@ -74,9 +74,9 @@ while :; do
   version="$(jq -r '.version // empty' <<< "$body" 2>/dev/null || true)"
   seen="$code ${version:-no version}"
   [ "$seen" != "$last" ] && echo "  /api/health: $seen" && last="$seen"
-  if [[ "$code" == 200 && "$version" == "$expected" ]]; then
+  if [[ "$code" == 200 && "$version" == "$expected" ]] && jq -e '.status == "ok"' <<<"$body" >/dev/null; then
     case "$environment/$app/$expected" in
-      dev/csk-hub/dev-*|dev/csk-bookie/dev-*|dev/klokkylen/dev-*)
+      */csk-hub/*|*/csk-bookie/*|*/klokkylen/*)
         marker="$(curl -fsS --max-time 5 "https://$host/build-version.txt" || true)"
         [[ "$marker" == "$expected" ]] && break
         last="web marker ${marker:-unavailable}" ;;

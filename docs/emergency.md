@@ -60,3 +60,14 @@ and the images from GitHub. With GitHub down, nothing can deploy through this pa
 running stack anyway, edit it in Portainer's web editor as a one-off, write down what you changed,
 and bring this repository in line once GitHub is back: Portainer's next poll would otherwise undo
 your edit.
+
+## Hotfix when staging is ahead
+
+Keep staging intact. Fork the base stack as an isolated temporary stack with a
+separate host, network, database, secrets and disabled external delivery. Apply
+the hotfix digest set and migrate a disposable representative backup. Record
+migration exit status, /api/health status and version, separate web marker,
+home page and app smoke results on a manually reviewed production PR with those
+exact digests. Stop if isolation or verification is unavailable. Remove the
+temporary stack after verification. Follow [deployment policy](deployment-policy.md)
+for production checks and rollback.

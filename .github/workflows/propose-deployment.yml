@@ -1,20 +1,3 @@
-# Deploys one app's release: to staging automatically, and to production through a reviewed PR.
-#
-# Each app's "Propose deployment" workflow runs this when a GitHub Release is published, passing
-# the image references from the release notes. It can also be run by hand from the Actions tab.
-# The release's version decides where it goes (docs/releases.md):
-#
-#   0.3.0-rc.1, 0.3.0-beta.2   a test release: staging only
-#   0.3.0                      a real release: staging, and a deployment PR for production
-#
-# Staging: if the version is newer than the one staging/<app>/compose.yml pins, it pins the release
-# there and merges that change itself, so Portainer's staging stack deploys it on its next poll.
-# Staging never moves back: a hotfix 0.3.1 released while staging runs 0.4.0-rc.1 updates
-# production only. Production: it only proposes; merging the PR is what deploys. It edits nothing
-# but the named app's own image references in its pins files (scripts/pin-release.sh).
-#
-# All of it is scripts/deploy-release.sh, which runs the same from a laptop (docs/emergency.md).
-
 name: Propose deployment
 
 on:
@@ -34,6 +17,9 @@ on:
       release_url:
         description: Link to the GitHub Release
         required: true
+      sha:
+        description: Merged release commit. Required for automatic promotion.
+        type: string
       migrations:
         description: Whether the release adds database migrations (yes, no or unknown)
         default: unknown
@@ -48,12 +34,15 @@ permissions:
 
 jobs:
   propose:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
       - name: Deploy to staging, propose production
         env:
+          RELEASE_SHA: ${{ inputs.sha }}
+          ENABLED_APPS: ${{ vars.AUTO_PROMOTE_APPS }}
           GH_TOKEN: ${{ github.token }}
           APP: ${{ inputs.app }}
           VERSION: ${{ inputs.version }}

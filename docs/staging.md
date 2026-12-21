@@ -115,3 +115,10 @@ its next poll.
 To put an older version back on staging, change the pins in `staging/<app>/compose.yml` by hand in
 a PR: the workflow only ever moves staging forward. If the workflow couldn't merge its PR (it says
 so in the run), merge that PR by hand.
+
+## Release verification
+
+Each overlay assigns ENVIRONMENT at runtime. Hub 0.5 rejects staging, so its
+first automated VERSION upgrade writes this override together with its image pins.
+Run scripts/check-deployment.sh staging APP to reproduce health and web checks.
+See [deployment policy](deployment-policy.md) for the additional promotion gates.
