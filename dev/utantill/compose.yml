@@ -1,0 +1,8 @@
+# Bootstrap pins. Deployments update these references on the dev branch.
+services:
+  migrate:
+    image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
+    mem_limit: 512m
+  app:
+    image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
+    mem_limit: 512m
