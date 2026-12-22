@@ -75,7 +75,13 @@ Manual merges retain push verification and PR feedback. Operators can rerun
    migrations before startup. Reverting image pins does not undo schema changes.
 4. Check the version is still current, wait for green checks and merge manually.
    Wait for Portainer and **Check deployment** to confirm staging. Prereleases end here.
-5. For a stable release, rerun the original SHA-backed **Propose deployment** run
-   after staging is healthy. It verifies the staged digests and live deployment
-   before opening the production PR. Review any outstanding production changes,
-   prepare production settings and backups, then merge and verify production.
+5. For stable releases, **Check deployment** automatically opens a production PR
+   after a successful staging push check. Review the changes, prepare production
+   settings and backups, then merge manually and verify production.
+
+The release bot records the release SHA and migration status in a hidden comment
+in the staging PR description. Keep that comment when editing the description.
+Only the merged staging PR from the bot can trigger this continuation. It checks
+the release and staged pins again and never merges production, even for apps
+with automatic promotion enabled. If verification fails, fix the cause and rerun
+the original **Check deployment** push run. A standalone manual check only verifies.

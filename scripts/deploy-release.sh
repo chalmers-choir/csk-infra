@@ -109,6 +109,12 @@ if [[ "$migrations" != no ]]; then
   review="- Release migration status: $migrations."${review:+$'\n'$review}
 fi
 
+continuing=${CONTINUE_STAGING:-false}
+if $continuing; then
+  $automatic && $real || exit 1
+  review="- Staging required manual review."${review:+$'\n'$review}
+fi
+
 review_instructions() {
   [[ -n "$review" ]] || return 0
   echo
@@ -118,7 +124,12 @@ review_instructions() {
   echo "Check SQL, backups and rollback compatibility. Update stack configuration and Portainer variables before merging."
   echo "See [deployment policy]($server/$repo/blob/main/docs/deployment-policy.md)."
   if [[ "$1" == staging ]] && $real; then
-    echo "After staging is healthy, repeat this deployment request to propose production."
+    if $automatic; then
+      echo "After merge, Check deployment verifies staging and opens a production PR for manual review."
+      echo "<!-- CSK-Continue: $RELEASE_SHA $migrations -->"
+    else
+      echo "After staging is healthy, repeat this deployment request to propose production."
+    fi
   fi
 }
 
@@ -165,7 +176,13 @@ verify_live() {
 
 [[ ! -e DEPLOYMENT_FREEZE ]] || { echo "Deployment freeze active" >&2; exit 1; }
 staging_file="staging/$app/compose.yml"
-if [ ! -f "$staging_file" ]; then
+if $continuing; then
+  # Never write staging on a retry. verify_live below also checks the exact pins.
+  git diff --exit-code "$GITHUB_SHA" HEAD -- "$staging_file" || {
+    echo "Staging changed since verification. Stopping." >&2
+    exit 1
+  }
+elif [ ! -f "$staging_file" ]; then
   notice "$app has no staging stack ($staging_file) yet; skipping staging."
 else
   current="$("$scripts/pin-release.sh" --current "$staging_file" "$app")"
@@ -297,7 +314,18 @@ fi
 git switch -q -C "$branch"
 created+=("$branch")
 git commit -qam "Deploy $app $version" -m "Release: $release_url"
-git push -q -f origin "$branch"
+if $continuing; then
+  guard
+  existing=$(gh pr list -R "$repo" --head "$branch" --base main --state open --json url -q '.[0].url // empty')
+  if [[ -n "$existing" ]]; then
+    notice "Keeping existing production PR $existing."
+    exit 0
+  fi
+  # A retry must never replace operator commits on a production branch.
+  git push -q --force-with-lease="refs/heads/$branch:" origin "$branch"
+else
+  git push -q -f origin "$branch"
+fi
 open_pr "$branch" "$work/production-body.md" "Deploy $app $version"
 
 if [[ -n "$review" ]]; then

@@ -8,8 +8,8 @@ for prereleases. Stable versions including 0.x get a production PR after verific
 [Deployment policy](deployment-policy.md) governs automatic merge, live verification,
 freezes, concurrent releases, migrations and staging-ahead exceptions.
 
-For migrations and configuration changes, [merge staging manually and resume
-promotion](deployment-policy.md#deploying-changes-that-need-review).
+For migrations and configuration changes, [merge staging manually and wait for
+the production PR](deployment-policy.md#deploying-changes-that-need-review).
 Use the original infra run for retries. An identical deployment repeats verification.
 Manual dispatch without SHA is the legacy operator path and requires manual
 production review. Check staging explicitly before merging that PR.

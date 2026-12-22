@@ -34,7 +34,7 @@ class Promotion(unittest.TestCase):
             for repo in (app, infra):
                 git(repo, 'init', '-qb', 'main')
             (infra/'scripts').mkdir()
-            for script in ['deploy-release', 'verify-release', 'pin-release', 'version-newer']:
+            for script in ['deploy-release', 'deploy-release-continue', 'verify-release', 'pin-release', 'version-newer']:
                 shutil.copy(ROOT/'scripts'/(script+'.sh'), infra/'scripts')
             for stage in ('production', 'staging'):
                 file = infra/stage/'utantill/compose.yml'
@@ -52,6 +52,8 @@ class Promotion(unittest.TestCase):
 case "$*" in
  "api repos/"*/check-runs"?check_name=stacks&filter=latest"*) echo "$CHECK" ;;
  "api repos/"*/releases/tags/*) echo "$RELEASE_JSON" ;;
+ "api repos/"*/pulls) printf %s "$PULLS" ;;
+ "pr list "*) echo "$EXISTING" ;;
  "pr merge "*) git push -q origin HEAD:main ;;
  "pr create "*) while [ "$1" != "--body-file" ]; do shift; done; cat "$2" ;;
  *) exit 1 ;;
@@ -103,6 +105,7 @@ esac
                 self.assertIn(b'Manual merge required', result.stdout)
                 self.assertIn(reason, result.stdout)
                 verify('production', '0.1.0')
+                return result.stdout.decode()
 
             invalid = deploy('0.1.1', migrations='yes', sha='0'*40)
             self.assertNotEqual(invalid.returncode, 0)
@@ -110,21 +113,50 @@ esac
             review('0.1.1', b'migration status: yes', 'yes')
             review('0.1.2', b'migration status: unknown', 'unknown')
             example.write_text('# New comment\nPORT=81\n')
-            review('0.1.3', b'Configuration changes since staging')
+            body = review('0.1.3', b'Configuration changes since staging')
             verify('staging', '0.1.0')
             self.assertFalse(git(tmp/'remote', 'branch', '--list', 'deploy/utantill-0.1.3'))
 
-            # Simulate an operator merging staging, then repeat the dispatch.
-            git(tmp/'remote', 'branch', '-f', 'main', 'deploy-staging/utantill-0.1.3')
-            self.assertNotEqual(deploy('0.1.3', fail='staging').returncode, 0)
-            review('0.1.3', b'Configuration changes since production')
-            self.assertTrue(git(tmp/'remote', 'branch', '--list', 'deploy/utantill-0.1.3'))
+            # Simulate the staging merge and the successful push check.
+            branch = 'deploy-staging/utantill-0.1.3'
+            git(tmp/'remote', 'branch', '-f', 'main', branch)
+            git(infra, 'fetch', '-q', 'origin', 'main')
+            git(infra, 'switch', '-q', '--detach', 'origin/main')
+            commit = git(infra, 'rev-parse', 'HEAD')
+            image = (infra/'staging/utantill/compose.yml').read_text().split()[1]
+            release = dict(draft=False, body='- `'+image+'`',
+                           html_url='https://github.com/chalmers-choir/utantill/releases/tag/v0.1.3')
+
+            def resume(fail='', author='release[bot]', existing=''):
+                pull = dict(merge_commit_sha=commit, merged_at='today', body=body,
+                            user=dict(login=author), head=dict(ref=branch), base=dict(ref='main'))
+                return subprocess.run(['scripts/deploy-release-continue.sh', 'utantill'],
+                    cwd=infra, capture_output=True, env=dict(env, GITHUB_SHA=commit,
+                        BOT_SLUG='release', PULLS=json.dumps([pull]), FAIL_STAGE=fail,
+                        RELEASE_JSON=json.dumps(release), EXISTING=existing))
+
+            production = 'deploy/utantill-0.1.3'
+            self.assertEqual(resume(author='someone').returncode, 0)
+            self.assertNotEqual(resume(fail='staging').returncode, 0)
+            self.assertFalse(git(tmp/'remote', 'branch', '--list', production))
+            result = resume()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b'Configuration changes since production', result.stdout)
+            self.assertIn(b'Manual merge required', result.stdout)
+            self.assertTrue(git(tmp/'remote', 'branch', '--list', production))
+            self.assertIn(b'Keeping existing', resume(existing='pr-url').stdout)
+            verify('production', '0.1.0')
 
             migration = app/'apps/api/drizzle/0001.sql'
             migration.parent.mkdir(parents=True)
             migration.write_text('SELECT 1;\n')
             review('0.1.4-rc.1', b'Migration changes since staging')
             verify('staging', '0.1.3')
+            git(tmp/'remote', 'branch', '-f', 'main', 'deploy-staging/utantill-0.1.4-rc.1')
+            self.assertIn(b'Staging changed', resume().stderr)
+            git(infra, 'switch', '-q', '--detach', 'origin/main')
+            self.assertEqual(resume().stdout, b'')
+            verify('production', '0.1.0')
 
 
 if __name__ == '__main__':

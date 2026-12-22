@@ -79,6 +79,26 @@ jobs:
           set -o pipefail
           scripts/check-deployment.sh "$ENVIRONMENT" "$APP" 2>&1 | tee check.log
 
+      - name: Issue release token for verified staging pushes
+        if: github.event_name == 'push' && matrix.stack.environment == 'staging'
+        id: bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CSK_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CSK_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Propose production for reviewed stable releases
+        if: github.event_name == 'push' && matrix.stack.environment == 'staging'
+        env:
+          APP: ${{ matrix.stack.app }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BOT_SLUG: ${{ steps.bot.outputs.app-slug }}
+        run: |
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
+          scripts/deploy-release-continue.sh "$APP"
+
       - name: Comment on the deployment PR
         if: always() && steps.check.outcome != 'skipped'
         env:
