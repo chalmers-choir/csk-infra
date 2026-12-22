@@ -22,12 +22,24 @@ fetch_tag "$version"
 [[ "$(git -C "$tmp" show "$sha:VERSION")" == "$version" ]]
 path=apps/api/drizzle
 [[ "$app" != chalmers-sangkor ]] || path=drizzle
+# stdout contains only review reasons. A failed comparison must still abort the run.
+check_changes() {
+  local kind=$1
+  shift
+  if git -C "$tmp" diff --exit-code "$@" >/dev/null; then
+    return 0
+  else
+    local status=$?
+    [[ $status == 1 ]] || exit "$status"
+    echo "- $kind changes since $environment $current."
+  fi
+}
+
 for environment in staging production; do
   current=$(scripts/pin-release.sh --current "$environment/$app/compose.yml" "$app")
   [[ "$version" != "$current" ]] || continue
   fetch_tag "$current"
-  if ! git -C "$tmp" diff --quiet "v$current" "$sha" -- "$path" .env.example deploy/.env.example deploy/stack.env.example; then
-    echo "Migration or configuration changes since $environment $current require operator review." >&2
-    exit 1
-  fi
+  check_changes Migration "v$current" "$sha" -- "$path"
+  check_changes Configuration -I '^[[:space:]]*#' "v$current" "$sha" -- \
+    .env.example deploy/.env.example deploy/stack.env.example
 done

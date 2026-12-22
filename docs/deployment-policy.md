@@ -46,10 +46,9 @@ Manual merges retain push verification and PR feedback. Operators can rerun
 
 * Commit a root DEPLOYMENT_FREEZE file to stop new deployments. Cancel in-flight
   jobs before freezing. Remove it by reviewed PR to resume and retry the run.
-* A migration or changed environment example stops automatic deployment. Review SQL,
-  backups and compatibility with the previous app before a manual staging PR.
-  Use expand/contract changes. Destructive migrations need a maintenance window and
-  a tested recovery plan. Compose gates startup on successful migrate completion.
+* The bot opens a PR for manual merge when migrations are reported or unknown,
+  migration files change, or environment examples change beyond full-line comments.
+  Release identity and image checks still have to pass. See the steps below.
 * Verify exact staged pins, database health, version, web marker where separate,
   homepage and any executable scripts/smoke/APP (arguments environment and version).
   A failed check stops promotion. Fix forward or restore known-good pins and recheck.
@@ -60,3 +59,23 @@ Manual merges retain push verification and PR feedback. Operators can rerun
 * If production fails, freeze, inspect Portainer logs and verify schema compatibility
   before reverting. A rollback changes pins through Git, never a tag. Run the
   production check again and record the outcome on the deployment PR.
+
+## Deploying changes that need review
+
+1. Open the staging PR linked in **Propose deployment**. A successful run can mean
+   the PR is ready for review while the deployed version remains unchanged.
+2. For [variable changes](environment.md#adding-changing-or-removing-a-variable),
+   update Compose, stack examples and encrypted values. Apply the required settings
+   in Portainer before merging. Check both stacks when changing shared Compose.
+   Never paste secret values into the PR. Repeating a request can replace commits
+   on an open deployment branch, so merge your edits before retrying.
+3. For migrations, review SQL since the deployed version, verify backups and check
+   compatibility with the previous app. Prefer expand/contract changes. Destructive
+   changes require a maintenance window and tested recovery plan. Compose runs
+   migrations before startup. Reverting image pins does not undo schema changes.
+4. Check the version is still current, wait for green checks and merge manually.
+   Wait for Portainer and **Check deployment** to confirm staging. Prereleases end here.
+5. For a stable release, rerun the original SHA-backed **Propose deployment** run
+   after staging is healthy. It verifies the staged digests and live deployment
+   before opening the production PR. Review any outstanding production changes,
+   prepare production settings and backups, then merge and verify production.
