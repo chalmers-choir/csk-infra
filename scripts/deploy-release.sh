@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys one app release: to staging at once, and to production through a checked PR. The
+# Deploys one app release: to staging through a PR, and to production through a checked PR. The
 # "Propose deployment" workflow runs exactly this; in an emergency, run it from your own machine
 # (docs/emergency.md). It opens the same branches, commits and PRs either way.
 #
@@ -10,7 +10,7 @@
 #   0.3.0                      a real release: staging, and the PR "Deploy <app> <version>"
 #
 # Staging takes the release only if its version is newer than the one staging/<app>/compose.yml pins
-# (scripts/version-newer.sh); it opens "Deploy <app> <version> to staging" and merges it, since main
+# (scripts/version-newer.sh); it opens "Deploy <app> <version> to staging" and merges it unless review is required. Main
 # takes changes only through PRs. Image references are checked by scripts/pin-release.sh.
 #
 # It works in a temporary worktree of origin/main and never touches your checkout. --dry-run makes
@@ -100,11 +100,38 @@ open_pr() {
 
 # ---- Staging ------------------------------------------------------------------------------------
 automatic=false
+review=""
 if [[ -n "${RELEASE_SHA:-}" ]]; then
   automatic=true
-  [[ "$migrations" == no ]] || { echo "Review migrations before deploying" >&2; exit 1; }
-  scripts/verify-release.sh "$app" "$version" "$RELEASE_SHA" "$release_url" "${images[@]}"
+  review=$(scripts/verify-release.sh "$app" "$version" "$RELEASE_SHA" "$release_url" "${images[@]}")
 fi
+if [[ "$migrations" != no ]]; then
+  review="- Release migration status: $migrations."${review:+$'\n'$review}
+fi
+
+continuing=${CONTINUE_STAGING:-false}
+if $continuing; then
+  $automatic && $real || exit 1
+  review="- Staging required manual review."${review:+$'\n'$review}
+fi
+
+review_instructions() {
+  [[ -n "$review" ]] || return 0
+  echo
+  echo "**Manual merge required.**"
+  echo "$review"
+  echo
+  echo "Check SQL, backups and rollback compatibility. Update stack configuration and Portainer variables before merging."
+  echo "See [deployment policy]($server/$repo/blob/main/docs/deployment-policy.md)."
+  if [[ "$1" == staging ]] && $real; then
+    if $automatic; then
+      echo "After merge, Check deployment verifies staging and opens a production PR for manual review."
+      echo "<!-- CSK-Continue: $RELEASE_SHA $migrations -->"
+    else
+      echo "After staging is healthy, repeat this deployment request to propose production."
+    fi
+  fi
+}
 
 guard() {
   git fetch -q origin main
@@ -149,7 +176,13 @@ verify_live() {
 
 [[ ! -e DEPLOYMENT_FREEZE ]] || { echo "Deployment freeze active" >&2; exit 1; }
 staging_file="staging/$app/compose.yml"
-if [ ! -f "$staging_file" ]; then
+if $continuing; then
+  # Never write staging on a retry. verify_live below also checks the exact pins.
+  git diff --exit-code "$GITHUB_SHA" HEAD -- "$staging_file" || {
+    echo "Staging changed since verification. Stopping." >&2
+    exit 1
+  }
+elif [ ! -f "$staging_file" ]; then
   notice "$app has no staging stack ($staging_file) yet; skipping staging."
 else
   current="$("$scripts/pin-release.sh" --current "$staging_file" "$app")"
@@ -166,14 +199,15 @@ else
     else
       branch="deploy-staging/$app-$version"
       {
-        echo "Deploys [$app $version]($release_url) to staging (was ${current:-nothing}). $opened Staging takes every release newer than the one it runs, so this merges itself."
+        echo "Deploys [$app $version]($release_url) to staging (was ${current:-nothing}). $opened"
         echo
-        echo "- **Migrations:** $migrations. Staging applies them on its next poll."
+        review_instructions staging
       } >"$work/staging-body.md"
       if $dry_run; then
-        note "Would push $branch, open and merge \"Deploy $app $version to staging\":"
+        note "Would push $branch, open \"Deploy $app $version to staging\":"
         git diff --stat
         cat "$work/staging-body.md"
+        [[ -z "$review" ]] || exit 0
         git checkout -q -- .
       else
         git switch -q -C "$branch"
@@ -182,6 +216,10 @@ else
         guard
         git push -q -f origin "$branch"
         open_pr "$branch" "$work/staging-body.md" "Deploy $app $version to staging"
+        if [[ -n "$review" ]]; then
+          notice "Staging PR ready for manual review. No deployment performed."
+          exit 0
+        fi
         merge_checked
         note "Staging: $app ${current:-nothing} → $version."
         # The production PR starts from main as it is now, staging change included.
@@ -235,7 +273,7 @@ if [ -n "$app_repo" ] && [ -n "$deployed" ]; then
     added="$(comm -13 <(printf '%s\n' "$old_names") <(printf '%s\n' "$new_names") | code_list)"
     removed="$(comm -23 <(printf '%s\n' "$old_names") <(printf '%s\n' "$new_names") | code_list)"
     if [ -z "$added" ] && [ -z "$removed" ]; then
-      variables="No changes in the app's env examples since v$deployed, the version production runs."
+      variables="No variable name changes in the app's env examples since v$deployed, the version production runs."
     else
       variables="**Changed** in the app's env examples since v$deployed, the version production runs."
       [ -n "$added" ] && variables="$variables Added: $added."
@@ -257,7 +295,11 @@ esac
   echo "$diff"
   echo '```'
   echo
-  echo "- **Migrations:** $migrations_note"
+  if [[ -n "$review" ]]; then
+    review_instructions production
+  else
+    echo "- **Migrations:** $migrations_note"
+  fi
   echo "- **Variables:** $variables"
   echo "- **Configuration:** read the release notes for new or changed environment variables, and add them to the Portainer stack *before* merging."
   echo
@@ -272,10 +314,23 @@ fi
 git switch -q -C "$branch"
 created+=("$branch")
 git commit -qam "Deploy $app $version" -m "Release: $release_url"
-git push -q -f origin "$branch"
+if $continuing; then
+  guard
+  existing=$(gh pr list -R "$repo" --head "$branch" --base main --state open --json url -q '.[0].url // empty')
+  if [[ -n "$existing" ]]; then
+    notice "Keeping existing production PR $existing."
+    exit 0
+  fi
+  # A retry must never replace operator commits on a production branch.
+  git push -q --force-with-lease="refs/heads/$branch:" origin "$branch"
+else
+  git push -q -f origin "$branch"
+fi
 open_pr "$branch" "$work/production-body.md" "Deploy $app $version"
 
-if $automatic && [[ " ${ENABLED_APPS:-} " == *" $app "* ]]; then
+if [[ -n "$review" ]]; then
+  notice "Production PR ready for manual review."
+elif $automatic && [[ " ${ENABLED_APPS:-} " == *" $app "* ]]; then
   guard
   verify_live staging
   merge_checked

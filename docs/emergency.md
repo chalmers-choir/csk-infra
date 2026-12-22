@@ -41,7 +41,9 @@ scripts/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
 - `--migrations` is `yes`, `no` or `unknown`; `request-deployment.sh` works it out for you.
 - It works in a temporary worktree of `origin/main`, so your checkout and its branch don't matter.
 - It applies the same rules as the workflow ([releases.md](releases.md#test-release-or-real-release)):
-  a test release goes to staging only, staging never moves back, and a real release gets a PR.
+  a test release goes to staging only and staging never moves back. With migrations set to
+  `yes` or `unknown`, merge staging manually and repeat the command for a stable release.
+  Without RELEASE_SHA, check environment differences and live staging yourself.
 
 ## Checks
 
