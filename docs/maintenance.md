@@ -9,7 +9,7 @@ application release has been deployed.
 | chalmers-sangkor | app | Health, configuration, database, migration markers, content, cache and owner operations |
 | csk-bookie | api | API health, bookings and performances |
 | klokkylen | api | API health, accounts and catalogue changes |
-| utantill | app | API health, sources and songs |
+| utantill | app | API health, sources and songs, storage use and lost archives |
 
 Run `bun cli.ts`. If the console has trouble redrawing, run `bun cli.ts --simple`.
 Both modes expose the same operations. Use `bun cli.ts --help` for scripted forms.
