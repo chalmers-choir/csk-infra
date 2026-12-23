@@ -57,6 +57,13 @@ class TestCLI(unittest.TestCase):
             return [self.stack] if path == '/api/stacks' else self.stack
         self.fail('Unexpected host')
 
+    def test_logs_stack_is_production_only(self):
+        (self.root / 'infrastructure/logs').mkdir(parents=True)
+        (self.root / 'infrastructure/logs/stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('production')), {'demo', 'logs'})
+        self.assertEqual(set(cli['templates']('staging')), {'demo-staging'})
+        self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
+
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
         config = json.loads(Path(__file__).resolve().parents[1].joinpath('.sops.yaml').read_text())

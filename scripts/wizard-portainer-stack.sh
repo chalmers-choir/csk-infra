@@ -336,6 +336,7 @@ case "$app" in
   postgres) ;;
   storage) host=s3.chalmerssangkor.se
     if [[ "$environment" == staging ]]; then host="staging-$host"; fi ;;
+  logs) host=logs.chalmerssangkor.se ;;
   *) host=$(scripts/check-deployment.sh "$environment" "$app" --print-host) ;;
 esac
 
@@ -387,7 +388,7 @@ additional = []
 if template.relative_to(csk.ROOT).parts[0] == 'base':
     additional.append(csk.ROOT / environment / template.parent.name / 'compose.yml')
 if host:
-    key = 'PUBLIC_HOST' if additional else 'S3_HOST'
+    key = 'PUBLIC_HOST' if additional else {'logs': 'LOGS_HOST'}.get(name, 'S3_HOST')
     csk.check(values.get(key) == host, f'{key} does not match {host}. Review DNS and stack settings.')
     print(f'Public hostname: {host}')
 required = set()
@@ -478,6 +479,10 @@ else
 fi
 if [[ "$app" == storage ]]; then
   step "Follow docs/setup.md §6 and docs/storage.md to check Garage and the buckets."
+  exit 0
+fi
+if [[ "$app" == logs ]]; then
+  step "Follow docs/logs.md → Set it up to check the search page."
   exit 0
 fi
 step "Check that migrate exited with code 0 and the app started."
