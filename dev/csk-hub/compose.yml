@@ -1,8 +1,18 @@
 # Initial pins for shared dev. Subsequent deployments update only the dev branch.
 services:
   migrate:
+    command: ["bun", "/dev-migrate.ts"]
+    configs:
+      - source: dev-migrate
+        target: /dev-migrate.ts
     environment:
       ENVIRONMENT: development
+      # For the reset (dev/migrate.ts). This address only exists on dev's database network.
+      S3_ENDPOINT: http://csk-dev-garage:3900
+      S3_REGION: garage
+      S3_BUCKET: csk-hub
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
     image: ghcr.io/chalmers-choir/csk-hub-api:0.7.5@sha256:910d5e6bc4fb805b75063b3a0a3ff911c67dd9cc269555032e5a391f88fafa7a
     mem_limit: 512m
   api:
@@ -17,3 +27,98 @@ services:
       ENVIRONMENT: development
     image: ghcr.io/chalmers-choir/csk-hub-web:0.7.5@sha256:29e7f6b0440df2ae9df46c74ebf64e874300edc5682ec23db65c89b36ad6220d
     mem_limit: 128m
+
+configs:
+  dev-migrate:
+    content: |
+      // Runs instead of `bun run db:migrate` in every app's migrate container on shared dev. When the
+      // database has migrations from another pull request, or the new version can't update it, everything the
+      // app has stored is deleted and replaced with demo data. dev_images.py puts this file in the dev stacks.
+      import { S3Client, SQL } from "bun";
+
+      const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
+      if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
+
+      const sql = new SQL(DATABASE_URL!, { max: 1 });
+      const bucket = new S3Client();
+
+      function run(script: string) {
+        return Bun.spawnSync(["bun", "run", script], { stdio: ["ignore", "inherit", "inherit"] }).success;
+      }
+
+      /** Whether the database has a migration that this version doesn't. */
+      async function hasLeftovers() {
+        const known = new Set<string>();
+        for await (const file of new Bun.Glob("drizzle/**/*.sql").scan()) {
+          known.add(new Bun.CryptoHasher("sha256").update(await Bun.file(file).bytes()).digest("hex"));
+        }
+        if (known.size === 0) throw new Error("Found no migrations in this version.");
+        const [{ ledger }] = await sql`select to_regclass('drizzle.__drizzle_migrations') as ledger`;
+        if (!ledger) return false;
+        const applied: { hash: string }[] = await sql`select hash from drizzle.__drizzle_migrations`;
+        return applied.some(({ hash }) => !known.has(hash));
+      }
+
+      /** What the last reset left on the schema, or nothing if this script never filled the database. */
+      async function lastReset(): Promise<string | null> {
+        const [{ comment }] = await sql`
+          select obj_description(to_regnamespace('public'), 'pg_namespace') as comment
+        `;
+        return comment?.startsWith("Demo data") ? comment : null;
+      }
+
+      const resetComment = `Demo data $${RESET_REQUEST ?? ""}`.trim();
+
+      /** Why this version needs a new start, or nothing. */
+      async function reasonToReset() {
+        const last = await lastReset();
+        if (!last) return "The database doesn't have the demo data yet";
+        if (RESET_REQUEST && last !== resetComment) return "Someone asked for it";
+        if (await hasLeftovers()) return "The database has migrations that this version doesn't have";
+      }
+
+      async function missingForDemoData() {
+        const { scripts } = await Bun.file("package.json").json();
+        if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
+        const empty = Object.keys(process.env).filter((name) => name.startsWith("DEMO_") && !process.env[name]);
+        if (empty.length) return `$${empty.join(" and ")} must be set`;
+      }
+
+      async function deleteEverything() {
+        // The endpoint only exists on dev's network, so elsewhere this fails before anything is deleted.
+        for (;;) {
+          const { contents = [] } = await bucket.list();
+          if (contents.length === 0) break;
+          await Promise.all(contents.map(({ key }) => bucket.delete(key)));
+        }
+        await sql.begin(async (tx) => {
+          // The postgres stack made the drizzle schema, out of reach for the app's own role. Keep it.
+          const schemas: { name: string }[] = await tx`
+            select nspname as name from pg_namespace
+            where nspname not like 'pg\\_%' and nspname not in ('information_schema', 'drizzle')
+          `;
+          for (const { name } of schemas) await tx`drop schema $${tx(name)} cascade`;
+          await tx`drop table if exists drizzle.__drizzle_migrations`;
+          await tx`create schema public`;
+        });
+      }
+
+      async function startOver(reason: string) {
+        console.log(`$${reason}. Deleting everything and adding demo data.`);
+        await deleteEverything();
+        if (!run("db:migrate")) throw new Error("The migrations fail on an empty database.");
+        if (!run("db:seed:demo")) throw new Error("The demo data could not be added. The next deployment tries again.");
+        await sql.unsafe(`comment on schema public is '$${resetComment.replaceAll("'", "''")}'`);
+      }
+
+      const reason = await reasonToReset();
+      const missing = await missingForDemoData();
+      if (missing) {
+        if (reason) console.warn(`$${reason}, but it can't start over: $${missing}. Keeping the data.`);
+        if (!run("db:migrate")) throw new Error("The migrations failed.");
+      } else if (reason) {
+        await startOver(reason);
+      } else if (!run("db:migrate")) {
+        await startOver("The migrations failed on the existing data");
+      }
+      await sql.close();
