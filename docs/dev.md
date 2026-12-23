@@ -72,7 +72,8 @@ You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](ge
 
    It shows what it will create before it does. It also creates the `dev` branch, the volume and the network
    if they are missing, and offers to save the webhook.
-5. [Create Hub's first admin](setup.md#7-csk-hub), in the `csk-hub-dev` stack.
+5. [Create Hub's first admin](setup.md#7-csk-hub), in the `csk-hub-dev` stack. On dev, the commands also need
+   `--allow-unknown-target` before `--yes`.
 6. Run `scripts/wizard-hub-clients.sh --dev`, and encrypt and merge the result.
 7. Create the rest. Without names, the script goes through every app and keeps those that exist:
 
