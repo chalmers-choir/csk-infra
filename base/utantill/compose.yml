@@ -18,6 +18,8 @@
 # private objects in the utantill bucket on the storage stack (docs/storage.md). Traefik (GUD's
 # reverse proxy, network traefik_proxy) terminates TLS and routes PUBLIC_HOST to it; nothing
 # publishes a host port.
+#
+# These setting names need release 0.0.8 or later. To go back further, also restore the former names.
 
 # Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
@@ -77,11 +79,11 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: *app-url
-      UTANTILL_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
+      APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. utantill.chalmerssangkor.se}
       # Hub sign-in uses the public host for the callback origin.
-      UTANTILL_HUB_ISSUER: ${UTANTILL_HUB_ISSUER:-}
-      UTANTILL_HUB_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
-      UTANTILL_HUB_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
+      OIDC_ISSUER: ${UTANTILL_HUB_ISSUER:-}
+      OIDC_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
       # Source archives: the utantill bucket on the storage stack (docs/storage.md).
       S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
       S3_REGION: garage
@@ -91,12 +93,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:4174/api/health'); if (!r.ok) process.exit(1)"]
-      interval: 10s
-      timeout: 5s
-      start_period: 30s
-      retries: 5
     networks:
       - default
       - database
