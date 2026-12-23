@@ -269,6 +269,24 @@ class TestCLI(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.secrets('decrypt')
 
+    def test_decrypt_skips_a_stack_without_ciphertext(self):
+        def decrypt(*stack):
+            with patch.object(sys, 'argv', ['csk', 'secrets', 'decrypt', *stack]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                cli['main']()
+            return out.getvalue()
+
+        self.publish()
+        self.env.unlink()
+        # Staging has ciphertext, production's stack is new.
+        self.assertIn('not encrypted yet: secrets/production/demo.enc.env', decrypt())
+        self.assertTrue(self.env.exists())
+        with self.assertRaisesRegex(SystemExit, 'Missing demo.enc.env'):
+            decrypt('production', 'demo')
+        self.enc.unlink()
+        with self.assertRaisesRegex(SystemExit, 'Missing demo.enc.env'):
+            decrypt()
+
     def test_environments(self):
         self.publish()
         prod = self.env.with_name('demo.env')

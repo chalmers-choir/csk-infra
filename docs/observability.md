@@ -17,10 +17,12 @@ alone. Their `x-logging` blocks change in a separate PR once this stack runs
 
 ## Set it up
 
-1. Run `scripts/generate-secrets.sh`, which generates the passwords. Then run
-   `scripts/wizard-hub-clients.sh` to create Grafana's client in production Hub. Encrypt
-   `production`, review, commit and merge ([secrets-cli.md](secrets-cli.md)). Without a client,
-   only the local account works.
+1. If `.secrets/` isn't current on your machine, run `scripts/csk secrets decrypt production`.
+   Then run `scripts/generate-secrets.sh`, which generates the passwords, and
+   `scripts/wizard-hub-clients.sh`, which creates Grafana's client in production Hub. Without a
+   client, only the local account works. Encrypt the result with
+   `scripts/csk secrets encrypt production observability`, review, commit and merge
+   ([secrets-cli.md](secrets-cli.md)).
 2. On the host, check that port 24224 on 127.0.0.1 is free, and how much disk and memory is.
    The containers may use up to 2 GB of memory together.
 3. **DNS:** a CNAME `grafana.chalmerssangkor.se → portainer.chs.se`.
