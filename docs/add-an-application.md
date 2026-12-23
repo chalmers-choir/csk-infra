@@ -64,4 +64,4 @@ Then do the same for production.
 
 Follow [Release setup](https://github.com/chalmers-choir/.github/blob/main/docs/release-setup.md#an-application)
 from the step about the token. Add the app to [the addresses](architecture.md#environments) here, and to
-[Grafana's dashboard](observability.md) if there is one.
+[Grafana's dashboard](observability.md#dashboard).
