@@ -1,33 +1,82 @@
 # Deploying without GitHub Actions
 
-Every step the workflows take is a script, so when GitHub Actions is down, out of minutes or
-misbehaving, you can release and deploy from your own machine. The scripts open the same
-branches, commits and PRs as the bot; the only difference you'll see is "Opened by hand" in a PR
-body.
+When GitHub Actions is down or misbehaving, you can release and deploy from your own computer. If GitHub
+itself is down, see [below](#if-github-itself-is-down). For a single failed run, try
+[release recovery](https://github.com/chalmers-choir/.github/blob/main/docs/release-recovery.md) first:
+rerunning is safe, and picks up where the release stopped.
 
-You need `git`, `gh` (`gh auth login`, with write access to the repositories), `docker` with
-`buildx`, `jq` and bash. Every repository here is public, so Actions minutes don't run out in normal
-use; this is for outages.
+You need bash, `git`, `jq`, `docker` with `buildx`, and `gh`, signed in with write access to the
+repositories. Pushing images also needs a login to ghcr.io, which `release-images.sh --help` shows.
 
 ## The whole path, by hand
 
 | Step | Normally | By hand |
 | --- | --- | --- |
-| 1. Tag the release | you | you: `git tag -a vX.Y.Z -m "<App> vX.Y.Z" && git push origin vX.Y.Z` |
-| 2. Build and push the images | the app's release workflow | `release-images.sh` from [chalmers-choir/.github](https://github.com/chalmers-choir/.github/blob/main/scripts/README.md) |
-| 3. Draft the GitHub Release | the app's release workflow | `draft-release.sh` from chalmers-choir/.github |
-| 4. Publish it | you | you, on GitHub |
-| 5. Deploy to staging, open the production PR | the app's and csk-infra's *Propose deployment* | `request-deployment.sh --local` from chalmers-choir/.github, or step 5b below |
-| 6. Review and merge the production PR | you | you |
+| 1. Merge the PR that raises `VERSION` | you | you, see [Merging without checks](#merging-without-checks) |
+| 2. Tag the merged commit | the app's *Release* workflow | `git tag` |
+| 3. Build and push the images | the app's *Release* workflow | `release-images.sh` |
+| 4. Publish the GitHub Release | the app's *Release* workflow | `gh release create` |
+| 5. Deploy to staging and open the production PR | *Propose deployment* here | `request-deployment.sh --local` |
+| 6. Merge the production PR | you, or the bot for [apps with automatic promotion](deployment-policy.md#enablement) | you |
 | 7. Redeploy | Portainer's poll | Portainer's poll, or **Pull and redeploy** |
 
-Steps 2, 3 and 5 are each one command; [chalmers-choir/.github's scripts
-README](https://github.com/chalmers-choir/.github/blob/main/scripts/README.md) shows them for an app.
+Start at the first step that hasn't happened. The scripts are in
+[chalmers-choir/.github](https://github.com/chalmers-choir/.github/tree/main/scripts), and `--help`
+describes each one. The commands below run from the app's checkout, with `.github` and `csk-infra` checked
+out and up to date beside it.
 
-### 5b. Deploy a published release from this repository
+### Merging without checks
 
-When the release is already published (step 4 worked, but the deploy didn't run), run from a
-checkout of this repository:
+Pull requests can't be merged while their required checks can't run, and not even admins can bypass that.
+Run the repository's checks on your computer first ([for this one](#checks)). Then a repository admin sets
+the ruleset *Repository CI* to **Disabled** under **Settings → Rules → Rulesets**, merges, and sets it back
+to **Active** straight away.
+
+### Release the version
+
+This example releases Bookie. For another app, take the images and the migrations directory from
+`.github/workflows/release.yml` in its repository. An image with a `target` is written
+`<name>=<file>:<target>`.
+
+```bash
+TAG=v0.3.0
+git fetch origin --tags
+git tag "$TAG" <merged commit>
+git push origin "$TAG"
+
+../.github/scripts/release-images.sh --tag "$TAG" \
+  --image csk-bookie-api=deploy/api.Dockerfile \
+  --image csk-bookie-web=deploy/web.Dockerfile > ../images.txt
+
+{ echo "## Images"; awk '{ print "- `" $2 "`" }' ../images.txt; } > ../notes.md
+gh release create "$TAG" --verify-tag --generate-notes --notes-file ../notes.md
+```
+
+- For a test release, such as `v0.3.0-rc.1`, add `--prerelease` to the last command.
+- Never build an image that is already published, because that replaces it. Look first with
+  `docker buildx imagetools inspect ghcr.io/chalmers-choir/<image>:<version>`. If it's there, leave it out
+  of the build and add its `<name> <image>:<version>@<digest>` line to `images.txt` yourself.
+- The deployment reads the images from the release notes, so every image must be listed there.
+
+### Deploy it
+
+```bash
+../.github/scripts/request-deployment.sh --tag "$TAG" --app csk-bookie \
+  --migrations apps/api/drizzle --local ../csk-infra
+```
+
+- Add `--dry-run` first to see both changes without pushing anything.
+- It looks for migrations since the previous release, not since the version that is running. If staging or
+  production is further behind, use [`deploy-release.sh`](#deploy-from-this-repository) with
+  `--migrations unknown`.
+- It opens the staging PR and waits up to ten minutes for the `stacks` check. When Actions is down it then
+  stops and leaves the PR open. [Merge it yourself](#merging-without-checks), check staging, and run the
+  same command again to get the production PR.
+
+### Deploy from this repository
+
+`request-deployment.sh` runs `scripts/deploy-release.sh`. To run that directly for a published release, from
+a checkout of this repository:
 
 ```bash
 scripts/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
@@ -52,6 +101,7 @@ The checks CI runs on every PR are scripts too:
 ```bash
 scripts/check-env.sh      # each stack.env.example lists exactly the variables its files read
 scripts/check-stacks.sh   # every Compose file valid on its own and merged, as Portainer reads them
+python3 scripts/check-secrets.py   # no plaintext secrets
 shellcheck scripts/*.sh
 ```
 
