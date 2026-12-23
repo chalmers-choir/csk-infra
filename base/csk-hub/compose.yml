@@ -16,6 +16,8 @@
 # the schema owner and exits; api starts once migrate succeeded and redis is healthy; web starts
 # once the API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy, shared by
 # both environments) terminates TLS and routes PUBLIC_HOST to web; nothing publishes a host port.
+#
+# These setting names need release 0.7.2 or later. To go back further, also restore the former names.
 
 # Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
 x-logging: &logging
@@ -72,7 +74,7 @@ services:
     healthcheck:
       disable: true
     environment:
-      POSTGRES_URL: *owner-url
+      DATABASE_URL: *owner-url
     networks: [database]
     entrypoint: *wait-for-db
 
@@ -84,10 +86,10 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     environment:
-      POSTGRES_URL: *runtime-url
+      DATABASE_URL: *runtime-url
       REDIS_URL: redis://redis:6379
       REDIS_KEY_PREFIX: csk-hub
-      BETTER_AUTH_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. portal.chalmerssangkor.se}
+      APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. portal.chalmerssangkor.se}
       S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
       S3_REGION: garage
       S3_BUCKET: csk-hub
@@ -97,7 +99,7 @@ services:
       EMAIL_MODE: ${EMAIL_MODE:-log}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
       SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
+      SMTP_USERNAME: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
       # The API serves the public key to browsers; each environment has its own pair.
