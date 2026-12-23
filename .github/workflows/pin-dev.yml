@@ -1,5 +1,5 @@
 name: Update shared dev
-run-name: Deploy ${{ inputs.api }} to shared dev
+run-name: Deploy ${{ inputs.api || format('the release of {0} in production', inputs.app) }} to shared dev
 
 on:
   workflow_dispatch:
@@ -10,8 +10,7 @@ on:
         options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
         default: csk-hub
       api:
-        description: Digest-pinned API or single app image
-        required: true
+        description: Digest-pinned API or single app image. Leave both empty to deploy the release in production
         type: string
       web:
         description: Digest-pinned web image for split apps
@@ -20,15 +19,15 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: pin-shared-dev-${{ inputs.app }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: dev
+    # Not on the whole workflow, so a pull request doesn't wait for a release's check.
+    concurrency:
+      group: pin-shared-dev-${{ inputs.app }}
+      cancel-in-progress: false
     env:
       APP: ${{ inputs.app }}
     steps:
@@ -52,3 +51,43 @@ jobs:
           WEBHOOK: ${{ secrets[steps.config.outputs.key] }}
         run: |
           curl --fail --silent --show-error --max-time 300 --output /dev/null --request POST "$WEBHOOK"
+
+  # An app's own workflow checks a pull request's build.
+  check-release:
+    name: Check the release
+    needs: deploy
+    if: always() && github.ref == 'refs/heads/main' && !inputs.api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      APP: ${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: needs.deploy.result == 'success'
+        run: |
+          scripts/check-deployment.sh dev "$APP" --timeout 600 && exit
+          # A pull request deployed in the meantime isn't a failed release.
+          git fetch --quiet origin refs/heads/dev
+          current="$(git show "FETCH_HEAD:dev/$APP/compose.yml" | scripts/pin-release.sh --current /dev/stdin "$APP")"
+          release="$(scripts/pin-release.sh --current "production/$APP/compose.yml" "$APP")"
+          [[ "$current" != "$release" ]] || exit 1
+          echo "::notice::Dev now has $current instead."
+      - name: Report a failure on the production deployment
+        if: failure() || needs.deploy.result != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          file="production/$APP/compose.yml"
+          version="$(scripts/pin-release.sh --current "$file" "$APP")"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$file&sha=$GITHUB_SHA&per_page=1" -q '.[0].sha')"
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].number // empty')"
+          [ -n "$pr" ] || { echo "No PR for $commit; not commenting."; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --silent \
+            -f body="❌ **$APP $version is not running on dev.** Production is not affected. See the [workflow run]($RUN_URL) and [how to recover dev](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/dev.md#recovery)."

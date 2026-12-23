@@ -34,6 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: write
   contents: read
 
 jobs:
@@ -80,3 +81,18 @@ jobs:
           : "${VERSION:?Missing version}" "${IMAGES:?Missing images}" "${RELEASE_URL:?Missing release URL}"
           scripts/deploy-release.sh --app "$APP" --version "$VERSION" --release-url "$RELEASE_URL" \
             --migrations "${MIGRATIONS:-unknown}" "$IMAGES"
+
+      # When production needs a manual merge, Check deployment does this instead.
+      - name: Deploy the same release to dev
+        if: github.event_name == 'workflow_dispatch' && !inputs.check_only
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          git fetch --quiet origin main
+          deployed="$(git show "FETCH_HEAD:production/$APP/compose.yml" | scripts/pin-release.sh --current /dev/stdin "$APP")"
+          if [[ "$deployed" == "$VERSION" ]]; then
+            gh workflow run pin-dev.yml --ref main -f "app=$APP"
+          fi
