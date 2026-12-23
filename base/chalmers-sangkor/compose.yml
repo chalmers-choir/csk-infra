@@ -76,7 +76,7 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       REVALIDATION_TOKEN_ISSUER: ${HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}
       # Media: the site's bucket on the storage stack (docs/storage.md).
-      S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}
+      S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
       S3_REGION: garage
       S3_BUCKET: chalmers-sangkor
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
