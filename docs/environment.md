@@ -28,7 +28,7 @@ Values in Portainer are plain text: anyone who can open the stack, read `portain
 | Kind | Example | Source of truth | Lives in |
 | --- | --- | --- | --- |
 | **Runtime** | `MOLLIE_LIVE_API_KEY`, `PUBLIC_HOST` | the app's config code and its `.env.example` | the Portainer stack, declared in the stack's `compose.yml` and `stack.env.example` |
-| **Wired by this repository** | `DATABASE_URL` built from `POSTGRES_PASSWORD`, `BOOKIE_ORIGIN` from `PUBLIC_HOST`, `S3_BUCKET` | `compose.yml` here | the Portainer stack (the ingredients, such as passwords) and `compose.yml` (the rest) |
+| **Wired by this repository** | `DATABASE_URL` built from `POSTGRES_PASSWORD`, `APP_ORIGIN` from `PUBLIC_HOST`, `S3_BUCKET` | `compose.yml` here | the Portainer stack (the ingredients, such as passwords) and `compose.yml` (the rest) |
 | **Build time** | none today | the app's release workflow (`build-args`) | the app repository's Actions variables, baked into the image |
 
 A build-time value changes only with a new release of the app, never in Portainer.
