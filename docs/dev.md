@@ -15,6 +15,9 @@ The sites are public and share a server with production. Deploy only code you tr
    `main`, and calls the app's webhook.
 3. Portainer deploys the branch. The app's workflow waits for the new version to answer.
 
+In the `migrate` container, [`dev/migrate.ts`](../dev/migrate.ts) runs the app's migrations and decides if
+the site needs to [start over](#demo-data).
+
 Nothing is merged between `dev` and `main`. The files in `dev/` on `main` are only used to set up an app
 the first time.
 
@@ -27,6 +30,37 @@ release needs a new required setting, [add it to dev](#change-its-settings) too.
 If it fails, production is not affected. The production pull request gets a comment with ❌.
 
 To deploy production's release by hand, run *Update shared dev* on `main` with only the app chosen.
+
+## Demo data
+
+A site keeps its data between deployments. It starts over, which **deletes everything the app has stored on
+dev**, when:
+
+- the database has migrations that the new version doesn't, usually from another pull request;
+- the new version's migrations fail on the existing data;
+- the database has never had the demo data.
+
+The container's log says why. An app version without `bun run db:seed:demo` never starts over, and neither
+does Hub without `DEMO_PASSWORD` and `DEMO_SIGN_IN_CLIENTS`. Then the log has a warning instead.
+
+**To start over by hand**, run *Update shared dev* on `main` with the app and **reset** chosen. Give the
+images from the app's file on the `dev` branch too, or the site gets production's release.
+
+### Accounts
+
+Sign in to every app through Hub in dev, with `DEMO_PASSWORD` from `.secrets/csk-hub-dev.env`:
+
+| Account | For |
+| --- | --- |
+| `admin@example.com` | everything |
+| `webmasteriet@example.com` | the website's administration |
+| `konsertmastare@example.com` | Bookie |
+| `sexmasteriet@example.com` | Klokkylen |
+| `medlem@example.com` | what an ordinary member sees |
+
+Accounts you make yourself disappear when Hub starts over. So do sign-in clients, except the ones in
+`DEMO_SIGN_IN_CLIENTS`. After changing an app's client in dev, encrypt and commit it, and then run
+`scripts/secrets/generate-secrets.py --dev` and [apply Hub's settings](environment.md#change-a-value).
 
 ## Recovery
 
@@ -41,8 +75,7 @@ To deploy production's release by hand, run *Update shared dev* on `main` with o
 To check a site by hand, run `scripts/release/check-deployment.py dev <app>`.
 
 **To go back to an earlier build**, run *Update shared dev* on `main` with the images from the app's last
-good commit on the `dev` branch. The database keeps newer migrations, so the older version may not work with it.
-Deploying a pull request that contains them is usually easier.
+good commit on the `dev` branch. If the database has newer migrations, the site [starts over](#demo-data).
 
 ## Change its settings
 
@@ -74,7 +107,8 @@ You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](ge
    if they are missing, and offers to save the webhook.
 5. [Create Hub's first admin](setup.md#7-csk-hub), in the `csk-hub-dev` stack. On dev, the commands also need
    `--allow-unknown-target` before `--yes`.
-6. Run `scripts/setup/wizard-hub-clients.sh --dev`, and encrypt and merge the result.
+6. Run `scripts/setup/wizard-hub-clients.sh --dev`, and encrypt and commit the result. Then run
+   `scripts/secrets/generate-secrets.py --dev` so Hub's demo data gets the clients, and encrypt and merge that too.
 7. Create the rest. Without names, the script goes through every app and keeps those that exist:
 
    ```bash

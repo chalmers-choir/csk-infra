@@ -15,6 +15,9 @@ on:
       web:
         description: Digest-pinned web image for split apps
         type: string
+      reset:
+        description: Delete everything the app has stored on dev, and add demo data
+        type: boolean
 
 permissions:
   contents: write
@@ -45,6 +48,7 @@ jobs:
         env:
           API_IMAGE: ${{ inputs.api }}
           WEB_IMAGE: ${{ inputs.web }}
+          RESET_REQUEST: ${{ inputs.reset && github.run_id || '' }}
         run: python3 scripts/dev/pin-dev.py
       - name: Notify Portainer
         env:

@@ -52,6 +52,7 @@ scripts in `dev/` belong to dev.
 - Run `shellcheck scripts/*/*.sh` and the tests that cover it, such as `python3 scripts/tests/test_csk.py`.
   `validation/check_scope.py` decides which tests CI runs for a change.
 - `tests/test_csk.py` and `tests/test_dev.py` need SOPS and age.
+- `dev/migrate.test.ts` tests the reset of dev. Run `bun test dev/` with a PostgreSQL superuser in `TEST_DATABASE_URL`.
 - `setup/wizard-library.sh` holds what the wizards share, such as asking questions and saving the answers.
 - To test `secrets/generate-secrets.py`, move your `.secrets/` aside first. A second run should report every stack as
   `unchanged`.
