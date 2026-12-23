@@ -1,5 +1,6 @@
 # CSK Bookie: staging's image pins and limits, merged over base/csk-bookie/compose.yml (the
-# Portainer stack's additional path). Everything else is in the base file. See docs/staging.md.
+# Portainer stack's additional path), and its email mode. Everything else is in the base file. See
+# docs/staging.md.
 #
 # Updated to each release newer than the one here; staging never moves back. Services that share an
 # image carry the same pin. Pin by digest. Each service an app image runs has a memory cap, so a bad
@@ -9,15 +10,17 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.0@sha256:5ba0c472fd1f1e53b5c861f620bf10ee5977722406f7e448603e6bdc15f7e94e
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.1@sha256:91fb5ad767c01d226e3b2eb7b9f895e5f6f66af967505774605c72d38bad2a0c
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.0@sha256:5ba0c472fd1f1e53b5c861f620bf10ee5977722406f7e448603e6bdc15f7e94e
+      # Ticket emails stay queued. To test them, remove this and set SMTP to a test inbox in Portainer.
+      EMAIL_MODE: log
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.1@sha256:91fb5ad767c01d226e3b2eb7b9f895e5f6f66af967505774605c72d38bad2a0c
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.3.0@sha256:fe4d9253ad1e8347ad44098c4e55e5f852113e4f42e82eb49a5621b82307de5f
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.3.1@sha256:c097a3e9b891fe244b00147cb860b932819af54af4908faeead8053eeccdd91b
     mem_limit: 128m

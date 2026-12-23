@@ -105,8 +105,8 @@ x-logging: &logging
 ```
 
 Changing it recreates the stack's containers, so the app is briefly down. First check that the stack
-doesn't log personal data, passwords, tokens or presigned URLs. `alloy` removes only the signature
-from presigned URLs.
+doesn't log personal data, passwords, tokens or presigned URLs. `alloy` removes
+signatures from presigned URLs, and passwords it recognises, but only as a safety net.
 
 ## When something is down
 
