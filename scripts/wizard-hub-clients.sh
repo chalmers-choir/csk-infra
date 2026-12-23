@@ -203,7 +203,10 @@ suffix=""
 env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
 value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 
-for stack in csk-hub utantill klokkylen csk-bookie chalmers-sangkor; do
+stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
+# One Grafana serves every environment. It signs in with production Hub.
+[ "$environment" != production ] || stacks="$stacks observability"
+for stack in $stacks; do
   [ -f "$(env_file "$stack")" ] || {
     echo "${RED}✖${RESET} $(env_file "$stack") is missing. Run scripts/generate-secrets.sh${suffix:+ --$environment} first." >&2
     exit 1
@@ -238,6 +241,7 @@ client() {
   local host callback id secret
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
+  [ -n "$host" ] || host="$(value "$ENV_FILE" GRAFANA_HOST)"
   if [[ "$environment" == dev && "$host" != "$(bash "$root/scripts/check-deployment.sh" dev "$stack" --print-host)" ]]; then
     warn "Unexpected dev hostname for $stack."; exit 1
   fi
@@ -298,6 +302,7 @@ client() {
 
 UPDATED_STACKS=()
 TOTAL_STAGES=6
+[ "$environment" != production ] || TOTAL_STAGES=7
 
 banner "Hub sign-in clients ($environment)"
 
@@ -327,6 +332,10 @@ client csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLI
   /api/staff/hub/callback "Basic profile" "Bookie access control" "Refresh the choir website"
 client chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
   /api/admin/oidc/callback/ "Basic profile" "Website access control"
+if [ "$environment" = production ]; then
+  client observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
+    /login/generic_oauth "Basic profile" "Website access control"
+fi
 
 stage "Encrypt, commit and deploy"
 if (( ${#UPDATED_STACKS[@]} )); then

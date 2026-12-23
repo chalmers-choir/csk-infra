@@ -24,7 +24,7 @@ settings in your shell with `set -a && source .env && set +a`.
 infrastructure/              shared services, deployed before any app
   postgres/                  one PostgreSQL 17 server: a database and roles per app
   storage/                   Garage, an S3-compatible object store: a bucket per app
-  logs/                      log collection and search, one for every environment
+  observability/             Alloy, Loki and Grafana: collects and searches logs, one for every environment
 base/                        one stack per app, shared by production and staging
   csk-hub/                   CSK Hub: web, API, migrate, Redis
   csk-bookie/                Bookie: web, API, migrate
@@ -110,8 +110,8 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
   session-style state, not data worth sharing or centralising.
 - **Logs** stay in Docker: in Portainer, **Containers →** the container **→ Logs**. Every service
   rotates them (the `x-logging` anchor in each Compose file), keeping about 50 MB per container.
-  The `logs` stack collects and searches them, for the stacks that send theirs to it
-  ([logs.md](docs/logs.md)).
+  The `observability` stack collects and searches them, for the stacks that send theirs to it
+  ([observability.md](docs/observability.md)).
 - **Each deployment is checked:** the *Check deployment* workflow waits until the stack serves the
   release its pins file names, loads the front page, and comments the result on the PR that
   deployed it ([releases.md](docs/releases.md#the-flow)).

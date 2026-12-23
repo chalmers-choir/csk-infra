@@ -57,7 +57,7 @@ repeated in two stacks change together ([environment.md](environment.md#values-s
 | Database passwords: `POSTGRES_ADMIN_PASSWORD`, and each app's owner and app role (`POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, repeated in `DATABASES`) | postgres and each app | [postgres.md](postgres.md#rotate-a-password) |
 | Garage: `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | storage | change it and update the stack |
 | S3 keys: each app's entry in `STORAGE_BUCKETS`, repeated as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` | storage and the app | [storage.md](storage.md#change-or-remove-access) |
-| `LOGS_PASSWORD` | logs | [logs.md](logs.md#who-can-read-and-write) |
+| `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | observability | [observability.md](observability.md#who-can-read-and-write) |
 | `BETTER_AUTH_SECRET` | csk-hub | changing it signs everyone out |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | csk-hub | change both in the stack and update it; no release needed. Existing push subscriptions stop working. |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | klokkylen | changing the token key signs members out |

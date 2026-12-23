@@ -111,7 +111,7 @@ changing visibility. GitHub makes publication permanent.
    logs `Layout applied`). `https://s3.chalmerssangkor.se/` answers with an XML error from
    Garage, not Traefik's 404 page. If not, see [storage.md](storage.md#if-setup-fails).
 
-The [`logs` stack](logs.md#set-it-up) can be added now or later. No app needs it to run.
+The [`observability` stack](observability.md#set-it-up) can be added now or later. No app needs it to run.
 
 ## 7. CSK Hub
 

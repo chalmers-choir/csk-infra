@@ -57,10 +57,10 @@ class TestCLI(unittest.TestCase):
             return [self.stack] if path == '/api/stacks' else self.stack
         self.fail('Unexpected host')
 
-    def test_logs_stack_is_production_only(self):
-        (self.root / 'infrastructure/logs').mkdir(parents=True)
-        (self.root / 'infrastructure/logs/stack.env.example').write_text('A=\n')
-        self.assertEqual(set(cli['templates']('production')), {'demo', 'logs'})
+    def test_observability_stack_is_production_only(self):
+        (self.root / 'infrastructure/observability').mkdir(parents=True)
+        (self.root / 'infrastructure/observability/stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('production')), {'demo', 'observability'})
         self.assertEqual(set(cli['templates']('staging')), {'demo-staging'})
         self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
 

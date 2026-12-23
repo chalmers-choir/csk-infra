@@ -42,7 +42,7 @@ blank lines stay in the example, not in the generated or encrypted files:
 | `csk-hub.env`, `csk-bookie.env`, `klokkylen.env`, `utantill.env`, `chalmers-sangkor.env` | `base/<app>/stack.env.example` |
 | `postgres.env` | `infrastructure/postgres/stack.env.example` |
 | `storage.env` | `infrastructure/storage/stack.env.example` |
-| `logs.env` (production only) | `infrastructure/logs/stack.env.example` |
+| `observability.env` (production only) | `infrastructure/observability/stack.env.example` |
 
 For each variable, in order of preference:
 
@@ -53,7 +53,7 @@ For each variable, in order of preference:
 
    | Variables | Generated as |
    | --- | --- |
-   | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `POSTGRES_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `GARAGE_RPC_SECRET`, `S3_SECRET_ACCESS_KEY`, `LOGS_PASSWORD` | 64 hex digits (`openssl rand -hex 32`) |
+   | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `POSTGRES_ADMIN_PASSWORD`, `BETTER_AUTH_SECRET`, `GARAGE_RPC_SECRET`, `S3_SECRET_ACCESS_KEY`, `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | 64 hex digits (`openssl rand -hex 32`) |
    | `GARAGE_ADMIN_TOKEN`, `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | 32 random bytes, base64 |
    | `S3_ACCESS_KEY_ID` | `GK` and 24 hex digits, Garage's key format |
    | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | a P-256 key pair for web push, base64url |
@@ -123,7 +123,7 @@ follow the stacks as they change.
 
 - **A new stack:** add a line to the `stacks` list at the top (name, folder, database or `-`).
   If it has a database, it gets a `DATABASES` entry automatically. A stack that serves every
-  environment, like `logs`, also goes in `PRODUCTION_ONLY` in `scripts/csk`.
+  environment, like `observability`, also goes in `PRODUCTION_ONLY` in `scripts/csk`.
 - **A new random secret:** add its name to the `fill` function, with how to generate it.
 - Each app in `stacks` with a database also gets a bucket. Include the S3 variables in its template.
 
@@ -156,7 +156,7 @@ with the same token. Keep the previous token active until you verify the release
 
 ## wizard-hub-clients.sh
 
-Utantill, Klokkylen, Bookie and the website sign in with Hub, each through its own client in Hub's
+Utantill, Klokkylen, Bookie, the website and Grafana sign in with Hub, each through its own client in Hub's
 **Admin → OIDC clients**. This wizard takes you through creating them one app at a time: it opens
 Hub, shows exactly what to enter in the *Create client* form (name, callback, scopes and access
 control), puts the callback on your clipboard, and asks for the client ID and secret Hub shows. It
@@ -188,6 +188,7 @@ What each client needs, which the wizard shows:
 | Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen access control | none |
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie access control | Refresh the choir website |
 | Chalmers Sångkör | `/api/admin/oidc/callback/` (with the slash) | Basic profile | Website access control | none |
+| Grafana (production only) | `/login/generic_oauth` | Basic profile | Website access control | none |
 
 **Changing it:** an app's client is one `client` line near the end, with its form values. The
 library above the `STAGES` marker comes from the `/wizard` skill and stays as it is.
@@ -220,7 +221,7 @@ with [wizard-hub-clients.sh](#wizard-hub-clientssh), encrypt and merge the chang
 then run this wizard. It creates the services, so confirm only when the selected environment and
 stack are ready to deploy.
 
-After creation the wizard shows the DNS record for apps, storage and logs. PostgreSQL stays private.
+After creation the wizard shows the DNS record for apps, storage and Grafana. PostgreSQL stays private.
 For apps it checks the committed hostname against the deployment checker and offers to run
 `scripts/check-deployment.sh <environment> <app>` (curl and jq, up to 20 minutes).
 The local pins must match the reviewed revision. If DNS or TLS is pending, run the check later.
