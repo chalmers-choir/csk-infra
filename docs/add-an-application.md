@@ -12,6 +12,8 @@ web images.
 1. **`base/<app>/compose.yml`** and **`base/<app>/stack.env.example`**. Give the Traefik router a name no other
    stack uses. Keep the names of the shared variables, so that the scripts can fill them in.
 2. **`production/<app>/compose.yml`** and **`staging/<app>/compose.yml`**, with the first version of each image.
+   Give every service a `mem_limit`, the same in both. Start with
+   [the limits of similar apps](architecture.md#memory-limits), and compare with what it uses in staging.
    Add `dev/<app>/compose.yml` if it should be on dev.
 3. **The database and bucket** come from the list `APPS` in `scripts/secrets/generate-secrets.py`. Add
    the app and its database `csk_<app>`. The script then creates the passwords and keys, and

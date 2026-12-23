@@ -1,4 +1,4 @@
-# Chalmers Sångkör's website: production's image pins, merged over base/chalmers-sangkor/compose.yml
+# Chalmers Sångkör's website: production's image pins and limits, merged over base/chalmers-sangkor/compose.yml
 # (the Portainer stack's additional path). Everything else is in the base file. See docs/staging.md.
 #
 # Deploying a release = changing these references in a reviewed PR, usually the one the release
@@ -10,7 +10,9 @@ services:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/chalmers-sangkor:0.2.3@sha256:06924762b8e43b64f1bb002724d761e2169adf5394590c0e89df9ba932348b0b
+    mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/chalmers-sangkor:0.2.3@sha256:06924762b8e43b64f1bb002724d761e2169adf5394590c0e89df9ba932348b0b
+    mem_limit: 2g
