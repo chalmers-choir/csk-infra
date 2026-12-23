@@ -11,8 +11,8 @@ container ─▶ Docker's fluentd driver ─▶ alloy (127.0.0.1:24224) ─▶ l
 Alloy usually reads the Docker socket, which gives control of every container on GUD's host. Here
 Docker sends the lines to it instead.
 
-**Only containers that use the fluentd driver are collected.** The stacks still write to Docker
-alone. Their `x-logging` blocks change in a separate PR once this stack runs
+**Only containers that use the fluentd driver are collected.** The five apps do, in every
+environment. The `postgres` and `storage` stacks still write to Docker alone
 ([below](#send-a-stacks-logs-here)).
 
 ## Set it up
@@ -28,8 +28,8 @@ alone. Their `x-logging` blocks change in a separate PR once this stack runs
 3. **DNS:** a CNAME `grafana.chalmerssangkor.se → portainer.chs.se`.
 4. Create the stack with `scripts/wizard-portainer-stack.sh`: production, then `observability`.
 5. **Check:** the three containers are running, and you can sign in to Grafana with Hub. Under
-   **Connections → Data sources → Loki** with the local account, **Test** succeeds. There are no
-   logs until a stack sends its own.
+   **Connections → Data sources → Loki** with the local account, **Test** succeeds.
+   Then search for `{stack=~".+"}` in **Explore**.
 
 ## Search
 
@@ -72,6 +72,7 @@ Replace the stack's `x-logging` block with this one:
 x-logging: &logging
   driver: fluentd
   options:
+    fluentd-address: 127.0.0.1:24224
     # Start and keep running when the observability stack is down.
     fluentd-async: "true"
     fluentd-buffer-limit: "8192"
@@ -90,7 +91,8 @@ Changing it recreates the stack's containers, so the app is briefly down.
 
 - **The whole stack, or `alloy`:** apps start and run as usual, and Portainer still shows their
   logs. Docker holds up to 8192 lines per container and sends them when `alloy` is back. Lines
-  beyond that, or from a container that stops meanwhile, are missing from Grafana.
+  beyond that, or from a container that stops meanwhile, are missing from Grafana. Lines
+  from the few seconds `alloy` takes to start can also be lost.
 - **`loki` alone:** `alloy` keeps trying and holds about 10 MB in memory. After that, Docker holds
   the lines as above.
 - **Hub:** sign in to Grafana with the local account.
