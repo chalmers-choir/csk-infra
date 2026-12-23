@@ -100,7 +100,7 @@ services:
       - traefik_proxy
     labels:
       # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
-      - csk.config-version=3
+      - csk.config-version=4
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -970,14 +970,14 @@ configs:
             "id": 1,
             "type": "table",
             "title": "Good to go?",
-            "description": "The latest checks each app made of its own features. No reports: the app hasn't reported for 11 minutes, so it or the log collection is down.",
+            "description": "The latest checks each app made of its own features. No reports: the app hasn't reported for 11 minutes, so it or the log collection is down. Waits for the domain: it works when chalmerssangkor.se points to the new website.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 0, "w": 24, "h": 8},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "min by (app, environment) (last_over_time({stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}`, value=`{{if ne .state \"failed\"}}3{{else if eq .feature \"database\"}}1{{else}}2{{end}}` | unwrap value [11m]) by (app, environment, feature)) or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"development\", \"\", \"\")",
+                "expr": "min by (app, environment) (last_over_time({stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format value=`{{if ne .state \"failed\"}}3{{else if and (eq .environment \"production\") (hasPrefix \"http_4\" .reason) (or (and (eq .app \"Website\") (eq .feature \"public-address\")) (and (eq .app \"Bookie\") (eq .feature \"website\")))}}2.5{{else if eq .feature \"database\"}}1{{else}}2{{end}}` | unwrap value [11m]) by (app, environment, feature)) or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"development\", \"\", \"\")",
                 "queryType": "instant"
               }
             ],
@@ -999,12 +999,12 @@ configs:
             "fieldConfig": {
               "defaults": {
                 "noValue": "–",
-                "custom": {"align": "left"},
+                "custom": {"align": "left", "minWidth": 150},
                 "thresholds": {"mode": "absolute", "steps": [{"color": "transparent", "value": null}]},
                 "mappings": [
                   {
                     "type": "value",
-                    "options": {"3": {"text": "Good", "color": "green", "index": 0}, "2": {"text": "Some features fail", "color": "orange", "index": 1}, "1": {"text": "Database fails", "color": "red", "index": 2}, "0": {"text": "No reports", "color": "red", "index": 3}}
+                    "options": {"3": {"text": "Good", "color": "green", "index": 0}, "2.5": {"text": "Waits for the domain", "color": "blue", "index": 1}, "2": {"text": "Some features fail", "color": "orange", "index": 2}, "1": {"text": "Database fails", "color": "red", "index": 3}, "0": {"text": "No reports", "color": "red", "index": 4}}
                   }
                 ]
               },
@@ -1012,23 +1012,27 @@ configs:
                 {
                   "matcher": {"id": "byRegexp", "options": "Production|Staging|Dev"},
                   "properties": [{"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}}]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "App"},
+                  "properties": [{"id": "custom.minWidth", "value": 100}]
                 }
               ]
             },
-            "options": {"showHeader": true, "cellHeight": "sm"}
+            "options": {"showHeader": true, "cellHeight": "sm", "frozenColumns": {"left": 1}}
           },
           {
             "id": 2,
             "type": "table",
             "title": "Features",
-            "description": "Works: the app can reach what the feature needs. Turned off: the feature isn't configured in that environment.",
+            "description": "Works: the app can reach what the feature needs. Turned off: the feature isn't configured in that environment. Waits for the domain: it works when chalmerssangkor.se points to the new website.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 8, "w": 24, "h": 26},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "last_over_time({stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format name=`{{.app}} · {{Replace .feature \"-\" \" \" -1}}`, value=`{{if eq .state \"ok\"}}3{{else if eq .state \"off\"}}2{{else}}1{{end}}` | unwrap value [11m]) by (name, environment)",
+                "expr": "last_over_time({stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format name=`{{.app}} · {{Replace .feature \"-\" \" \" -1}}`, value=`{{if eq .state \"ok\"}}3{{else if eq .state \"off\"}}2{{else if and (eq .environment \"production\") (hasPrefix \"http_4\" .reason) (or (and (eq .app \"Website\") (eq .feature \"public-address\")) (and (eq .app \"Bookie\") (eq .feature \"website\")))}}1.5{{else}}1{{end}}` | unwrap value [11m]) by (name, environment)",
                 "queryType": "instant"
               }
             ],
@@ -1050,12 +1054,12 @@ configs:
             "fieldConfig": {
               "defaults": {
                 "noValue": "–",
-                "custom": {"align": "left"},
+                "custom": {"align": "left", "minWidth": 150},
                 "thresholds": {"mode": "absolute", "steps": [{"color": "transparent", "value": null}]},
                 "mappings": [
                   {
                     "type": "value",
-                    "options": {"3": {"text": "Works", "color": "green", "index": 0}, "2": {"text": "Turned off", "color": "#8e8e8e", "index": 1}, "1": {"text": "Fails", "color": "red", "index": 2}}
+                    "options": {"3": {"text": "Works", "color": "green", "index": 0}, "2": {"text": "Turned off", "color": "#8e8e8e", "index": 1}, "1.5": {"text": "Waits for the domain", "color": "blue", "index": 2}, "1": {"text": "Fails", "color": "red", "index": 3}}
                   }
                 ]
               },
@@ -1063,23 +1067,27 @@ configs:
                 {
                   "matcher": {"id": "byRegexp", "options": "Production|Staging|Dev"},
                   "properties": [{"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}}]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Feature"},
+                  "properties": [{"id": "custom.minWidth", "value": 210}]
                 }
               ]
             },
-            "options": {"showHeader": true, "cellHeight": "sm"}
+            "options": {"showHeader": true, "cellHeight": "sm", "frozenColumns": {"left": 1}}
           },
           {
             "id": 3,
             "type": "logs",
             "title": "Failed checks",
-            "description": "Every failed check in the chosen time, with its reason. Checks run every 5 minutes.",
+            "description": "Every failed check in the chosen time, with its reason. Checks run every 5 minutes. Those that wait for the domain are left out.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 34, "w": 24, "h": 10},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "{stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | state=\"failed\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | line_format \"{{.app}}  {{.environment}}  {{.feature}}  {{.reason}}\"",
+                "expr": "{stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | state=\"failed\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format waits=`{{if and (eq .environment \"production\") (hasPrefix \"http_4\" .reason) (or (and (eq .app \"Website\") (eq .feature \"public-address\")) (and (eq .app \"Bookie\") (eq .feature \"website\")))}}yes{{end}}` | waits!=\"yes\" | line_format \"{{.app}}  {{.environment}}  {{.feature}}  {{.reason}}\"",
                 "queryType": "range",
                 "maxLines": 200
               }
