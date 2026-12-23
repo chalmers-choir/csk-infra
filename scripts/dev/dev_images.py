@@ -1,6 +1,7 @@
 """Shared dev applications and their allowed GHCR image layouts."""
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,10 @@ IMAGE = re.compile(r'ghcr\.io/chalmers-choir/([a-z0-9-]+):([\w.-]+)@sha256:[0-9a
 LINE = re.compile(r'^    image: (\S+)$', re.MULTILINE)
 
 
+RESET = re.compile(r'^      RESET_REQUEST: "([0-9]+)"$', re.MULTILINE)
+MIGRATE = Path(__file__).resolve().parents[2] / 'dev/migrate.ts'
+
+
 def version(app, refs):
     if len(refs) != len(app.images):
         raise SystemExit(f'Expected all images for {app.name}')
@@ -66,16 +71,36 @@ def images(app, compose):
     return refs[1:]
 
 
-def pin(app, template, refs):
+def pin(app, template, refs, reset=None):
+    """The dev file for these images. `reset` is a number that is new for every request to start over."""
     images(app, template)
     tag = version(app, refs)
     replacements = iter([refs[0], *refs])
-    return LINE.sub(lambda _: '    image: ' + next(replacements), template), tag
+    pins = LINE.sub(lambda _: '    image: ' + next(replacements), template)
+    if reset:
+        pins = pins.replace('      ENVIRONMENT: development\n',
+                            f'      ENVIRONMENT: development\n      RESET_REQUEST: "{reset}"\n', 1)
+    return add_migrate(pins), tag
+
+
+def add_migrate(pins):
+    """Runs dev/migrate.ts in migrate, inline because Portainer can't mount a file from the repository."""
+    script = ''.join('      ' * bool(line.strip()) + line
+                     for line in MIGRATE.read_text().replace('$', '$$').splitlines(keepends=True))
+    service = ('  migrate:\n'
+               '    command: ["bun", "/dev-migrate.ts"]\n'
+               '    configs:\n'
+               '      - source: dev-migrate\n'
+               '        target: /dev-migrate.ts\n')
+    return (pins.replace('  migrate:\n', service, 1).rstrip('\n')
+            + '\n\nconfigs:\n  dev-migrate:\n    content: |\n' + script)
 
 
 def verify_branch(app, template, current):
     images(app, template)
     if current != template:
-        expected, _ = pin(app, template, images(app, current))
-        if current != expected:
-            raise SystemExit(f'Unexpected dev Compose changes for {app.name}')
+        reset = RESET.search(current)
+        expected, _ = pin(app, template, images(app, current), reset and reset[1])
+        if current.strip() != expected.strip():
+            raise SystemExit(f'Unexpected dev Compose changes for {app.name}. '
+                             'If main changed since its last deployment, deploy it again first.')

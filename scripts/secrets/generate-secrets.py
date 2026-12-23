@@ -8,7 +8,7 @@ Each file follows its stack's stack.env.example. A value already in the file is 
 again changes nothing and never replaces a password that's in use. Empty values are filled in:
   - Random secrets (database passwords, auth secrets, storage keys, Hub's VAPID pair) are generated.
   - PostgreSQL's DATABASES and storage's STORAGE_BUCKETS are always rebuilt from the apps' files, so
-    that passwords and keys match on both sides.
+    that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
   - What comes from elsewhere (Hub clients, Mollie, SMTP) is left empty and listed.
 Variables that are no longer in the example are dropped. The previous file is kept as a .bak.
 
@@ -68,7 +68,8 @@ class Environment:
     def __init__(self, name):
         self.name = name
         self.suffix = '' if name == 'production' else '-' + name
-        self.derived = {}  # DATABASES and STORAGE_BUCKETS, once the apps' files are written
+        # Later also DATABASES and STORAGE_BUCKETS, once the apps' files are written.
+        self.derived = {'DEMO_SIGN_IN_CLIENTS': self.sign_in_clients() if name == 'dev' else ''}
         hub = self.read('csk-hub')
         halves = [hub.get('VAPID_PUBLIC_KEY'), hub.get('VAPID_PRIVATE_KEY')]
         if any(halves) and not all(halves):
@@ -82,6 +83,17 @@ class Environment:
 
     def read(self, stack):
         return read_env(self.path(stack))
+
+    def sign_in_clients(self):
+        """Every other app's Hub client, as <app>,<origin>,<client ID>,<client secret>."""
+        clients = []
+        for app in APPS:
+            values = self.read(app)
+            client = [value for ending in ('CLIENT_ID', 'CLIENT_SECRET')
+                      for key, value in values.items() if key.endswith(ending) and value]
+            if len(client) == 2:
+                clients.append(','.join([app, 'https://' + values['PUBLIC_HOST'], *client]))
+        return ' '.join(clients)
 
     def preview_default(self, stack, key):
         """What staging and dev use instead of the example's production value."""
@@ -112,6 +124,8 @@ class Environment:
             for entry in self.read('storage').get('STORAGE_BUCKETS', '').split():
                 if entry.startswith('utantill,'):
                     return entry.split(',')[1 if key == 'S3_ACCESS_KEY_ID' else 2]
+        if key == 'DEMO_PASSWORD' and self.name == 'dev':
+            return secrets.token_hex(8)
         if key in HEX:
             return secrets.token_hex(32)
         if key in BASE64:
@@ -145,7 +159,8 @@ class Environment:
                         notes['generated'].append(key)
         notes['dropped (no longer in the example)'] = [key for key in old if key not in values]
         self.write(path, ''.join(f'{key}={value}\n' for key, value in values.items()), notes)
-        empty = [key for key, value in values.items() if not value]
+        empty = [key for key, value in values.items()
+                 if not value and (self.name == 'dev' or not key.startswith('DEMO_'))]
         if empty:
             print('      still empty:', *empty)
 

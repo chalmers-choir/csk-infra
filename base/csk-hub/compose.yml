@@ -84,6 +84,9 @@ services:
       disable: true
     environment:
       DATABASE_URL: *owner-url
+      # Only for dev, where migrate can also add demo data (docs/dev.md).
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      DEMO_SIGN_IN_CLIENTS: ${DEMO_SIGN_IN_CLIENTS:-}
     networks: [database]
     entrypoint: *wait-for-db
 

@@ -65,7 +65,8 @@ class SharedDev(unittest.TestCase):
             verify_branch(app, template, current)
             self.assertEqual(current.count(refs[0]), 2)
             released = images(app, (ROOT / f'production/{app.name}/compose.yml').read_text())
-            current, actual = pin(app, template, released)
+            current, actual = pin(app, template, released, reset='123')
+            self.assertEqual(current.count('RESET_REQUEST: "123"'), 1)
             self.assertNotEqual(actual, tag)
             verify_branch(app, template, current)
             with self.assertRaises(SystemExit):
@@ -222,6 +223,20 @@ class SharedDev(unittest.TestCase):
                 self.assertEqual(len(list((root / 'secrets/dev').glob('*.enc.env'))), 7)
                 run('scripts/secrets/generate-secrets.py', '--dev')
                 run('scripts/csk', 'secrets', 'diff', 'dev')
+                # Hub's demo data gets the clients that the other apps already have.
+                utantill = root / '.secrets/utantill-dev.env'
+                utantill.write_text(utantill.read_text().replace('CLIENT_ID=', 'CLIENT_ID=the-id')
+                                    .replace('CLIENT_SECRET=', 'CLIENT_SECRET=the-secret'))
+                run('scripts/csk', 'secrets', 'encrypt', 'dev')
+                run('git', 'add', 'secrets')
+                run('git', 'commit', '-qm', 'Add a client')
+                run('scripts/secrets/generate-secrets.py', '--dev')
+                hub = (root / '.secrets/csk-hub-dev.env').read_text()
+                self.assertRegex(hub, r'(?m)^DEMO_PASSWORD=[0-9a-f]{16}$')
+                self.assertIn('\nDEMO_SIGN_IN_CLIENTS=utantill,https://dev-utantill.chalmerssangkor.se,the-id,the-secret\n', hub)
+                run('scripts/csk', 'secrets', 'encrypt', 'dev')
+                run('git', 'add', 'secrets')
+                run('git', 'commit', '-qm', 'Update the demo data settings')
                 dev = runpy.run_path(str(root / 'scripts/dev/provision-dev.py'))
                 stacks = dev['prepare']('172.16.0.0/16', APPS)
                 self.assertEqual(set(stacks), {'postgres-dev', 'storage-dev'} | {key + '-dev' for key in APPS})
@@ -254,7 +269,10 @@ class SharedDev(unittest.TestCase):
                     if 'RepositoryURL' in payload:
                         endpoints = [service['environment']['S3_ENDPOINT'] for service in services.values()
                                      if 'S3_ENDPOINT' in service.get('environment', {})]
-                        self.assertEqual(set(endpoints), {'https://dev-s3.chalmerssangkor.se'})
+                        # Only the reset uses the address that doesn't exist outside dev's network.
+                        self.assertEqual(sorted(endpoints),
+                                         ['http://csk-dev-garage:3900', 'https://dev-s3.chalmerssangkor.se'])
+                        self.assertEqual(services['migrate']['environment']['S3_ENDPOINT'], 'http://csk-dev-garage:3900')
                     if name == 'csk-hub-dev':
                         self.assertEqual(services['api']['image'], services['migrate']['image'])
                         self.assertIn('csk-hub-web:', services['web']['image'])

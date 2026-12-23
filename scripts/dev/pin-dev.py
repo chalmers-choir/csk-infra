@@ -16,7 +16,7 @@ def main():
     refs = [ref for ref in (os.environ.get('API_IMAGE'), os.environ.get('WEB_IMAGE')) if ref]
     if not refs:
         refs = images(app, Path(f'production/{app.name}/compose.yml').read_text())
-    pins, version = pin(app, Path(app.pins).read_text(), refs)
+    pins, version = pin(app, Path(app.pins).read_text(), refs, os.environ.get('RESET_REQUEST'))
     # App workflows run concurrently. Rebuild the tree on top of other apps' pushes.
     for _ in range(5):
         git('fetch', '--no-tags', 'origin', 'refs/heads/dev')
