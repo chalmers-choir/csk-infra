@@ -112,8 +112,8 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
 - **Each deployment is checked:** the *Check deployment* workflow waits until the stack serves the
   release its pins file names, loads the front page, and comments the result on the PR that
   deployed it ([releases.md](docs/releases.md#the-flow)).
-- **Not yet in place:** backups (the PostgreSQL volume and Garage's volumes are the only copy) and
-  monitoring. [docs/postgres.md](docs/postgres.md#backups-next-step) describes the plan.
+- **Not yet in place:** monitoring, and backups of Garage's volumes, which are the only copy of
+  uploaded files. Database backups need a one-time setup ([docs/backups.md](docs/backups.md)).
 
 ## Access and secrets
 

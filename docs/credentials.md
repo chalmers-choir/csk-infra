@@ -55,6 +55,7 @@ repeated in two stacks change together ([environment.md](environment.md#values-s
 | Secret | Stacks | To rotate |
 | --- | --- | --- |
 | Database passwords: `POSTGRES_ADMIN_PASSWORD`, and each app's owner and app role (`POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, repeated in `DATABASES`) | postgres and each app | [postgres.md](postgres.md#rotate-a-password) |
+| Backup encryption: `RESTIC_PASSWORD`. Set by hand, and also kept in the password manager. | backups | with `restic key passwd` in the `upload` container, then update the stack. Without the password, no backup can be read. |
 | Garage: `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | storage | change it and update the stack |
 | S3 keys: each app's entry in `STORAGE_BUCKETS`, repeated as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` | storage and the app | [storage.md](storage.md#change-or-remove-access) |
 | `BETTER_AUTH_SECRET` | csk-hub | changing it signs everyone out |
@@ -73,6 +74,7 @@ Each app works without these, with the feature turned off. Set them before the f
 | Credential | Stack | Without it | From |
 | --- | --- | --- | --- |
 | SMTP login (`EMAIL_MODE=smtp`, `SMTP_*`) | csk-hub | invites and notifications are only written to the log | the choir's mail account |
+| Backup bucket key (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) | backups | no off-site backups | the storage provider that holds the backups |
 | Mollie live and test API keys | csk-bookie | no ticket checkout | the choir's Mollie account, *Developers → API keys* |
 | SMTP login (`SMTP_*`) | csk-bookie | no ticket email | the choir's mail account |
 | PostHog project token | chalmers-sangkor | no analytics (optional) | the choir's PostHog project |

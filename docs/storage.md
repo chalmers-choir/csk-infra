@@ -109,5 +109,5 @@ use `docker exec <garage container> /garage …`:
 
 Back up the `storage_garage_meta` and `storage_garage_data` volumes **together**, with the
 container stopped or from a snapshot, so metadata and data match. Each object is stored once, so
-the backup is the only other copy. Automating this comes with the database backups
-([postgres.md](postgres.md#backups-next-step)).
+the backup is the only other copy. This isn't automated yet:
+the [database backups](backups.md) don't include Garage.

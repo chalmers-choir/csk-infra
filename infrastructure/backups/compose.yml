@@ -1,0 +1,156 @@
+# Encrypted, off-site backups of every database on the shared PostgreSQL, stack for Portainer:
+# Stacks → Add stack → Git Repository, Compose path infrastructure/backups/compose.yml. Set the
+# variables in stack.env.example. Nothing runs until this stack is created. See docs/backups.md.
+#
+# dump writes one pg_dump per database, plus the roles, to a local volume when the stack starts and
+# then daily. It only joins the internal database network. upload has internet but no database
+# access: it sends finished dumps to a restic repository, applies the retention and checks the
+# repository. upload turns unhealthy when the last good backup is older than 26 hours.
+#
+# Garage's files are not covered (docs/storage.md).
+
+# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  dump:
+    logging: *logging
+    # The same major version as the server: an older pg_dump refuses to read a newer server.
+    image: postgres:17-alpine
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/dump.sh"]
+    environment:
+      PGHOST: csk-postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_DIR: /backups
+    configs:
+      - source: dump
+        target: /dump.sh
+    volumes:
+      - dumps:/backups
+    networks: [database]
+    healthcheck:
+      disable: true
+
+  upload:
+    logging: *logging
+    image: ghcr.io/restic/restic:0.20.0
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/upload.sh"]
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?Set RESTIC_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY}
+      KEEP_DAILY: ${KEEP_DAILY:-14}
+      KEEP_WEEKLY: ${KEEP_WEEKLY:-8}
+      KEEP_MONTHLY: ${KEEP_MONTHLY:-6}
+      BACKUP_DIR: /backups
+    configs:
+      - source: upload
+        target: /upload.sh
+    volumes:
+      - dumps:/backups
+      - cache:/root/.cache/restic
+    healthcheck:
+      # Fails without a successful upload in the last 26 hours.
+      test: ["CMD-SHELL", "[ -n \"$$(find /backups/last-success -mmin -1560 2>/dev/null)\" ]"]
+      interval: 5m
+      timeout: 10s
+      start_period: 1h
+      retries: 1
+
+configs:
+  dump:
+    # $$ is a literal $ for the shell, not Compose.
+    content: |
+      #!/bin/sh
+      set -eu
+      umask 077
+
+      run() {
+        partial="$$BACKUP_DIR/.partial"
+        rm -rf "$$partial" && mkdir -p "$$partial" || return 1
+        # Passwords stay out: provision sets them again from DATABASES.
+        pg_dumpall --globals-only --no-role-passwords -f "$$partial/globals.sql" || return 1
+        names=$$(psql -X -A -t -d postgres -c "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY 1") || return 1
+        [ -n "$$names" ] || { echo "No databases found" >&2; return 1; }
+        for name in $$names; do
+          pg_dump -Fc -d "$$name" -f "$$partial/$$name.dump" || return 1
+          # Reading the table of contents catches a truncated file.
+          pg_restore --list "$$partial/$$name.dump" >/dev/null || return 1
+        done
+        # Appears under its final name only when complete, so upload never sees half a backup.
+        stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+        mv "$$partial" "$$BACKUP_DIR/$$stamp" || return 1
+        echo "Dumped $$stamp:" $$names
+        # Keep a few days here if uploads fail.
+        ls -d "$$BACKUP_DIR"/2* | sort -r | tail -n +4 | while read -r old; do rm -rf "$$old"; done
+      }
+
+      while :; do
+        if run; then
+          now=$$(date -u +%s)
+          next=$$((now / 86400 * 86400 + BACKUP_HOUR * 3600))
+          [ "$$next" -gt "$$now" ] || next=$$((next + 86400))
+          sleep $$((next - now))
+        else
+          echo "Dump failed. Trying again in 15 minutes." >&2
+          sleep 900
+        fi
+      done
+  upload:
+    content: |
+      #!/bin/sh
+      set -eu
+
+      # Exit code 10 means that the repository doesn't exist. Anything else, such as a wrong
+      # password, must not create one.
+      ready() {
+        code=0
+        restic cat config >/dev/null || code=$$?
+        [ "$$code" -ne 10 ] || { restic init && code=0; }
+        return "$$code"
+      }
+
+      run() {
+        ready || return 1
+        restic unlock || return 1
+        # The newest dump is enough. Each holds every database in full.
+        (cd "$$1" && restic backup --host csk --tag postgres .) || return 1
+        restic forget --host csk --tag postgres --group-by host,tags --prune \
+          --keep-daily "$$KEEP_DAILY" --keep-weekly "$$KEEP_WEEKLY" --keep-monthly "$$KEEP_MONTHLY" || return 1
+        restic check || return 1
+        basename "$$1" >"$$BACKUP_DIR/last-success"
+        echo "Backed up $$(basename "$$1")"
+      }
+
+      while :; do
+        newest=$$(ls -d "$$BACKUP_DIR"/2* 2>/dev/null | sort | tail -n 1)
+        done=$$(cat "$$BACKUP_DIR/last-success" 2>/dev/null || true)
+        if [ -z "$$newest" ] || [ "$$(basename "$$newest")" = "$$done" ]; then
+          sleep 60
+        elif ! run "$$newest"; then
+          echo "Upload failed. Trying again in 15 minutes." >&2
+          sleep 900
+        fi
+      done
+
+volumes:
+  # Working copies only. Losing them loses no backup.
+  dumps:
+  cache:
+
+networks:
+  # The internal network of the postgres stack.
+  database:
+    external: true
+    name: ${DATABASE_NETWORK:-csk-database}

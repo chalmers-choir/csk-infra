@@ -68,6 +68,8 @@ generates a new one and rebuilds `DATABASES`. Update the postgres stack first: t
 new password and the app can't connect until its stack has it too. Then apply the app's plan.
 Expect a minute of failed connections between the two; do it at a quiet time.
 
+`POSTGRES_ADMIN_PASSWORD` is repeated in the [backups](backups.md) stack, so update that one too.
+
 ## Connect by hand
 
 In Portainer, open the `postgres` container's **Console** (`/bin/sh`), then
@@ -86,18 +88,11 @@ stack deployed meanwhile fails at `migrate`, after it waits two minutes. Plan ar
 - **Restarting the stack** restarts every app's database connection. Avoid it during a concert or
   ticket sale.
 
-## Backups: next step
+## Backups
 
-Not set up yet. The volume is persistent, but it isn't a backup: a lost host or a bad migration
-loses the data. The plan:
+The volume is persistent, but it isn't a backup: a lost host or a bad migration loses the data.
+[backups.md](backups.md) describes the daily off-site backup, which runs only where its stack has
+been created, and how to restore.
 
-- A `backup` service in this stack, on `csk-database`, running `pg_dump -Fc` per database on a
-  schedule, encrypted and copied off the host, with an agreed retention.
-- Roles and grants come back from `provision`, so per-database dumps are enough to restore one
-  app. `pg_dumpall --globals-only` is a cheap extra for a full rebuild.
-- A restore rehearsal into a scratch database, timed, before Bookie sells real tickets. Evaluate
-  WAL archiving and point-in-time recovery before payments and purchases go live.
-- The storage stack's volumes, which hold every app's files, need backing up alongside.
-
-Until then, dump by hand before risky changes:
+Dump by hand before risky changes:
 `docker exec <postgres container> pg_dump -Fc -U postgres -d <database> > <database>.dump`.
