@@ -227,13 +227,14 @@ copy() {
   note "(the callback is on your clipboard)"
 }
 
-# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP
+# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP [API_RESOURCE]
 #
 # One stage: shows what to enter in Hub's "Create client" form for STACK, then writes the issuer,
 # client ID and secret into STACK's .secrets file. SCOPES are the form's checkbox labels besides
-# sign-in; CLAIM_GROUP is the access-control checkbox, or -.
+# sign-in; CLAIM_GROUP is the access-control checkbox, or -. API_RESOURCE is the one API resource to tick,
+# for an app that calls another app.
 client() {
-  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8"
+  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8" api_resource="${9:-}"
   local host callback id secret
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
@@ -250,7 +251,9 @@ client() {
     open_url "$admin_url"
     step "Find $name and compare its client ID with ${BOLD}$id${RESET}."
     step "Check that it is enabled and has redirect URL ${BOLD}$callback${RESET}."
-    step "Open Edit client: sign-in should be on; API resources should be unticked."
+    step "Open Edit client: sign-in should be on."
+    if [ -n "$api_resource" ]; then step "API resources: only ${BOLD}$api_resource${RESET} should be ticked."
+    else step "API resources should be unticked."; fi
     [ -n "$scopes" ] && step "Can read this about the user: ${BOLD}$scopes${RESET}."
     [ "$claim_group" != - ] && step "Access control: ${BOLD}$claim_group${RESET}."
     note "Hub does not show the saved secret. Test sign-in in the app to verify it."
@@ -265,7 +268,8 @@ client() {
   step "Redirect URLs: ${BOLD}$callback${RESET}"
   [ -n "$scopes" ] && step "Can read this about the user: ${BOLD}$scopes${RESET}"
   [ "$claim_group" != - ] && step "Tick ${BOLD}$claim_group${RESET}"
-  step "Leave the API resources unticked, and Save."
+  if [ -n "$api_resource" ]; then step "API resources: tick only ${BOLD}$api_resource${RESET}, and Save."
+  else step "Leave the API resources unticked, and Save."; fi
   printf '\n'
   copy "$callback"
   say "Hub then shows the client ID and secret once. Copy them here:"
@@ -320,7 +324,7 @@ client utantill "Utantill" UTANTILL_HUB_ISSUER UTANTILL_HUB_CLIENT_ID UTANTILL_H
 client klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
   /api/auth/callback "Basic profile" "Klokkylen access control"
 client csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \
-  /api/staff/hub/callback "Basic profile" "Bookie access control"
+  /api/staff/hub/callback "Basic profile" "Bookie access control" "Refresh the choir website"
 client chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
   /api/admin/oidc/callback/ "Basic profile" "Website access control"
 

@@ -159,7 +159,7 @@ before deploying. Leave the Hub client credentials empty until the client exists
 | --- | --- | --- | --- |
 | `utantill` | `base/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` and Utantill access control |
 | `klokkylen` | `base/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, Basic profile and Klokkylen access control |
-| `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback`, Basic profile and Bookie access control |
+| `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback`, Basic profile, Bookie access control and the API resource Refresh the choir website |
 | `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash), Basic profile and Website access control |
 
 **Check** each: `migrate` exits with code 0, then the app starts.

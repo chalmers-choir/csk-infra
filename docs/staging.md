@@ -85,7 +85,7 @@ Each one is a stack named `<app>-staging`, Compose path `base/<app>/compose.yml`
 
 | Stack | What differs from production |
 | --- | --- |
-| `csk-hub-staging` | Its own VAPID pair, generated like its other secrets. `EMAIL_MODE=log`, or SMTP to a test inbox only. |
+| `csk-hub-staging` | Its own VAPID pair, generated like its other secrets. `EMAIL_MODE=log`, or SMTP to a test inbox only. Its pins file sets `CHOIR_WEBSITE_URL` to staging's website. |
 | `csk-bookie-staging` | Hub client and issuer from staging Hub. **No `MOLLIE_LIVE_API_KEY`**, only the test key. `CHOIR_WEBSITE_URL=https://staging.chalmerssangkor.se`. SMTP empty, or a test inbox. |
 | `klokkylen-staging` | Hub client and issuer from staging Hub. |
 | `utantill-staging` | Hub client and issuer from staging Hub. `S3_ENDPOINT=https://staging-s3.chalmerssangkor.se` and the `utantill` key from `storage-staging`. |

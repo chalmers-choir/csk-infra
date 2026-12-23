@@ -180,12 +180,12 @@ files. It needs a terminal, a Hub Admin account, and a Hub release with Utantill
 
 What each client needs, which the wizard shows:
 
-| App | Callback | Can read | Access control |
-| --- | --- | --- | --- |
-| Utantill | `/api/auth/callback` | nothing | Utantill access control |
-| Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen access control |
-| Bookie | `/api/staff/hub/callback` | Basic profile | Bookie access control |
-| Chalmers Sångkör | `/api/admin/oidc/callback/` (with the slash) | Basic profile | Website access control |
+| App | Callback | Can read | Access control | API resources |
+| --- | --- | --- | --- | --- |
+| Utantill | `/api/auth/callback` | nothing | Utantill access control | none |
+| Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen access control | none |
+| Bookie | `/api/staff/hub/callback` | Basic profile | Bookie access control | Refresh the choir website |
+| Chalmers Sångkör | `/api/admin/oidc/callback/` (with the slash) | Basic profile | Website access control | none |
 
 **Changing it:** an app's client is one `client` line near the end, with its form values. The
 library above the `STAGES` marker comes from the `/wizard` skill and stays as it is.
