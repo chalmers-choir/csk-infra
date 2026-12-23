@@ -30,6 +30,7 @@ services:
   garage:
     logging: *logging
     image: dxflrs/garage:v2.6.0
+    mem_limit: 1g
     restart: unless-stopped
     environment:
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET}
@@ -66,6 +67,7 @@ services:
   setup:
     logging: *logging
     image: node:22-alpine
+    mem_limit: 256m
     restart: "no"
     command: ["node", "/setup.mjs"]
     environment:

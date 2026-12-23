@@ -32,6 +32,9 @@ services:
   postgres:
     logging: *logging
     image: postgres:17-alpine
+    # Every app stops if PostgreSQL does, so this has a wide margin: it is there to protect the server,
+    # not to save memory.
+    mem_limit: 2g
     restart: unless-stopped
     # Let PostgreSQL shut down cleanly instead of being killed after Docker's default 10 s.
     stop_grace_period: 1m
@@ -56,6 +59,7 @@ services:
   provision:
     logging: *logging
     image: postgres:17-alpine
+    mem_limit: 256m
     restart: "no"
     command: ["sh", "/provision.sh"]
     environment:
