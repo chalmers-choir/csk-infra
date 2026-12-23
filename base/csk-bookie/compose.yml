@@ -21,12 +21,21 @@
 #
 # These setting names need release 0.3.0 or later. To go back further, also restore the former names.
 
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+# Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
-  driver: json-file
+  driver: fluentd
   options:
-    max-size: "10m"
-    max-file: "5"
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
 
 
 # Compose can't wait for a service in another stack, so migrate's entrypoint first waits up to two
