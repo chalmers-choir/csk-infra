@@ -1,79 +1,119 @@
 # Credentials
 
-Every password, key and token production uses: what it's for, where it lives, how to create it and
-how to renew it. Record owners and expiry dates privately. Keep stack values in
-`.secrets/` and [encrypt, review, commit and deploy](secrets-cli.md) each change.
-Keep age identities, Portainer API tokens and GitHub automation credentials outside Git.
+Every password, key and token: what it is for, where it comes from and how to renew it. The steps for
+changing one that belongs to a stack are in [Change a setting or secret](environment.md).
+
+Note owners and expiry dates somewhere private, not here.
+
+## Generated secrets
+
+`scripts/generate-secrets.sh` creates these, and they never expire.
+[Rotate them](environment.md#rotate-a-generated-secret) if someone who shouldn't have them might.
+
+| Secret | Stack | When you rotate it |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD` | each app, and `postgres` | The app can't reach its database until both stacks are updated |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | each app, and `storage` | Empty both. [Delete the old key](storage.md#replace-a-key) afterwards |
+| `POSTGRES_ADMIN_PASSWORD` | `postgres` | [Change it in PostgreSQL first](postgres.md#change-the-administrators-password) |
+| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | `storage` | File storage restarts |
+| `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
+| `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
+| `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
+
+## Hub sign-in clients
+
+The other apps and Grafana sign in through Hub, each with its own client. Create them with
+
+```bash
+scripts/wizard-hub-clients.sh
+```
+
+or with `--staging` or `--dev` for those Hubs. You need to be an admin in that Hub, and to have
+[restored the files](secrets-cli.md#restore-the-files). For one app at a time, the script shows what to
+fill in under **Admin → OIDC clients** and saves the ID and secret in `.secrets/`. It asks before it
+replaces a client. Afterwards, [encrypt, merge and send them](environment.md#change-a-value) for each app
+you changed.
+
+| App | Callback | Can read | Access control |
+| --- | --- | --- | --- |
+| Utantill | `/api/auth/callback` | nothing | Utantill |
+| Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen |
+| Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
+| Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
+| Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
+
+Bookie also needs the API resource *Refresh the choir website*.
+
+To renew a client, let the script create a new one. The old secret works until you disable the old client
+in Hub.
+
+## From outside
+
+An app runs without these, with that feature turned off.
+
+| Credential | Stack | Without it | From |
+| --- | --- | --- | --- |
+| `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-hub` | Invitations and notifications are only logged | the choir's email account |
+| `SMTP_*` | `csk-bookie` | Ticket emails wait in a queue | the choir's email account |
+| `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
+| `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | No statistics | the choir's PostHog project |
+
+Staging and dev must never have the live Mollie key, and must not send email to members.
+
+`TRUSTED_PROXIES` isn't secret, but comes from the server: the subnet of the network `traefik_proxy`,
+shown in Portainer under **Networks**. It is the same in every environment.
 
 ## GitHub
 
 ### `CSK_INFRA_TOKEN`
 
-Run [`scripts/wizard-infra-token.sh`](../scripts/README.md#wizard-infra-tokensh) for initial
-setup or renewal across all five app repositories. The manual steps below cover the same settings.
+Lets an app's release start a deployment here. It is an Actions secret in each app's repository, and it
+expires. It can't change code or merge anything.
 
-Lets an app's published release start this repository's *Propose deployment* workflow
-([releases.md](releases.md#the-flow)). It can't push code or merge PRs: this repository's workflow
-uses the [release App](deployment-policy.md#enablement) to push and merge deployment PRs.
+Create or renew it for all apps with
 
-- **Kind:** a fine-grained token. **Resource owner** `chalmers-choir`; repository access *Only
-  select repositories* → `csk-infra`; permissions *Actions: Read and write*, nothing else. If the
-  organisation requires approval, an owner approves it under the organisation's **Settings →
-  Personal access tokens → Pending requests**.
-- **Create:** GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new
-  token*, named `csk-infra propose deployments`, with an expiry. Store it in every app
-  repository (each command prompts for the value):
+```bash
+scripts/wizard-infra-token.sh
+```
 
-  ```bash
-  for repo in chalmers-choir/csk-hub chalmers-choir/utantill chalmers-choir/csk-bookie \
-    chalmers-choir/klokkylen chalmers-choir/chalmers-sangkor; do
-    gh secret set CSK_INFRA_TOKEN -R "$repo"
-  done
-  ```
+You need GitHub CLI and permission to change Actions secrets in the apps. The script opens GitHub's form
+and saves the token in each repository. To do it by hand, create a **fine-grained token** with
 
-  An organisation secret shared with these repositories works too.
-- **Renew:** generate a new one and store it again.
-- **When it's missing or expired:** a published release logs "CSK_INFRA_TOKEN is not set", or the
-  app's *Propose deployment* run fails. Nothing deploys; propose by hand
-  ([releases.md](releases.md#proposing-by-hand)).
+- resource owner `chalmers-choir`, and only the repository `csk-infra`
+- the permission *Actions: Read and write*, and nothing else
 
-### Repository settings
+and save it with `gh secret set CSK_INFRA_TOKEN -R chalmers-choir/<app>`. An owner may have to approve it
+under the organization's **Settings → Personal access tokens → Pending requests**.
 
-Not secrets, but setup needs them:
+Keep the old token until a release has worked with the new one. When it is missing or has expired, the
+app's *Release* run fails at `Dispatch verified release pins`. Renew the token and rerun the failed job.
 
-| Setting | Where | Value |
+### Release bot
+
+The bot that opens and merges deployments is a GitHub App, installed only on this repository.
+
+| Setting here | Value |
+| --- | --- |
+| Actions variable `CSK_RELEASE_APP_CLIENT_ID` | The app's client ID |
+| Actions secret `CSK_RELEASE_APP_PRIVATE_KEY` | Its private key, the whole PEM file |
+
+**To renew the key**, generate a second one in the
+[app's settings](https://github.com/organizations/chalmers-choir/settings/apps), save it in the secret,
+and run *Propose deployment* on `main` with **check_only**. Delete the old key when that passes.
+
+**To create the app again**, add a private GitHub App in the organization with webhooks off. Give it read and
+write access to *Contents* and *Pull requests*, and read access to *Checks*. Install it only on
+csk-infra, and fill in the two settings above.
+
+### Dev webhooks
+
+One secret per app in this repository's environment `dev`, which tells Portainer to deploy. See
+[Dev](dev.md#webhooks).
+
+## Your own
+
+| Credential | Where | Renew it |
 | --- | --- | --- |
-| `CSK_INFRA_REPO` variable | any app repository, optional | every app already defaults to `chalmers-choir/csk-infra`. Set it only if this repository moves: `gh variable set CSK_INFRA_REPO -R <owner>/<app> --body <owner>/csk-infra`. |
-| Workflow permissions | this repository: **Settings → Actions → General** | allow GitHub Actions to create pull requests. The organisation's own Actions settings can block this, so an organisation owner may need to allow it there first. |
-
-## Stack secrets
-
-All generated by `scripts/generate-secrets.sh` and stored in each Portainer stack
-([environment.md](environment.md#where-each-value-comes-from)). None of them expires. Values
-repeated in two stacks change together ([environment.md](environment.md#values-shared-between-stacks)).
-
-| Secret | Stacks | To rotate |
-| --- | --- | --- |
-| Database passwords: `POSTGRES_ADMIN_PASSWORD`, and each app's owner and app role (`POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, repeated in `DATABASES`) | postgres and each app | [postgres.md](postgres.md#rotate-a-password) |
-| Garage: `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | storage | change it and update the stack |
-| S3 keys: each app's entry in `STORAGE_BUCKETS`, repeated as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` | storage and the app | [storage.md](storage.md#change-or-remove-access) |
-| `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | observability | [observability.md](observability.md#who-can-read-and-write) |
-| `BETTER_AUTH_SECRET` | csk-hub | changing it signs everyone out |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | csk-hub | change both in the stack and update it; no release needed. Existing push subscriptions stop working. |
-| `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | klokkylen | changing the token key signs members out |
-
-Hub sign-in clients are also secrets: each app's client ID and secret, created in Hub under
-**Admin → OIDC clients** and saved in the app's local dotenv file. `scripts/wizard-hub-clients.sh` walks you
-through it. To rotate one, create a new secret for
-the client in Hub, then update the app's stack.
-
-## Outside accounts
-
-Each app works without these, with the feature turned off. Set them before the feature goes live.
-
-| Credential | Stack | Without it | From |
-| --- | --- | --- | --- |
-| SMTP login (`EMAIL_MODE=smtp`, `SMTP_*`) | csk-hub | invites and notifications are only written to the log | the choir's mail account |
-| Mollie live and test API keys | csk-bookie | no ticket checkout | the choir's Mollie account, *Developers → API keys* |
-| SMTP login (`SMTP_*`) | csk-bookie | no ticket email | the choir's mail account |
-| PostHog project token | chalmers-sangkor | no analytics (optional) | the choir's PostHog project |
+| age key | `~/.config/sops/age/keys.txt` | [Add the new key and remove the old one](secrets-cli.md#add-or-remove-a-maintainer) |
+| Portainer access token | `.env` | In Portainer, under your account → **Access tokens** |

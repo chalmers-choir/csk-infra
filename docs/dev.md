@@ -1,124 +1,87 @@
-# Shared dev
+# Dev
 
-Each app has one shared preview. Deploying a PR replaces that app's previous build,
-keeps its data and runs its migrations. Deploy trusted code only. The sites are
-public and share a Docker host with production. Use synthetic dev data.
+One site per app where a pull request can be tried. To deploy one, comment `/deploy` as described in
+[Shared dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md). The
+[addresses](architecture.md#environments) all start with `dev`.
 
-| Repository | Host under chalmerssangkor.se | Webhook secret in csk-infra's dev environment |
-| --- | --- | --- |
-| csk-hub | dev-portal | HUB_DEV_WEBHOOK |
-| csk-bookie | dev-bookie | BOOKIE_DEV_WEBHOOK |
-| klokkylen | dev-klokkylen | KLOKKYLEN_DEV_WEBHOOK |
-| utantill | dev-utantill | UTANTILL_DEV_WEBHOOK |
-| chalmers-sangkor | dev | CHALMERS_SANGKOR_DEV_WEBHOOK |
+The sites are public and share a server with production. Deploy only code you trust, and use made-up data.
 
-## Upgrade the existing Hub setup
+## How a deployment works
 
-1. Point the four new app hostnames and `dev-s3.chalmerssangkor.se` at
-   `portainer.chs.se` with CNAMEs. Leave the existing Hub record in place.
-2. From updated infra main, recover existing credentials with your [age identity](secrets-cli.md)
-   and run the secrets wizard. It generates the four additional app files and extends
-   the shared database and bucket lists. Review the seven local files privately.
-   Existing Hub credentials remain in place.
+1. The app's workflow builds images from the pull request and starts
+   [*Update shared dev*](https://github.com/chalmers-choir/csk-infra/actions/workflows/pin-dev.yml) here.
+2. That writes the new versions to the `dev` branch, together with the app's current `base/` file from
+   `main`, and calls the app's webhook.
+3. Portainer deploys the branch. The app's workflow waits for the new version to answer.
+
+Nothing is merged between `dev` and `main`. The files in `dev/` on `main` are only used to set up an app
+the first time.
+
+## Recovery
+
+| What failed | What to do |
+| --- | --- |
+| The app's *Deploy PR to shared dev* run, while building | Fix the pull request, or rerun it. If it is old, update its branch first |
+| *Update shared dev*, at `Notify Portainer` | Rerun the failed job. If it fails again, the [webhook](#webhooks) is wrong |
+| *Update shared dev*, before that | Comment `/deploy` again |
+| Everything passed, but the site has the old version | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
+
+To check a site by hand, run `scripts/check-deployment.sh dev <app>`.
+
+**To go back to an earlier build**, run *Update shared dev* on `main` with the images from the app's last
+good commit on the `dev` branch. The database keeps newer migrations, so the older version may not work with it.
+Deploying a pull request that contains them is usually easier.
+
+## Change its settings
+
+As for the other environments: [change a value](environment.md#change-a-value) with `dev` and the stack
+`<app>-dev`. Don't do it while a pull request is being deployed there.
+
+## Set up dev
+
+You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](getting-started.md#4-connect-to-portainer).
+
+1. Add DNS records for the addresses.
+2. Under this repository's **Settings → Environments**, create `dev` and allow only the branch `main`.
+3. Create and commit the secrets. If some exist, restore them first. Skip registering Hub clients until
+   Hub is running:
 
    ```bash
    scripts/csk secrets decrypt dev
    scripts/wizard-portainer-stack.sh --dev-secrets
    ```
 
-   Accept the client registration prompt to open dev Hub and register the four OIDC
-   clients. You can also run `scripts/wizard-hub-clients.sh --dev` later.
-   Without client credentials sign-in stays unavailable. Leave live Mollie, SMTP and
-   analytics credentials empty. The website uses dev Bookie and Bookie links to the
-   dev website. Hub logs authentication email. Use only a test Mollie key.
-3. Confirm encryption and the local commit. Review and merge the encrypted files
-   into main before provisioning. Never commit `.secrets/`. If you stopped after
-   editing credentials, use `scripts/csk secrets encrypt dev` and review and commit the
-   encrypted files before generating again.
-4. From updated main, run the wizard for the new apps with Docker Compose 2.24.4+,
-   GitHub CLI and the local Portainer operator key.
+   Merge the commit it makes.
+4. From an updated `main`, create PostgreSQL, file storage and Hub:
 
    ```bash
-   scripts/wizard-portainer-stack.sh --dev csk-bookie klokkylen utantill chalmers-sangkor
+   scripts/wizard-portainer-stack.sh --dev csk-hub
    ```
 
-   Review the proposed commit initializing missing Compose paths on the existing
-   `dev` branch. It preserves Hub's deployed pins. Review the Portainer changes too.
-   The shared Postgres and Garage stacks may restart while adding the new roles,
-   databases, keys, buckets and browser upload routes. Existing credentials must match.
-   The wizard waits for both setup jobs to exit successfully before creating apps.
-   The five-minute timeout applies to each job. Inspect their logs before retrying.
-5. Accept the prompt for each new webhook. URLs go to GitHub through stdin and stay
-   out of Git. The wizard reports existing repository secrets by name. A listed
-   `CSK_INFRA_TOKEN` does not need replacing. If a token is absent, check inherited
-   secrets first, then use `scripts/wizard-infra-token.sh --dev <app>` if needed.
-   The token needs Actions read/write on csk-infra only. A name check cannot verify
-   token expiry, approval or scope.
+   It shows what it will create before it does. It also creates the `dev` branch, the volume and the network
+   if they are missing, and offers to save the webhook.
+5. [Create Hub's first admin](setup.md#7-csk-hub), in the `csk-hub-dev` stack.
+6. Run `scripts/wizard-hub-clients.sh --dev`, and encrypt and merge the result.
+7. Create the rest. Without names, the script goes through every app and keeps those that exist:
 
-## New installation
+   ```bash
+   scripts/wizard-portainer-stack.sh --dev
+   ```
 
-Set up all DNS records above. Generate secrets without the initial decrypt step and
-skip client registration until Hub is available. Merge the ciphertext. Create the
-`dev` environment in **csk-infra → Settings → Environments** and restrict deployments
-to the branch `main`. Run `scripts/wizard-portainer-stack.sh --dev csk-hub` first.
-The wizard can create the dev branch from merged main, the internal `csk-dev-database`
-bridge, the external `csk-dev-postgres-data` volume and both data stacks.
-Bootstrap a dev Hub administrator as in [setup](setup.md). Register clients, encrypt
-and merge their credentials, then provision the other four apps. Omit app arguments
-to process all five. Existing app stacks are kept. Use [plan and apply](secrets-cli.md)
-to update credentials on already provisioned stacks.
+If the script times out waiting for `provision` or `setup`, look at that container's log before you run it
+again.
 
-## Shared S3 endpoint
+### Webhooks
 
-All dev apps use `https://dev-s3.chalmerssangkor.se`. The same Traefik rules serve
-dev, staging and production. Each private bucket allows browser access from its own
-app's HTTPS origin. The legacy internal alias stays available during the transition.
+The setup script saves each app's webhook as a secret in the environment `dev`. Anyone who has the address
+can redeploy that app, so treat it as a password.
 
-For an existing installation, run `scripts/wizard-portainer-stack.sh --dev` from
-merged main **before** syncing storage variables. The wizard applies the shared
-routes to the standalone Garage stack when adding the app origins. An environment-only
-sync reuses the old Compose file. Verify the storage setup log and the public endpoint
-from the host. Then use [plan and apply](secrets-cli.md) for `dev csk-hub-dev`,
-`dev csk-bookie-dev`, `dev klokkylen-dev` and `dev utantill-dev` to update existing
-endpoints. The website already uses the shared endpoint.
+| App | Secret |
+| --- | --- |
+| CSK Hub | `HUB_DEV_WEBHOOK` |
+| Bookie | `BOOKIE_DEV_WEBHOOK` |
+| Klokkylen | `KLOKKYLEN_DEV_WEBHOOK` |
+| Utantill | `UTANTILL_DEV_WEBHOOK` |
+| Website | `CHALMERS_SANGKOR_DEV_WEBHOOK` |
 
-## Deploy and verify
-
-Merge the infra changes and publish the organization workflow in
-[chalmers-choir/.github](https://github.com/chalmers-choir/.github) at `v1` before
-merging the app callers. The original infra caller endpoint remains available for
-Hub during migration. Allow each app to publish its GHCR packages and run
-`scripts/wizard-ghcr.sh` to verify anonymous access to the bootstrap pins.
-
-A writer posts a new standalone `/deploy` conversation comment on an open PR from
-the same repo. The bot reacts 👍 after authorization and posts a ✅ preview link after
-health checks. Editing a comment or pushing again does not redeploy. Run manually
-from the default branch if preferred. For example, substitute an open PR number below.
-
-```bash
-gh workflow run dev.yml -R chalmers-choir/csk-bookie --ref main -f pr=123
-scripts/check-deployment.sh dev csk-bookie
-```
-
-Hub uses master. All other apps use main. The workflow builds the PR head, publishes
-digest-pinned images and dispatches `pin-dev.yml` on infra main. It updates only the
-selected app's base and override on dev. Concurrent pushes for different apps retry
-against the latest tree. The app webhook asks Portainer to read its Git stack on
-`refs/heads/dev`. Leave forced pulls and redeployment off. No merge back to main is needed.
-
-The workflow checks `/api/health` and the homepage. Split apps (Hub, Bookie and
-Klokkylen) also need `/build-version.txt` in the web image. Update older PR branches
-with the Dockerfile changes first. Single-image apps share one build across API and UI.
-The deployment runner needs HTTPS access to Portainer and the public app.
-
-## Recovery
-
-Rerun the same infra run after a webhook failure. It only notifies when that app's
-base and pins still match. If the push failed, dispatch a fresh deployment. For an
-intentional rollback, check schema compatibility and start a new run of `pin-dev.yml`
-on main. Select the application and supply the previous digest-pinned API or app image,
-plus the web image for split apps. Rolling back images does not undo migrations.
-
-Use `scripts/csk portainer plan dev <app>-dev` and the matching apply command to
-update existing app secrets. Postgres and Garage use standalone Compose files.
-Avoid simultaneous secret changes and PR deployments.
+To save one again, rerun `scripts/wizard-portainer-stack.sh --dev <app>` and accept the question about it.
