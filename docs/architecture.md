@@ -79,6 +79,29 @@ This works without special cases because every app follows the
   Files are private: the app checks access and hands out short-lived links, also for uploads.
 - **Redis stays inside Hub's stack**, because it holds only short-lived state.
 
+## Memory limits
+
+Every container has a `mem_limit`, so that one that leaks can't take memory from the others. One that reaches
+its limit is stopped, and Docker starts it again. Finished jobs such as `migrate` don't start again.
+
+Production and staging have the same limits, so that staging shows if one is too low:
+
+| Container | Limit |
+| --- | --- |
+| An app's API | 512 MB |
+| Utantill | 1 GB, because importing a song unpacks up to 128 MB |
+| Website | 2 GB, because it resizes images |
+| `web`, which only serves files | 128 MB |
+| Redis | 256 MB |
+| PostgreSQL | 2 GB |
+| Garage | 1 GB |
+
+An app's limits are in its files in `production/`, `staging/` and `dev/`. Those of Redis, PostgreSQL and
+Garage are shared by all environments. Change a limit in staging first. A new limit for PostgreSQL restarts it,
+and every app loses its database for a few seconds.
+
+To see how much a container uses, open it in Portainer and choose **Stats**.
+
 ## Limits to know about
 
 - There are **no automatic backups**. See [PostgreSQL](postgres.md#backups) and

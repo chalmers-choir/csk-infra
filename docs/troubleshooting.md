@@ -49,6 +49,7 @@ If nothing is wrong there, check that **GitOps updates** are on, or choose **Pul
 | `migrate` failed with `csk-postgres did not answer` | The database server is down or not on the app's network. Check the `postgres` stack, then redeploy the app |
 | `migrate` failed with a database error | The new version hasn't started. If the error says that the server is starting up, redeploy. Otherwise the migration is wrong, or meets data it didn't expect. Release a fix, and don't edit the database by hand to get past it |
 | The app restarts again and again | Its log usually names a wrong setting. [Change it](environment.md#change-a-value) |
+| The app restarts now and then, and nothing in its log says why | It may have reached its [memory limit](architecture.md#memory-limits). Watch how much it uses under **Stats** in Portainer. Look for a leak before you raise the limit |
 | `password authentication failed` | The app and `postgres` have different passwords. [Send both](environment.md#rotate-a-generated-secret), `postgres` first |
 
 ## The app runs, but something doesn't work

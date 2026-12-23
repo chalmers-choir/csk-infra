@@ -1,4 +1,4 @@
-# Utantill: production's image pins, merged over base/utantill/compose.yml (the Portainer stack's
+# Utantill: production's image pins and limits, merged over base/utantill/compose.yml (the Portainer stack's
 # additional path). Everything else is in the base file. See docs/staging.md.
 #
 # Deploying a release = changing these references in a reviewed PR, usually the one the release
@@ -10,7 +10,9 @@ services:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/utantill:0.0.10@sha256:0a40609456da6f61df34b6232bef33eaa701aab36b9d8be0cf1eb023e0832de0
+    mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/utantill:0.0.10@sha256:0a40609456da6f61df34b6232bef33eaa701aab36b9d8be0cf1eb023e0832de0
+    mem_limit: 1g

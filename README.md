@@ -23,7 +23,7 @@ and holds the guides for operating them. The apps' own code lives in their own r
 
 ```text
 base/<app>/            each app's stack: services, networks and variables, for every environment
-production/<app>/      the versions production runs
+production/<app>/      the versions production runs, and memory limits
 staging/<app>/         the versions staging runs, and memory limits
 dev/<app>/             the first versions for dev. The `dev` branch has the current ones
 infrastructure/<name>/ shared stacks: PostgreSQL, file storage and logs

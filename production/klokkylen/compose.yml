@@ -1,4 +1,4 @@
-# Klokkylen: production's image pins, merged over base/klokkylen/compose.yml (the Portainer stack's
+# Klokkylen: production's image pins and limits, merged over base/klokkylen/compose.yml (the Portainer stack's
 # additional path). Everything else is in the base file. See docs/staging.md.
 #
 # Deploying a release = changing these references in a reviewed PR, usually the one the release
@@ -10,11 +10,14 @@ services:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/klokkylen-api:0.3.2@sha256:cfbce26812b074f35f0050001e8f219e4c5004916773a0edec3bebf5f967567b
+    mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/klokkylen-api:0.3.2@sha256:cfbce26812b074f35f0050001e8f219e4c5004916773a0edec3bebf5f967567b
+    mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: production
     image: ghcr.io/chalmers-choir/klokkylen-web:0.3.2@sha256:92e2787dde0c388b05984008eea3ef6f8cd5361a935061f21d96faba2b94e500
+    mem_limit: 128m
