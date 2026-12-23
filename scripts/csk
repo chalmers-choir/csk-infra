@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from http.client import HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -326,6 +327,10 @@ def secrets(args):
         raise SystemExit(2)
 
 
+# Portainer's stack statuses.
+ACTIVE, STOPPED, DEPLOYING, FAILED = 1, 2, 3, 4
+
+
 def portainer_client():
     url = urlsplit(os.environ.get('PORTAINER_URL', ''))
     token = os.environ.get('PORTAINER_API_KEY')
@@ -336,6 +341,19 @@ def portainer_client():
     def api(path, **kwargs):
         return request(url.netloc, {'X-API-Key': token}, '/api' + path, **kwargs)
     return url.netloc, api
+
+
+def settled(api, path, timeout=600):
+    """The stack, once Portainer isn't deploying it. That happens after every merge to its branch."""
+    deadline = time.monotonic() + timeout
+    stack = api(path)
+    if stack['Status'] == DEPLOYING:
+        print('Portainer is deploying this stack. Waiting for it to finish.', file=sys.stderr)
+    while stack['Status'] == DEPLOYING:
+        check(time.monotonic() < deadline, 'Portainer is still deploying this stack. Look at it there, then try again.')
+        time.sleep(5)
+        stack = api(path)
+    return stack
 
 
 def remote_env(stack):
@@ -370,7 +388,7 @@ def portainer_sync(args, files):
     check(len(matches) == 1, 'Expected one matching Portainer stack')
     sid = int(matches[0]['Id'])
     path = f'/stacks/{sid}'
-    stack = api(path)
+    stack = settled(api, path)
     endpoint = int(stack['EndpointId'])
     git = stack.get('GitConfig') or {}
     repo = git.get('URL') or git.get('Url') or git.get('url', '')
@@ -381,7 +399,12 @@ def portainer_sync(args, files):
     standalone = dev and template.parts[0] == 'infrastructure'
     branch = 'dev' if dev else 'main'
     check(stack['Name'] == name and stack['Id'] == sid and endpoint > 0
-          and stack['Type'] == 2 and stack['Status'] == 1, 'Expected active Compose stack')
+          and stack['Type'] == 2, 'Expected a Compose stack')
+    check(stack['Status'] != STOPPED, 'This stack is stopped in Portainer. Start it there first.')
+    check(stack['Status'] in (ACTIVE, FAILED), 'Unknown stack status. Look at it in Portainer.')
+    if stack['Status'] == FAILED:
+        # Still go on, because new or restored values can be the fix.
+        print('The last deployment of this stack failed. Portainer shows why.', file=sys.stderr)
     compose = None
     if standalone:
         check(not git and not stack.get('AdditionalFiles'), 'Expected standalone dev stack')
@@ -411,7 +434,9 @@ def portainer_sync(args, files):
     else:
         body['RepositoryReferenceName'] = ref
         api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
-    check(remote_env(api(path)) == merged, 'Redeploy sent but environment differs. Inspect stack.')
+    stack = settled(api, path)
+    check(remote_env(stack) == merged, 'Redeploy sent but environment differs. Inspect stack.')
+    check(stack['Status'] == ACTIVE, 'The new values are stored, but the deployment failed. Portainer shows why.')
     print('Redeploy requested. Stored environment verified.')
 
 

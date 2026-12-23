@@ -95,6 +95,34 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(before, len(self.writes))
             return json.loads(out.getvalue())
 
+    def test_waits_for_a_running_deployment(self):
+        self.publish()
+        statuses = []
+
+        def request(host, auth, path, method='GET', body=None):
+            if path == '/api/stacks/9' and statuses:
+                self.stack['Status'] = statuses.pop(0)
+            return self.request(host, auth, path, method, body)
+
+        with patch.dict(cli, request=request), patch('time.sleep') as sleep, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            statuses[:] = [3, 3, 1]
+            digest = self.invoke()['digest']
+            self.assertEqual(sleep.call_count, 2)
+            self.assertIn('Waiting', err.getvalue())
+            statuses[:] = [1, 3, 4]
+            with self.assertRaisesRegex(SystemExit, 'values are stored, but the deployment failed'):
+                self.invoke(digest)
+            self.assertEqual(cli['remote_env'](self.stack)['A'], 'secret value')
+            self.invoke()  # a failed stack can still get new values
+            self.assertIn('last deployment of this stack failed', err.getvalue())
+            self.stack['Status'] = 2
+            with self.assertRaisesRegex(SystemExit, 'stopped'):
+                self.invoke()
+            self.stack['Status'] = 3
+            with patch('time.monotonic', side_effect=[0, 1, 601]), self.assertRaisesRegex(SystemExit, 'still deploying'):
+                self.invoke()
+
     def publish(self):
         self.secrets('encrypt')
         self.git('add', '.sops.yaml', 'secrets')
