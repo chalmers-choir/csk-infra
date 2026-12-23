@@ -233,6 +233,8 @@ def secrets(args):
     pending = []
     different = False
     found = False
+    skipped = []
+    decrypted = False
     for environment, name, template in selected(args):
         found = True
         path = encrypted_path(environment, template)
@@ -280,7 +282,14 @@ def secrets(args):
                   f'changed: {", ".join(changed) or "none"}). '
                   'Recover with scripts/csk secrets decrypt, or encrypt and commit intentional edits first.')
         elif args.action == 'decrypt':
+            relative = path.relative_to(ROOT).as_posix()
+            # A new stack has no ciphertext until its first encrypt. A deleted file is an error.
+            if not args.stack and not path.exists() and subprocess.run(
+                    ['git', 'cat-file', '-e', f'HEAD:{relative}'], cwd=ROOT, capture_output=True).returncode:
+                skipped.append(relative)
+                continue
             check(path.is_file(), f'Missing {path.name}')
+            decrypted = True
             raw = path.read_bytes()
             check(metadata(raw) == recipients((ROOT / '.sops.yaml').read_bytes()), 'Recipient mismatch')
             plain, committed_values = open_env(path, raw)
@@ -305,6 +314,9 @@ def secrets(args):
                 print(name, json.dumps(changes))
                 different = True
     check(found, 'Unknown stack')
+    if skipped:
+        check(decrypted, 'Missing ' + ', '.join(skipped))
+        print('Skipped, not encrypted yet:', ', '.join(skipped))
     for path, data in pending:
         write_file(path, data)
         print('Wrote', path.relative_to(ROOT))
