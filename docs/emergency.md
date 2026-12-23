@@ -21,7 +21,7 @@ repositories. Pushing images also needs a login to ghcr.io, which `release-image
 | 7. Redeploy | Portainer's poll | Portainer's poll, or **Pull and redeploy** |
 
 Start at the first step that hasn't happened. The scripts are in
-[chalmers-choir/.github](https://github.com/chalmers-choir/.github/tree/main/scripts), and `--help`
+[chalmers-choir/.github](https://github.com/chalmers-choir/.github/tree/main/scripts/release), and `--help`
 describes each one. The commands below run from the app's checkout, with `.github` and `csk-infra` checked
 out and up to date beside it.
 
@@ -44,7 +44,7 @@ git fetch origin --tags
 git tag "$TAG" <merged commit>
 git push origin "$TAG"
 
-../.github/scripts/release-images.sh --tag "$TAG" \
+../.github/scripts/release/release-images.sh --tag "$TAG" \
   --image csk-bookie-api=deploy/api.Dockerfile \
   --image csk-bookie-web=deploy/web.Dockerfile > ../images.txt
 
@@ -61,7 +61,7 @@ gh release create "$TAG" --verify-tag --generate-notes --notes-file ../notes.md
 ### Deploy it
 
 ```bash
-../.github/scripts/request-deployment.sh --tag "$TAG" --app csk-bookie \
+../.github/scripts/release/request-deployment.sh --tag "$TAG" --app csk-bookie \
   --migrations apps/api/drizzle --local ../csk-infra
 ```
 
