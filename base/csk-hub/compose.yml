@@ -17,12 +17,21 @@
 # once the API is healthy. Traefik (GUD's reverse proxy, network traefik_proxy, shared by
 # both environments) terminates TLS and routes PUBLIC_HOST to web; nothing publishes a host port.
 
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+# Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
-  driver: json-file
+  driver: fluentd
   options:
-    max-size: "10m"
-    max-file: "5"
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
 
 # The schema owner: only migrate connects with it. The runtime role is data-only. The postgres
 # stack's provision job creates both, sets their passwords and grants csk_hub_app access to every
