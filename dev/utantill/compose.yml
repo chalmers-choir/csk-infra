@@ -3,10 +3,10 @@ services:
   migrate:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
+    image: ghcr.io/chalmers-choir/utantill:dev-9901eee2e8253dc65bc381ffe77da5d135e3d70e-51278008433-1@sha256:7c41cfa9563bd953a3b279329174e274d809c8d5dc5551f37d3f1f9ab3dba531
     mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/utantill:0.0.6@sha256:228569e4316114a9db7e3732cbfb0955cf53850e07c9ea560510f3fba874bf45
+    image: ghcr.io/chalmers-choir/utantill:dev-9901eee2e8253dc65bc381ffe77da5d135e3d70e-51278008433-1@sha256:7c41cfa9563bd953a3b279329174e274d809c8d5dc5551f37d3f1f9ab3dba531
     mem_limit: 512m
