@@ -12,12 +12,21 @@
 # and its roles exist, sets their passwords and grants. It never drops a database or a role:
 # removing an entry changes nothing.
 
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+# Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
-  driver: json-file
+  driver: fluentd
   options:
-    max-size: "10m"
-    max-file: "5"
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
 
 services:
   postgres:
@@ -26,6 +35,9 @@ services:
     restart: unless-stopped
     # Let PostgreSQL shut down cleanly instead of being killed after Docker's default 10 s.
     stop_grace_period: 1m
+    # Keep the rows and SQL of a failed statement out of the logs: they can hold personal data. The
+    # app that sent it logs its own error.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
     environment:
       # The cluster superuser. Only provision and operators use it, never an app.
       POSTGRES_USER: postgres
