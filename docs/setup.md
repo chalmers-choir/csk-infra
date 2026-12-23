@@ -94,8 +94,8 @@ Hub comes first, because the others sign in through it.
    and the first admin:
 
    ```bash
-   bun cli.js org bootstrap
-   bun cli.js admin bootstrap --email you@example.org --name "Your Name"
+   bun cli.js org bootstrap --yes
+   bun cli.js admin bootstrap --email you@example.org --name "Your Name" --yes
    ```
 
    The second command sends an activation link by email. With `EMAIL_MODE=log`, it prints the email in the
