@@ -164,9 +164,8 @@ before deploying. Leave the Hub client credentials empty until the client exists
 
 **Check** each: `migrate` exits with code 0, then the app starts.
 
-- **Chalmers Sångkör** builds the site from its database the first time it starts, which takes a
-  few minutes (the container shows *starting*); on a fresh database the site is empty until
-  content is imported. It stores media in its bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
+- **Chalmers Sångkör** starts within seconds, since its image already holds the built site. On a
+  fresh database the site is empty until content is imported. It stores media in its bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
 - **Bookie** needs Mollie keys and SMTP before it sells tickets
   ([credentials.md](credentials.md#outside-accounts)). Leave every `SMTP_*` empty until the mail
   server is ready: until `SMTP_SERVER`, `SMTP_PORT` and both `TICKET_*` values are set, ticket mail
