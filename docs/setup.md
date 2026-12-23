@@ -1,191 +1,147 @@
-# Set up production
+# Set up production from nothing
 
-Everything needed to build production from nothing, in order. Do the steps top to bottom: each
-one assumes the ones before it. Field names follow Portainer 2.4x; if your screen differs, look
-for the closest match. After setup, every change is a PR ([releases.md](releases.md)).
+For a new server. Do the steps in order, since each needs the ones before it. To add one app to a
+running server, see [Add a new app](add-an-application.md). [Staging](staging.md) and [dev](dev.md)
+have pages of their own.
 
-**Replacing an older setup** (such as the stacks that ran their own PostgreSQL, or GUD's
-hand-made csk-hub stack): remove those stacks and their volumes in Portainer first, then follow this page. Nothing in them is worth keeping yet. Once real data
-exists, plan a migration instead.
+If the server replaces one with real data, plan how to move the data first. This guide starts empty.
 
 ## 1. What others provide
 
-Ask for these first. Nothing below works without them.
-
-| What | From | Needed for |
-| --- | --- | --- |
-| A Portainer account with administrator access | GUD, who runs the Docker host | every step in Portainer |
-| Traefik on the host: external network `traefik_proxy`, entrypoint `websecure`, certificate resolver `letsencrypt` | GUD | HTTPS for every site; the names appear in each Compose file's labels. If they differ, change them in every Compose file first. |
-| The host's address: `portainer.chs.se`, `129.16.159.15` | GUD | DNS records |
-| DNS for `chalmerssangkor.se`, one record per hostname | whoever administers the domain | each stack's `PUBLIC_HOST`, and `s3.chalmerssangkor.se` |
-| Write access to this repository, and admin on each app repository | an owner of `chalmers-choir` and of the app repositories | merging deployments, setting secrets |
-
-## 2. Credentials
-
-1. **Recover existing files first** with [SOPS](secrets-cli.md). For a brand new installation
-   only, configure recipients and generate the initial variables.
-
-   ```bash
-   scripts/generate-secrets.sh
-   ```
-
-   It writes `.secrets/<stack>.env` for every stack, with every random value generated and the
-   shared ones matching ([scripts/README.md](../scripts/README.md)).
-   Fill in required values locally, then encrypt, review, commit and push.
-
-2. **Create the GitHub tokens and settings** listed under *GitHub* in
-   [credentials.md](credentials.md). Run `scripts/wizard-infra-token.sh` to set `CSK_INFRA_TOKEN`
-   in each app repository. Separately, grant permission for
-   this repository's Actions to open PRs.
-3. Record each credential’s owner and expiry date privately.
-
-## 3. Portainer: Git source
-
-**App Delivery → Sources → Add new** ("Add a new Git Repository source"). Sources only adds Git
-repositories. No registry is needed: every image is public.
-
-| Field | Value |
+| What | From |
 | --- | --- |
-| Source Name | `csk-infra` |
-| Repository URL | `https://github.com/chalmers-choir/csk-infra` |
-| Skip TLS Verification | off |
-| Authentication | off: the repository is public |
-| Enable polling | on |
-| Fetch interval | `5m` |
+| A Portainer account with administrator access | GUD |
+| Traefik with the external network `traefik_proxy`, the entrypoint `websecure` and the certificate resolver `letsencrypt`. Every Compose file uses these names | GUD |
+| The server's address, today `portainer.chs.se` and `129.16.159.15` | GUD |
+| DNS records for [the addresses](architecture.md#environments), each a CNAME to `portainer.chs.se`. The website's `chalmerssangkor.se` can't be a CNAME, so it needs an A record | whoever manages `chalmerssangkor.se` |
+| Write access here, and admin access to the apps' repositories | an owner of `chalmers-choir` |
 
-Portainer tests the connection at the bottom of the form. Choose **Continue**, pick
-**Administrators** on the access step, then **Create**. Every stack uses this one source.
+If GUD's names or address differ, change them here before you start.
+
+## 2. Your own access and GitHub
+
+1. Do [Getting started](getting-started.md).
+2. Check that the [release bot](credentials.md#release-bot) and
+   [`CSK_INFRA_TOKEN`](credentials.md#csk_infra_token) work, or create them.
+
+## 3. Secrets
+
+If `secrets/production/` has files, [restore them](secrets-cli.md#restore-the-files). They match the data in
+any backup you have.
+
+Then create what is missing. The script never replaces a value that exists:
+
+```bash
+scripts/generate-secrets.sh
+```
+
+It ends with a list of what is still empty for each stack. The comments in `stack.env.example` say where
+each value comes from. The Hub clients can wait until step 8.
+
+[Encrypt, commit and merge](environment.md#change-a-value) the files. A stack is created from what is on
+`main`, so there is nothing to send to Portainer yet.
 
 ## 4. How to create a stack
 
-Before the first app deploy, run [`scripts/wizard-ghcr.sh`](../scripts/README.md#wizard-ghcrsh)
-to verify anonymous access to the pinned images. After merging stack configuration and encrypted
-secrets, fetch main and run [`scripts/wizard-portainer-stack.sh`](../scripts/README.md#wizard-portainer-stacksh).
-Choose the environment, stack and endpoint, then confirm creation. Follow the DNS instructions
-and run the offered app check once DNS and TLS are ready. Keep the production website on its
-current host until its content and media have been imported and checked.
+First check that every image can be downloaded. Then create each stack with the second script, from an
+updated `main`:
 
-For manual creation, use **Stacks → Add stack**, build method **Git
-Repository**:
+```bash
+scripts/wizard-ghcr.sh
+git switch main && git pull
+scripts/wizard-portainer-stack.sh
+```
 
-| Field | Value |
-| --- | --- |
-| Name | the stack's folder name, such as `postgres` or `csk-hub` |
-| Source | `csk-infra` |
-| Repository reference | `refs/heads/main` |
-| Compose path | the folder's `compose.yml`: `infrastructure/<stack>/compose.yml`, or for an app `base/<app>/compose.yml` |
-| Additional paths | none for `infrastructure/`; for an app, its production pins file `production/<app>/compose.yml` |
-| GitOps updates | on, mechanism **Polling**, fetch interval `5m` |
-| Re-pull image | off: images are pinned by digest, so a new release is a new commit |
-| Force redeployment | off: Portainer redeploys only when the repository changes |
+Choose the environment, the stack and the server, and confirm. The script reads the settings from `main`,
+creates the stack and tells you which DNS record it needs. It never changes a stack that exists.
 
-**Initial creation only.** Load variables from the verified local dotenv file corresponding
-to the committed ciphertext and deploy the stack. For existing stacks use
-[Portainer plan/apply](secrets-cli.md) after each encrypted change, including wizard updates.
-
-If a pull fails, rerun `scripts/wizard-ghcr.sh`. Check the pin and package permissions before
-changing visibility. GitHub makes publication permanent.
+If it stops after creating the stack, look in Portainer before you run it again. You can also
+[create a stack by hand](#create-a-stack-by-hand).
 
 ## 5. The shared PostgreSQL
 
-1. **Volume and network**, once per host. In Portainer, **Volumes → Add volume**: name
-   `csk-postgres-data`, driver `local`. **Networks → Add network**: name `csk-database`, driver
-   `bridge`, **Isolated network** on. Or on the host:
+1. Create the volume and the network on the server, once:
 
    ```bash
    docker volume create csk-postgres-data
    docker network create --internal csk-database
    ```
 
-   The stack only references them, so removing or redeploying it can't delete the data.
-2. **The `postgres` stack**, as in step 4, Compose path `infrastructure/postgres/compose.yml`.
-3. **Check:** `postgres` is healthy, and `provision` exits with code 0 with a log ending in
-   `Provisioned: csk_hub csk_bookie …`, one name per app. If it fails, see
-   [postgres.md](postgres.md#if-provision-fails).
+   Or in Portainer: a volume with that name and the driver `local`, and a network with that name, the
+   driver `bridge` and **Isolated network** on. They are outside the stack so that removing the stack
+   doesn't remove the data.
+2. Create the stack `postgres`.
+3. **Check** that `postgres` is healthy, and that `provision` exited with code 0 after logging
+   `Provisioned:` and one database per app. If not, see [PostgreSQL](postgres.md#if-provision-fails).
 
 ## 6. The object storage
 
-1. **The `storage` stack**, as in step 4, Compose path `infrastructure/storage/compose.yml`.
-2. **DNS:** a CNAME `s3.chalmerssangkor.se → portainer.chs.se`.
-3. **Check:** `setup` exits with code 0 and logs `Storage ready: <buckets>` (the first deploy also
-   logs `Layout applied`). `https://s3.chalmerssangkor.se/` answers with an XML error from
-   Garage, not Traefik's 404 page. If not, see [storage.md](storage.md#if-setup-fails).
+1. Create the stack `storage`.
+2. **Check** that `setup` exited with code 0 after logging `Storage ready:` and one bucket per app, and that
+   `https://s3.chalmerssangkor.se/` answers with an XML error from Garage. If not, see
+   [file storage](storage.md#if-setup-fails).
 
-The [`observability` stack](observability.md#set-it-up) can be added now or later. No app needs it to run.
+[Log collection](observability.md#set-it-up) can be set up now or later. The apps start without it.
 
 ## 7. CSK Hub
 
-The other apps sign in through Hub, so it comes first.
+Hub comes first, because the others sign in through it.
 
-1. **The `csk-hub` stack**, as in step 4, Compose path `base/csk-hub/compose.yml` and additional
-   path `production/csk-hub/compose.yml`. Before deploying, set `TRUSTED_PROXIES` to the Traefik
-   network's subnet, shown under **Networks → traefik_proxy**, or on the host:
-
-   ```bash
-   docker network inspect traefik_proxy -f '{{(index .IPAM.Config 0).Subnet}}'
-   ```
-
-2. **Check:** `migrate` exits with code 0, redis and api are healthy, web is running. If
-   `migrate` logs `csk-postgres did not answer`, the `postgres` stack isn't running or the
-   `csk-database` network is missing.
-3. **DNS:** a CNAME `portal.chalmerssangkor.se → portainer.chs.se`, or an A record for
-   `129.16.159.15`. Until it resolves, add `129.16.159.15 portal.chalmerssangkor.se` to
-   `/etc/hosts` on your own machine.
-4. **First organisation and admin.** In Portainer, open the **api** container's **Console**
-   (`/bin/sh`):
+1. Make sure that `TRUSTED_PROXIES` has [Traefik's network](credentials.md#from-outside), then create the
+   stack `csk-hub`.
+2. **Check** that `migrate` exited with code 0 and that the other containers run.
+3. Open the console of the `api` container in Portainer, with `/bin/sh`, and create the choir's structure
+   and the first admin:
 
    ```bash
    bun cli.js org bootstrap --yes
    bun cli.js admin bootstrap --email you@example.org --name "Your Name" --yes
    ```
 
-5. **Check:** `https://portal.chalmerssangkor.se/api/health` answers `{"status":"ok",…}`, you can sign
-   in, and refreshing a deep link works.
-6. **Prove GitOps works:** merge a docs-only commit here and check that csk-hub doesn't restart
-   (its containers' uptime keeps counting).
+   The second command sends an activation link by email. With `EMAIL_MODE=log`, it prints the email in the
+   console instead.
+4. **Check** that `https://portal.chalmerssangkor.se/api/health` answers `"status":"ok"` and that you can
+   sign in.
+5. [Set up email](credentials.md#from-outside) before you invite anyone.
 
-Hub sends no email until SMTP is set: with `EMAIL_MODE=log` it writes invites to its log. Set
-`EMAIL_MODE=smtp` and the `SMTP_*` variables before inviting anyone ([credentials.md](credentials.md#outside-accounts)).
+To reach a site before its DNS works, add `129.16.159.15 portal.chalmerssangkor.se` to `/etc/hosts` on
+your own computer.
 
 ## 8. The other apps
 
-Create each as in step 4, add its DNS record as in step 7, and then its Hub sign-in client: in
-Hub, **Admin → OIDC clients**, a client with the callback `https://<host><callback>`.
-`scripts/wizard-hub-clients.sh` walks you through all four and writes the values to `.secrets/`
-([scripts/README.md](../scripts/README.md#wizard-hub-clientssh)). For Bookie and Klokkylen,
-set `TRUSTED_PROXIES` on both staging and production to the same Traefik subnet as Hub
-before deploying. Leave the Hub client credentials empty until the client exists. Once the client exists, set all three in the app's stack (the issuer is
-`https://portal.chalmerssangkor.se/api/auth`) and update it.
-
-| Stack | Compose path (additional path: `production/<app>/compose.yml`) | Host | Hub client callback |
-| --- | --- | --- | --- |
-| `utantill` | `base/utantill/compose.yml` | `utantill.chalmerssangkor.se` | `/api/auth/callback` and Utantill access control |
-| `klokkylen` | `base/klokkylen/compose.yml` | `klokkylen.chalmerssangkor.se` | `/api/auth/callback`, Basic profile and Klokkylen access control |
-| `csk-bookie` | `base/csk-bookie/compose.yml` | `bookie.chalmerssangkor.se` | `/api/staff/hub/callback`, Basic profile, Bookie access control and the API resource Refresh the choir website |
-| `chalmers-sangkor` | `base/chalmers-sangkor/compose.yml` | `chalmerssangkor.se` | `/api/admin/oidc/callback/` (with the slash), Basic profile and Website access control |
-
-**Check** each: `migrate` exits with code 0, then the app starts.
-
-- **Chalmers Sångkör** starts within seconds, since its image already holds the built site. On a
-  fresh database the site is empty until content is imported. It stores media in its bucket: upload one image in the site's admin to check it ([storage.md](storage.md#if-uploads-fail)).
-- **Bookie** needs Mollie keys and SMTP before it sells tickets
-  ([credentials.md](credentials.md#outside-accounts)). Leave every `SMTP_*` empty until the mail
-  server is ready: until `SMTP_SERVER`, `SMTP_PORT` and both `TICKET_*` values are set, ticket mail
-  stays off and deliveries wait in a queue.
+1. [Create their Hub clients](credentials.md#hub-sign-in-clients), and encrypt and merge them. Do the same
+   for `TRUSTED_PROXIES` in Bookie and Klokkylen.
+2. Create the stacks `utantill`, `klokkylen`, `csk-bookie` and `chalmers-sangkor`.
+3. **Check** each one: `migrate` exited with code 0, the site opens and you can sign in.
+   `scripts/check-deployment.sh production <app>` checks the version.
+4. Try what the automatic checks don't cover:
+   - **Website:** upload an image in its admin pages. The site is empty until content is imported. Point
+     `chalmerssangkor.se` to the server only when it is ready to replace what is there.
+   - **Bookie:** before selling tickets, set up [Mollie and email](credentials.md#from-outside), and buy a
+     ticket.
 
 ## 9. Adding a new app later
 
-1. In the app's repository: a release workflow that publishes its images, and a migrate step in
-   its image ([releases.md](releases.md)).
-2. Here, in one PR: `base/<app>/compose.yml` and `stack.env.example`, plus the pins files
-   `production/<app>/compose.yml` and `staging/<app>/compose.yml`, following an existing app
-   ([staging.md](staging.md#how-a-stack-is-split)). Give it a Traefik router name no other stack uses and its own
-   `PUBLIC_HOST`. Add it to the app list and image list in
-   `.github/workflows/propose-deployment.yml`, and to the stack list in
-   `scripts/generate-secrets.sh`. Update the image mapping in `scripts/pin-release.sh`,
-   both hostnames in `scripts/check-deployment.sh` and the repository list in
-   `scripts/wizard-infra-token.sh`. Verify the new pins with `scripts/wizard-ghcr.sh`.
-3. Its database: a line in the stack list of `scripts/generate-secrets.sh`, which adds it to
-   `DATABASES` ([postgres.md](postgres.md#give-an-app-a-database)). If it stores files, a bucket
-   ([storage.md](storage.md#give-an-app-a-bucket)).
-4. Then step 8 for the stack itself.
+See [Add a new app](add-an-application.md).
+
+## Create a stack by hand
+
+Only if the script in step 4 can't be used.
+
+1. Under **App Delivery → Sources → Add new**, add a Git repository once: name `csk-infra`, URL
+   `https://github.com/chalmers-choir/csk-infra`, no authentication, and polling every `5m`.
+2. Under **Stacks → Add stack**, choose **Git Repository** and fill in:
+
+   | Field | Value |
+   | --- | --- |
+   | Name | The [stack's name](architecture.md#environments), such as `postgres` or `csk-hub-staging` |
+   | Source | `csk-infra` |
+   | Repository reference | `refs/heads/main` |
+   | Compose path | `infrastructure/<name>/compose.yml` or `base/<app>/compose.yml` |
+   | Additional paths | For an app, `production/<app>/compose.yml` or `staging/<app>/compose.yml` |
+   | GitOps updates | On, with polling every `5m` |
+   | Re-pull image, Force redeployment | Off |
+
+3. Load the variables from the stack's file in `.secrets/`, and deploy.
+
+The names of the fields may differ between Portainer versions.

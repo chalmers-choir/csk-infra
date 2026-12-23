@@ -6,9 +6,9 @@
 # - each infrastructure/ stack is valid on its own;
 # - each app's base file merged with each of its pins files is valid, as Portainer deploys it;
 # - every base and pins file is valid on its own too, because Portainer checks each file of a stack
-#   separately before merging them (docs/staging.md);
+#   separately before merging them (docs/architecture.md);
 # - every app refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage;
-# - every app's migrate runs `bun run db:migrate`, the command every app image provides (README.md).
+# - every app's migrate runs `bun run db:migrate`, the command every app image provides.
 #
 # Required variables get a placeholder, so ${NAME:?…} doesn't stop the check. Needs docker compose.
 

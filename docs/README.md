@@ -1,37 +1,49 @@
-# Documentation
+# CSK infrastructure documentation
 
-Each document has one job. If you're looking for something, the table says where it lives; if
-you're writing something, put it where its job is, and link to it from elsewhere rather than
-repeating it. For what the setup is and why, read the [repository README](../README.md) first.
+How to run, change and repair the servers behind Chalmers Sångkör's apps.
 
-| Document | Its job | Read it when |
-| --- | --- | --- |
-| [maintenance.md](maintenance.md) | Container maintenance commands and permissions. | You need to check a running release or add a menu command. |
-| [setup.md](setup.md) | Building production from nothing, in order: what others provide, secrets, Portainer, the shared stacks, Hub, the other apps. | You set up a new host, replace the old one, or add a new app. |
-| [secrets-cli.md](secrets-cli.md) | Manage SOPS and age, recover stack files and deploy with Portainer. | You publish secrets or update a Portainer stack. |
-| [releases.md](releases.md) | How a change gets from an app's repository to production: release, deployment PR, merge, checks, rollback. Who does each step, and what the shared workflows in `chalmers-choir/.github` do. | You release an app, review a deployment PR, or a deployment goes wrong. |
-| [environment.md](environment.md) | How the stacks' variables work: names in Git and values in Portainer, where each value comes from, values shared between stacks, adding or removing a variable, and what checks them. | An app adds a variable, you run `generate-secrets.sh`, or a value must change in two stacks. |
-| [credentials.md](credentials.md) | Every password, key and token: what it's for, where it lives, how to create it and how to renew it. | You set up, a token expires, someone leaves, or you rotate a secret. |
-| [postgres.md](postgres.md) | Operating the shared PostgreSQL server: databases and roles, adding an app, connecting by hand, upgrades, outages, backups. | You give an app a database, change a database password, or plan an upgrade. |
-| [storage.md](storage.md) | Operating the shared object storage: buckets and keys, giving an app a bucket, failed uploads, CORS, Garage's CLI, backups. | You give an app a bucket, an upload fails, or you rotate a key. |
-| [observability.md](observability.md) | Collecting and searching logs: setting up the stack, queries, the dashboard, how long logs are kept, what happens when it's down. | You look for an error, or a stack should send its logs. |
-| [emergency.md](emergency.md) | Releasing and deploying from your own machine when GitHub Actions can't: the script for each workflow step. | Actions is down or out of minutes, or a deploy didn't run. |
-| [staging.md](staging.md) | How staging is laid out (base file plus pins per environment), and setting up staging's PostgreSQL, storage and apps. | You set up staging, add an app to it, or deploy to it by hand. |
+**New here?** [Getting started](getting-started.md) gives you access and sets up your computer.
+[Architecture](architecture.md) explains the parts and how they fit together.
 
-The [scripts README](../scripts/README.md) is the manual for each script, including exactly what
-`generate-secrets.sh` writes.
+## I want to
 
-## What goes where
+- [Deploy a release](releases.md), or [roll one back](releases.md#roll-back)
+- [Change a setting or a secret](environment.md)
+- [Try a pull request on dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md)
+- [See how the apps are doing](observability.md#dashboard), or [search the logs](observability.md#search)
+- [Check or repair an app's data from its console](maintenance.md)
+- [Give someone access, or remove it](secrets-cli.md#add-or-remove-a-maintainer)
 
-- **Steps you do once, in order,** go in setup.md. A service's document explains how it works and
-  how to change it later; setup.md says when to do its first-time steps.
-- **Anything about shipping a change** goes in releases.md, including the workflows in each app
-  repository, this repository's `propose-deployment.yml` and `chalmers-choir/.github`.
-- **A secret's lifecycle** goes in credentials.md. A service's document may explain what a
-  secret does there, and links to credentials.md for creating and renewing it.
-- **Why something is set up the way it is** goes in the repository README's *How it's set up*.
-- **How variables work** goes in environment.md: the rules for every stack, said once. A service's
-  document says what its own shared values do and links there.
-- **One stack's details** (its services, variables and where each value comes from) go in that
-  stack's `compose.yml` header and `stack.env.example`, not here. What an app does with a variable
-  belongs in the app's repository.
+## Something is wrong
+
+- [A deployment failed, or an app is down](troubleshooting.md)
+- [Roll back](releases.md#roll-back)
+- [GitHub Actions or GitHub is down](emergency.md)
+
+## Less often
+
+- [Add a new app](add-an-application.md)
+- [Work with the database](postgres.md) or [file storage](storage.md)
+- [Set up production from nothing](setup.md), [staging](staging.md), [dev](dev.md) or
+  [log collection](observability.md#set-it-up)
+
+## Look something up
+
+- [Credentials](credentials.md): every password, key and token, and how to renew it
+- [Encrypted secrets](secrets-cli.md): the `scripts/csk secrets` commands and their messages
+- [Deployment policy](deployment-policy.md): what deploys by itself, and what waits for a person
+- [Scripts](../scripts/README.md): what each script does
+- [Addresses and stack names](architecture.md#environments)
+
+## Changing these pages
+
+Follow the [documentation conventions](https://github.com/chalmers-choir/.github/blob/main/docs/documentation.md).
+Some facts have their home in a file that a check or a deployment reads, so link to it instead of
+copying it:
+
+| Fact | Home |
+| --- | --- |
+| Which variables a stack has, and where each value comes from | its `stack.env.example` |
+| A stack's services and start order | its `compose.yml` |
+| Which version runs | `production/`, `staging/` and the `dev` branch |
+| A script's options | its `--help`, or the comment at the top |

@@ -17,7 +17,7 @@ repositories. Pushing images also needs a login to ghcr.io, which `release-image
 | 3. Build and push the images | the app's *Release* workflow | `release-images.sh` |
 | 4. Publish the GitHub Release | the app's *Release* workflow | `gh release create` |
 | 5. Deploy to staging and open the production PR | *Propose deployment* here | `request-deployment.sh --local` |
-| 6. Merge the production PR | you, or the bot for [apps with automatic promotion](deployment-policy.md#enablement) | you |
+| 6. Merge the production PR | you, or the bot for [apps with automatic promotion](deployment-policy.md#automatic-promotion) | you |
 | 7. Redeploy | Portainer's poll | Portainer's poll, or **Pull and redeploy** |
 
 Start at the first step that hasn't happened. The scripts are in
@@ -89,7 +89,7 @@ scripts/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
   included, without pushing anything.
 - `--migrations` is `yes`, `no` or `unknown`; `request-deployment.sh` works it out for you.
 - It works in a temporary worktree of `origin/main`, so your checkout and its branch don't matter.
-- It applies the same rules as the workflow ([releases.md](releases.md#test-release-or-real-release)):
+- It applies the same rules as the workflow ([deployment policy](deployment-policy.md)):
   a test release goes to staging only and staging never moves back. With migrations set to
   `yes` or `unknown`, merge staging manually and repeat the command for a stable release.
   Without RELEASE_SHA, check environment differences and live staging yourself.
@@ -115,11 +115,16 @@ your edit.
 
 ## Hotfix when staging is ahead
 
-Keep staging intact. Fork the base stack as an isolated temporary stack with a
-separate host, network, database, secrets and disabled external delivery. Apply
-the hotfix digest set and migrate a disposable representative backup. Record
-migration exit status, /api/health status and version, separate web marker,
-home page and app smoke results on a manually reviewed production PR with those
-exact digests. Stop if isolation or verification is unavailable. Remove the
-temporary stack after verification. Follow [deployment policy](deployment-policy.md)
-for production checks and rollback.
+Normally a fix is tested on staging. If staging already runs a newer version that isn't ready for production,
+test the fix in a temporary stack instead, and leave staging as it is.
+
+1. Create a temporary stack from the app's base file, with its own address, network, database and secrets.
+   Turn off everything that reaches people, such as email and payments.
+2. Give its database a copy that resembles production's, and deploy the fix's exact images.
+3. Check that `migrate` exits with code 0, that `/api/health` and, if the app has a web image,
+   `/build-version.txt` show the fix's version, and that the site works.
+4. Open a pull request that puts the same images in `production/<app>/compose.yml`. Write down what you
+   checked, and have someone review it.
+5. Merge it, wait for *Check deployment*, and remove the temporary stack with its data.
+
+If you can't isolate or check it properly, stop and release the fix in a newer version instead.
