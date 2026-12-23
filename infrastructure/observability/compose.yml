@@ -98,7 +98,7 @@ services:
       - traefik_proxy
     labels:
       # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
-      - csk.config-version=1
+      - csk.config-version=2
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -339,7 +339,7 @@ configs:
             "id": 1,
             "type": "stat",
             "title": "Requests",
-            "description": "Requests the apps answered. Successful health checks, live update streams and the website's pages are not logged.",
+            "description": "Requests the apps answered. Successful health checks and live update streams are not logged. A visit to the website can count as several, since it also fetches the pages that visible links lead to.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
             "targets": [
