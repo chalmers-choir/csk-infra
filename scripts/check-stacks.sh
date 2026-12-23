@@ -7,6 +7,7 @@
 # - each app's base file merged with each of its pins files is valid, as Portainer deploys it;
 # - every base and pins file is valid on its own too, because Portainer checks each file of a stack
 #   separately before merging them (docs/staging.md);
+# - every app refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage;
 # - every app's migrate runs `bun run db:migrate`, the command every app image provides (README.md).
 #
 # Required variables get a placeholder, so ${NAME:?…} doesn't stop the check. Needs docker compose.
@@ -34,6 +35,26 @@ check() { # <label> <compose file>...
   fi
 }
 
+# The S3_ENDPOINT value or values Compose gives the app, or a failure if it refuses the file.
+endpoint() { docker compose -f "$1" --env-file "$placeholders" config 2>/dev/null | sed -n 's/^ *S3_ENDPOINT: *//p' | sort -u; }
+
+check_endpoint() { # <app base dir>
+  local file="$1/compose.yml" problem=""
+  sed -i.bak '/^S3_ENDPOINT=/d' "$placeholders"
+  if endpoint "$file" >/dev/null; then problem="accepts a missing S3_ENDPOINT"; fi
+  echo 'S3_ENDPOINT=' >>"$placeholders"
+  if endpoint "$file" >/dev/null; then problem="accepts an empty S3_ENDPOINT"; fi
+  sed -i.bak 's|^S3_ENDPOINT=.*|S3_ENDPOINT=https://explicit.example|' "$placeholders"
+  if [ "$(endpoint "$file")" != https://explicit.example ]; then problem="doesn't pass on S3_ENDPOINT"; fi
+  rm -f "$placeholders.bak"
+  if [ -z "$problem" ]; then
+    echo "✓ $1: requires S3_ENDPOINT"
+  else
+    echo "✖ $1: $problem"
+    failed=1
+  fi
+}
+
 for dir in infrastructure/*/; do
   dir="${dir%/}"
   use_example "$dir"
@@ -43,6 +64,8 @@ done
 for dir in base/*/; do
   dir="${dir%/}"
   app="${dir#base/}"
+  use_example "$dir"
+  check_endpoint "$dir"
   use_example "$dir"
   check "$dir on its own" "$dir/compose.yml"
   if grep -qF 'command: ["bun", "run", "db:migrate"]' "$dir/compose.yml"; then

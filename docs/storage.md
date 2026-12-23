@@ -59,10 +59,11 @@ are the one path the apps' automated tests don't cover, so upload one file by ha
 `scripts/generate-secrets.sh` rebuilds `STORAGE_BUCKETS` from the app files on every run, so an
 entry typed into the variable by hand is dropped the next time it runs. Add the app there instead:
 
-1. **In the app's `base/<app>/compose.yml`:** pass `S3_ENDPOINT: ${S3_ENDPOINT:-https://s3.chalmerssangkor.se}`,
-   `S3_REGION: garage`, `S3_BUCKET: <app>`, and `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` as
-   required variables (`${NAME:?Set NAME}`), as `base/utantill/compose.yml` does. List the three
-   variables in its `stack.env.example`.
+1. **In the app's `base/<app>/compose.yml`:** pass `S3_REGION: garage`, `S3_BUCKET: <app>`, and
+   `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` as required variables
+   (`${NAME:?Set NAME}`), as `base/utantill/compose.yml` does. The endpoint has no default, so a
+   stack that lacks it fails instead of using production's storage. List the three variables in
+   its `stack.env.example`.
 2. The generator creates a bucket entry for every app with a database in `stacks`.
    The generator attaches the app's HTTPS origin automatically.
 3. **Run the script** (and with `--staging`), then update the storage stack first: its `setup`
