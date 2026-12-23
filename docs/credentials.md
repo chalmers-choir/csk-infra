@@ -111,6 +111,12 @@ csk-infra, and fill in the two settings above.
 One secret per app in this repository's environment `dev`, which tells Portainer to deploy. See
 [Dev](dev.md#webhooks).
 
+## Coding agents
+
+A Grafana token lets agents search the logs, production included, and nothing else. It expires. It is saved
+in their Claude cloud environment, not here. See
+[how to create, renew and revoke it](observability.md#let-coding-agents-read-the-logs).
+
 ## Your own
 
 | Credential | Where | Renew it |
