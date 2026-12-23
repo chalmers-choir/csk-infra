@@ -57,8 +57,8 @@ over 16 KB, so a longer JSON line arrives as several pieces of text.
 
 **Dashboards → CSK apps** shows requests, failed requests, errors and response times for one
 environment at a time, worked out from the logs above. It also lists the slowest routes and the
-latest errors. The website doesn't log its requests, so only its errors and warnings show. Output
-without `level`, such as a crash at startup, doesn't show either: search for it in **Explore**.
+latest errors. Output without `level`, such as a crash at startup, doesn't show: search for it in
+**Explore**.
 
 **Dashboards → CSK health** shows whether each app is good to go in production, staging and dev, and
 which of its features work. Each app checks what its features need every 5 minutes and logs the result
@@ -116,8 +116,8 @@ x-logging: &logging
 ```
 
 Changing it recreates the stack's containers, so the app is briefly down. First check that the stack
-doesn't log personal data, passwords, tokens or presigned URLs. `alloy` removes only the signature
-from presigned URLs.
+doesn't log personal data, passwords, tokens or presigned URLs. `alloy` removes
+signatures from presigned URLs, and passwords it recognises, but only as a safety net.
 
 ## When something is down
 

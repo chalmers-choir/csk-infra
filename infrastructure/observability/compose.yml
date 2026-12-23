@@ -146,9 +146,22 @@ configs:
           expression = "^\\s*$$"
         }
 
-        // A presigned URL works for anyone who has it, so remove its signature.
+        // A safety net for what apps must not log. Remove the signature from presigned URLs, which work
+        // for anyone who has them, and passwords from URLs, settings and printed objects.
         stage.replace {
           expression = "X-Amz-Signature=([0-9a-fA-F]+)"
+          replace    = "removed"
+        }
+        stage.replace {
+          expression = "://[^\\s:/@\"']*:([^\\s/@\"']+)@"
+          replace    = "removed"
+        }
+        stage.replace {
+          expression = "(?i)password\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']([^\"'\\\\]+)"
+          replace    = "removed"
+        }
+        stage.replace {
+          expression = "(?i)password=([^\\s&\"'\\\\]+)"
           replace    = "removed"
         }
 
@@ -328,7 +341,7 @@ configs:
             "id": 1,
             "type": "stat",
             "title": "Requests",
-            "description": "Requests the apps answered. Successful health checks, live update streams and the website's pages are not logged.",
+            "description": "Requests the apps answered. Successful health checks and live update streams are not logged. A visit to the website can count as several, since it also fetches the pages that visible links lead to.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
             "targets": [
