@@ -11,9 +11,12 @@ container ─▶ Docker's fluentd driver ─▶ alloy (127.0.0.1:24224) ─▶ l
 Alloy usually reads the Docker socket, which gives control of every container on GUD's host. Here
 Docker sends the lines to it instead.
 
-**Only containers that use the fluentd driver are collected.** The five apps do, in every
-environment. The `postgres` and `storage` stacks still write to Docker alone
-([below](#send-a-stacks-logs-here)).
+**Only containers that use the fluentd driver are collected:** the five apps, `postgres` and
+`storage`, in every environment. To add another stack, see [below](#send-a-stacks-logs-here).
+
+Two kinds of output are left out on purpose. PostgreSQL doesn't log the rows or SQL of a failed
+statement, which can hold personal data. Garage doesn't log requests, except its own errors, because
+their URLs can be presigned.
 
 ## Set it up
 
@@ -101,7 +104,9 @@ x-logging: &logging
     cache-max-file: "5"
 ```
 
-Changing it recreates the stack's containers, so the app is briefly down.
+Changing it recreates the stack's containers, so the app is briefly down. First check that the stack
+doesn't log personal data, passwords, tokens or presigned URLs. `alloy` removes only the signature
+from presigned URLs.
 
 ## When something is down
 

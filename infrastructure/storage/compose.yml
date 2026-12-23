@@ -10,12 +10,21 @@
 # makes sure every bucket in STORAGE_BUCKETS exists, with its app's key and CORS origins. It never
 # deletes a bucket, key or object: removing an entry from STORAGE_BUCKETS changes nothing.
 
-# Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
+# Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
-  driver: json-file
+  driver: fluentd
   options:
-    max-size: "10m"
-    max-file: "5"
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
 
 services:
   garage:
@@ -25,6 +34,10 @@ services:
     environment:
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET}
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN}
+      # Garage logs every request with its full URL, and a presigned URL works for anyone who has it.
+      # Log only its errors, and everything else as usual.
+      RUST_LOG: garage=info,garage_api_common=error
+      NO_COLOR: "1"
     configs:
       - source: garage
         target: /etc/garage.toml
