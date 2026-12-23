@@ -12,13 +12,11 @@
 # The database is csk_sangkor on the environment's PostgreSQL (infrastructure/postgres,
 # docs/postgres.md), reached as csk-postgres on its environment's database network. Deploy that
 # stack first; it creates the database and both roles: csk_sangkor owns the schema and migrate
-# applies migrations with it; csk_sangkor_app reads and writes rows only, and app connects with it,
-# including for its first-start build.
+# applies migrations with it; csk_sangkor_app reads and writes rows only, and app connects with it.
 #
-# migrate applies pending Drizzle migrations and exits; app starts only after it succeeds. The app
-# builds the site from the database when its container is first created (a few minutes; the
-# healthcheck allows ten) and reuses that build on restarts. Traefik routes PUBLIC_HOST to port
-# 3000; nothing publishes a host port.
+# migrate applies pending Drizzle migrations and exits; app starts only after it succeeds. The site
+# is built in CI and ships in the image, so app is ready within seconds. Traefik routes PUBLIC_HOST
+# to port 3000; nothing publishes a host port.
 
 # Docker's json-file driver never rotates by default. Each container keeps at most 5 × 10 MB of logs.
 x-logging: &logging
