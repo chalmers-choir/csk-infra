@@ -1,126 +1,132 @@
-# Stack secrets with SOPS and age
+# Encrypted secrets
 
-Run from the repository root with Python 3.9+, Git, SOPS 3.13.3 and age 1.4.
-On macOS use `brew install sops age`. Each recipient can decrypt **all environments**.
-The repository is public. Stack names, variable names, empty values, recipients and
-change history are visible. Never commit plaintext, identities or the Portainer token.
+Every stack's settings are in `secrets/`, encrypted with [SOPS](https://github.com/getsops/sops) for the
+maintainers' [age](https://github.com/FiloSottile/age) keys. You work with a readable copy in `.secrets/`,
+which Git ignores. To change a value, follow [Change a setting or secret](environment.md). This page is
+about access, and about restoring the files.
+
+| Stack | Readable copy | Encrypted |
+| --- | --- | --- |
+| Hub in production | `.secrets/csk-hub.env` | `secrets/production/csk-hub.enc.env` |
+| Hub in staging | `.secrets/csk-hub-staging.env` | `secrets/staging/csk-hub.enc.env` |
+| Hub in dev | `.secrets/csk-hub-dev.env` | `secrets/dev/csk-hub.enc.env` |
 
 ## Set up access
 
-Each maintainer generates their own identity once, outside the checkout.
+1. **Create your key**, once per person. If you already have one, don't create another.
+
+   ```bash
+   umask 077
+   mkdir -p "$HOME/.config/sops/age"
+   age-keygen -o "$HOME/.config/sops/age/keys.txt"
+   age-keygen -y "$HOME/.config/sops/age/keys.txt"
+   ```
+
+   The last line prints your **public** key, which starts with `age1`. The file itself is private. Never
+   share it or put it in a repository, and keep a copy in your password manager.
+
+2. **Send the public key to another maintainer**, who [adds you](#add-or-remove-a-maintainer).
+3. **When that is merged**, pull `main` and load the path to your key. `.env` has it from the start:
+
+   ```bash
+   set -a && source .env && set +a
+   ```
+
+## Restore the files
+
+Write the current values to `.secrets/`, for every environment or for one:
 
 ```bash
-umask 077
-mkdir -p "$HOME/.config/sops/age"
-export SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt"
-age-keygen -o "$SOPS_AGE_KEY_FILE"
-age-keygen -y "$SOPS_AGE_KEY_FILE"
+git switch main && git pull
+scripts/csk secrets decrypt
+scripts/csk secrets decrypt production
 ```
 
-Share only the public `age1…` line. Export the file path again in new shells.
-For an existing identity, skip generation. Verify public keys with their owners independently.
+Add a stack's name last to restore only that one, such as `decrypt production csk-hub`.
 
-Generate a separate recovery identity on a trusted offline machine with
-`age-keygen -o /path/on/encrypted-media/recovery.agekey`. Keep two encrypted offline
-copies in separate controlled locations and document custody privately. Bring back only
-the public recipient. Test recovery on an offline checkout using that identity.
+**If the command ends with an error, it wrote nothing**, not even the files before the error. No message
+at all means that everything is already up to date.
 
-For first setup, fill the empty `age` string in [.sops.yaml](../.sops.yaml) with the
-maintainer and recovery public keys separated by commas. Keep the JSON syntax (valid YAML)
-and single creation rule. The empty template deliberately fails encryption.
+| Message | Meaning | What to do |
+| --- | --- | --- |
+| `Wrote .secrets/….env` | The file now has the committed values | Nothing |
+| `Skipped, not encrypted yet: …` | The stack is new and has no committed values. The others were restored | Nothing, or [create its values](setup.md#3-secrets) if you are setting it up |
+| `Kept ….env. Use --overwrite …` | Your file has other values than the committed ones, so it was left alone and the command stopped | [Choose which to keep](#when-your-files-differ) |
+| `Missing ….enc.env` | The encrypted file isn't in your checkout. Either you deleted it, or you named a stack that has none yet | Restore it with `git restore secrets/`, or leave out the stack's name |
+| `Recipient mismatch` | The file isn't encrypted for the keys in `.sops.yaml` | Pull `main`. If it remains, someone changed the keys without encrypting again |
+| `SOPS decrypt failed …` | Your key can't open the file, or wasn't found | Load `.env`, and check that your public key is in `.sops.yaml` |
 
-## Encrypt and review
+### When your files differ
 
-For migration, start with the authoritative `.secrets/*.env` files. Back them up securely.
-**Skip generation and decryption** on this machine. For later edits, start from a current
-checkout and recovered files. Edit locally or run `scripts/wizard-hub-clients.sh`
-(add `--staging` for staging). The wizard only writes local credentials.
+`Kept csk-hub.env` protects changes that exist only on your computer. See which variables differ, without
+showing their values:
 
 ```bash
-scripts/csk secrets encrypt
-git add -- .sops.yaml secrets/
-python3 scripts/check-secrets.py
-git diff --cached --stat
-git diff --cached -- .sops.yaml secrets/
-git commit -m "Update encrypted stack environments"
-git push -u origin HEAD
-scripts/csk secrets diff
+scripts/csk secrets diff production csk-hub
 ```
 
-Review recipient changes and file names before pushing. Use the usual PR review and merge.
-The index check also runs in CI. Run it **before committing** because CI runs after publication.
-It detects plaintext dotenv paths, private age markers and malformed ciphertext structure.
-It cannot authenticate encrypted contents or detect every secret in arbitrary text.
+`added` and `changed` are in your file, and `removed` is only in the committed one. Then choose:
 
-All secrets commands accept an optional environment and then a stack, for example
-`scripts/csk secrets encrypt staging csk-hub`. This maps `.secrets/csk-hub-staging.env`
-to `secrets/staging/csk-hub.enc.env`. Production uses `.secrets/csk-hub.env`.
-Without filters, all stack files are required. Use simple single-line `NAME=value`
-assignments matching the example. Comments are omitted. Empty and omitted keys stay distinct.
-Encryption verifies a round trip before replacement and skips unchanged values and recipients.
-Decrypt treats a local file with the same values as current, even if its comments or line order
-differ. The generated and encrypted files omit comments and blank lines.
-`scripts/csk secrets verify staging` checks that every committed encrypted key has the same
-value in the corresponding local file. It allows additional local keys and prints key names,
-never values, when recovery is needed. `generate-secrets.sh` runs this check before generating.
+- **Keep yours**, if you made the change on purpose:
+  [encrypt and commit it](environment.md#change-a-value), and restore again.
+- **Use the committed values**, if yours are old. This replaces your file without a backup. Type `yes`
+  when it asks:
 
-`scripts/csk secrets diff` compares local values with **HEAD**, so run it before encrypting
-to review changed names on subsequent edits. Exit 0 means equal, 2 means differences,
-and 1 indicates a processing error, including a missing initial commit.
+  ```bash
+  scripts/csk secrets decrypt production csk-hub --overwrite
+  ```
 
-## Recover or change access
+- **Decide later**, and restore only the stacks you need by naming them.
 
-Clone the repository, check out the reviewed commit and export `SOPS_AGE_KEY_FILE`
-pointing to an authorized identity. Run `scripts/csk secrets decrypt` and then
-`scripts/csk secrets diff`. Decrypt reads the checkout. Differing local files require
-`--overwrite` and typing `yes` per file. Keep local storage private, avoid synced directories,
-shell tracing and editor backups. Recovery uses private temporary files alongside the
-destination and atomic replacement. Remove leftover plaintext after interruptions and
-generator backups after verification. Keep `.secrets/` mode 700 and files mode 600.
+Without a stack's name, `--overwrite` asks about each file that differs. Answering anything but `yes` stops
+the command, and then no file is replaced.
 
-To add or remove a maintainer, first recover all files from a clean checkout and verify
-a zero diff. Edit the public list, retain recovery and your own access, then run the full
-encrypt and review sequence. Changed recipients trigger fresh encryption of every affected
-file. Test with the new identity. Old commits, clones and prior plaintext remain readable
-to former recipients. To end access, revoke their operational accounts and **rotate every
-credential they could read** at its issuer and in all affected stacks. Follow
-[credentials.md](credentials.md) for ordering. Initial migration requires no rotation.
+## Add or remove a maintainer
 
-## Deploy an existing stack
+Everyone listed in [`.sops.yaml`](../.sops.yaml) can open the secrets of **all** environments.
 
-Use the reviewed commit on updated main. Set the HTTPS origin and enter the API token
-privately. Start with staging.
+1. Check with the person, over another channel, that the public key is theirs.
+2. Restore every file, and make sure that nothing differs:
 
-```bash
-export PORTAINER_URL='https://portainer.example.org'
-PORTAINER_API_KEY="$(python3 -c 'from getpass import getpass; print(getpass("Portainer API token: "))' </dev/tty)"
-export PORTAINER_API_KEY
-scripts/csk portainer plan staging csk-hub-staging
-scripts/csk portainer apply staging csk-hub-staging --approve DIGEST
-scripts/csk portainer plan production csk-hub
-scripts/csk portainer apply production csk-hub --approve DIGEST
-unset PORTAINER_API_KEY
-```
+   ```bash
+   scripts/csk secrets decrypt
+   scripts/csk secrets diff
+   ```
 
-Review each plan separately and replace DIGEST with its digest on the same machine.
-The CLI decrypts committed ciphertext in memory. For [shared dev](dev.md), use
-`dev <app>-dev`, `dev postgres-dev` or `dev storage-dev`. Apps redeploy from the `dev` branch. Postgres and Garage dev reuse their saved
-standalone Compose files. For production and staging the CLI checks the active Git stack, main
-reference and Compose paths. Blank, missing and undeclared variables preserve remote
-settings. Remove obsolete settings manually after deployment. An unchanged plan skips
-redeployment. Changes redeploy current main and can restart services. Apply checks the
-plan again and verifies stored values. Concurrent changes after the check are possible.
-After failure inspect Portainer and replan. Keep the local `.secrets/.csk-plan-key` private.
+3. On a new branch, add or remove the public key in `age` in `.sops.yaml`. Keys are separated by commas
+   in one string. Keep your own and the recovery key.
+4. Encrypt everything again and check it:
 
-For emergencies only, append `--local` to both commands to deploy directly from
-`.secrets/`. Reconcile, encrypt and commit afterward. New stacks require
-[initial creation](setup.md#4-how-to-create-a-stack) before plan/apply.
+   ```bash
+   scripts/csk secrets encrypt
+   git add .sops.yaml secrets/
+   python3 scripts/check-secrets.py
+   ```
 
-## Retire Google Secret Manager manually
+5. Commit, open a pull request and merge it. Nothing has to be sent to Portainer.
 
-After a second maintainer and the recovery custodian verify decryption, compare all stacks,
-verify staging and production deployments and check application health. Inventory remaining
-consumers and retention obligations with the project owner. Once rollback no longer needs
-the old bundles, remove obsolete grants and disable old versions. Verify again before
-authorizing permanent deletion. Review unused billing resources separately. The CLI makes
-no changes to Google Cloud.
+**When someone leaves**, also remove their access to GitHub, Portainer and Hub. They can still open old
+versions of the files, so [rotate every secret](credentials.md) they could read.
+
+### The recovery key
+
+One key belongs to no person, for when all maintainers have lost theirs. Create it on a trusted computer
+that is offline, with `age-keygen -o <encrypted disk>/recovery.agekey`. Keep two encrypted copies in
+different places, note privately who has them, and add only the public key here. Test now and then that it
+opens the files.
+
+## Commands
+
+Each takes an environment and then a stack, both optional: `scripts/csk secrets diff staging csk-hub`.
+
+| Command | What it does |
+| --- | --- |
+| `scripts/csk secrets decrypt` | Writes the committed values to `.secrets/`. Never replaces other values without `--overwrite` |
+| `scripts/csk secrets encrypt` | Encrypts `.secrets/` to `secrets/`. Leaves files with unchanged values alone |
+| `scripts/csk secrets diff` | Lists the names that differ from the last **commit**. Exits with 2 if any do |
+| `scripts/csk secrets verify` | Checks that you have every committed value. `generate-secrets.sh` runs it first |
+| `python3 scripts/check-secrets.py` | Looks for readable secrets among the files you have added to Git |
+| `scripts/csk portainer plan`, `apply` | [Send the values to Portainer](environment.md#change-a-value) |
+
+`check-secrets.py` recognizes setting files and private keys, but not a password pasted into some other
+file. If a secret is ever pushed, rotate it. Removing the commit isn't enough.

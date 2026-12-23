@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Walks you through registering each app's Hub sign-in (OIDC) client and writes its issuer, client
-# ID and secret into the app's .secrets file, ready for encryption (scripts/README.md).
+# ID and secret into the app's .secrets file, ready for encryption (docs/credentials.md).
 #
 #   scripts/wizard-hub-clients.sh            production Hub, .secrets/<app>.env
 #   scripts/wizard-hub-clients.sh --staging  staging Hub, .secrets/<app>-staging.env
@@ -348,7 +348,7 @@ if (( ${#UPDATED_STACKS[@]} )); then
   fi
   step "Run scripts/csk secrets encrypt $environment"
   step "Review the encrypted Git diff, then commit and push the encrypted files."
-  step "Use scripts/csk portainer plan and apply for each stack (docs/secrets-cli.md)."
+  step "Use scripts/csk portainer plan and apply for each stack (docs/environment.md)."
   step "Sign in to the app with a Hub account to check."
   note "A replaced client's old secret still works until you disable that client in Hub."
 else

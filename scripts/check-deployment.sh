@@ -10,7 +10,7 @@
 # It reads the version <environment>/<app>/compose.yml pins (scripts/pin-release.sh --current),
 # then polls https://<host>/api/health until it answers 200 with that version, and loads the front
 # page. Every app serves /api/health the same way: {"status":"ok","version":"<version>"} once its
-# database answers, 503 before (README.md, "What every app image provides").
+# database answers, 503 before (the application contract in chalmers-choir/.github).
 #
 # The default timeout, 20 minutes, covers Portainer's five-minute poll and Chalmers Sångkör's
 # first-start build (up to ten). It prints what it saw and exits 1 if the check fails.
@@ -35,7 +35,7 @@ done
 [ ${#args[@]} -eq 2 ] || { usage >&2; exit 2; }
 environment="${args[0]}" app="${args[1]}"
 
-# Each stack's PUBLIC_HOST (docs/setup.md and docs/staging.md).
+# Each stack's PUBLIC_HOST (docs/architecture.md).
 host_of() {
   local prefix=""
   [ "$environment" = production ] || prefix="$environment-"

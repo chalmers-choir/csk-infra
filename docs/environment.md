@@ -1,127 +1,130 @@
-# Environment variables
+# Change a setting or secret
 
-How the stacks' variables work: where each name and value lives, where values come from, which
-values must match between stacks, how a variable is added or removed, and what checks them. One
-stack's variables and what each means are in its `stack.env.example`; every secret's lifecycle is
-in [credentials.md](credentials.md).
+For example a password, an API key or an email server. You need to have done
+[Getting started](getting-started.md).
 
-## Stack variables in Git and Portainer
+A stack's settings are environment variables. Their names and meanings are in the stack's
+`stack.env.example`, and their values are encrypted in `secrets/`. Portainer keeps its own copy of the
+values, so a change is done in both places: first here, then sent to Portainer.
 
-```text
-generator, wizard or editor → .secrets/<stack>[-staging].env
-    → scripts/csk secrets encrypt → secrets/<environment>/<stack>.enc.env
-    → review, commit and push → scripts/csk portainer plan/apply → Portainer
-```
+## Change a value
 
-- **The names** are in each stack's `compose.yml`, which reads them, and its `stack.env.example`,
-  which lists every one with a comment saying where its value comes from. Infrastructure stacks
-  keep both files in `infrastructure/<stack>/`, apps in `base/<app>/`. The pins files under
-  `production/` and `staging/` read no variables.
-- **The values** are encrypted with SOPS and age. Follow the [CLI guide](secrets-cli.md).
-  Git polling handles Compose changes. The CLI supplies the decrypted stack environment.
+This example changes Hub's settings in production. For staging or dev, replace `production` with
+`staging` or `dev`, and add that suffix to the file and the stack: `csk-hub-staging`.
 
-Values in Portainer are plain text: anyone who can open the stack, read `portainer.db` or run
-`docker inspect` on the host can read them.
+1. **Start from the current values:**
 
-## Three kinds of variable
+   ```bash
+   git switch main && git pull
+   git switch -c change-hub-email
+   scripts/csk secrets decrypt production
+   ```
 
-| Kind | Example | Source of truth | Lives in |
-| --- | --- | --- | --- |
-| **Runtime** | `MOLLIE_LIVE_API_KEY`, `PUBLIC_HOST` | the app's config code and its `.env.example` | the Portainer stack, declared in the stack's `compose.yml` and `stack.env.example` |
-| **Wired by this repository** | `DATABASE_URL` built from `POSTGRES_PASSWORD`, `APP_ORIGIN` from `PUBLIC_HOST`, `S3_BUCKET` | `compose.yml` here | the Portainer stack (the ingredients, such as passwords) and `compose.yml` (the rest) |
-| **Build time** | none today | the app's release workflow (`build-args`) | the app repository's Actions variables, baked into the image |
+   If it stops with `Kept …`, your computer has values that differ.
+   [Sort that out first](secrets-cli.md#when-your-files-differ).
 
-A build-time value changes only with a new release of the app, never in Portainer.
+2. **Edit `.secrets/csk-hub.env`.** Write one `NAME=value` per line, without comments. Some values must
+   match in two stacks, so [let the script change those](#rotate-a-generated-secret).
 
-## Where each value comes from
+3. **Check the names of what you changed**, then encrypt it:
 
-`scripts/generate-secrets.sh` writes `.secrets/<stack>.env` from each `stack.env.example`, line for
-line. For each variable it keeps the value already in the file, so running it again never changes
-a password in use. An empty variable gets, in order of preference, staging's value (with
-`--staging`), the example's default, or a generated secret. Everything else stays empty and is
-listed at the end for you to fill in. The exact formats are in the
-[scripts README](../scripts/README.md#generate-secretssh).
+   ```bash
+   scripts/csk secrets diff production csk-hub
+   scripts/csk secrets encrypt production csk-hub
+   ```
 
-| Source | Examples | Who fills it in |
-| --- | --- | --- |
-| **Generated** | database passwords, `BETTER_AUTH_SECRET`, Garage secrets, S3 keys, Hub's VAPID pair, Klokkylen's keys | the script, once |
-| **Rebuilt every run** | the postgres stack's `DATABASES`, the storage stack's `STORAGE_BUCKETS` | the script, from the app files ([below](#values-shared-between-stacks)) |
-| **Default in the example** | `PUBLIC_HOST`, `S3_ENDPOINT`, `TICKET_SUPPORT_EMAIL` | the example; change it only to override |
-| **Staging only** | `DATABASE_NETWORK`, `TRAEFIK_ROUTER`, `POSTGRES_VOLUME` (empty in production) | the script, with `--staging` |
-| **From outside** | Hub sign-in clients, Mollie keys, SMTP logins, PostHog, `TRUSTED_PROXIES` | you, from the account or command the example's comment names |
+4. **Commit and open a pull request.** Run the check before you commit, because the repository is public
+   and CI runs only after you push:
 
-Encrypt, review and commit each change before applying it to the stack.
+   ```bash
+   git add secrets/
+   python3 scripts/check-secrets.py
+   git commit -m "Change Hub's email settings"
+   git push -u origin HEAD
+   gh pr create --fill
+   ```
 
-## Values shared between stacks
+5. **After it is merged, send it to Portainer.** Merging alone doesn't change the running app.
 
-Some values must be equal in two places. The script writes both sides from one value, so make
-every change in `.secrets` and rerun it rather than editing one side in Portainer:
+   ```bash
+   git switch main && git pull
+   set -a && source .env && set +a
+   scripts/csk portainer plan production csk-hub
+   scripts/csk portainer apply production csk-hub --approve <digest>
+   ```
 
-| Value | Written in | Repeated in |
-| --- | --- | --- |
-| An app's database passwords | the app's `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` | the postgres stack's `DATABASES` |
-| An app's S3 key | the app's `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` | the storage stack's `STORAGE_BUCKETS` |
+   The plan names what will change and ends with a digest. If it is what you expect, give that digest to
+   `apply`, which restarts the containers that use the settings.
 
-To change a database password or S3 key: empty it in the app's `.secrets` file, rerun the script,
-update the **infrastructure stack first** (postgres or storage), then the app's stack. Between the
-two the app can't connect for a minute. Details: [postgres.md](postgres.md#rotate-a-password) and
-[storage.md](storage.md#change-or-remove-access). A new VAPID pair stops existing push subscriptions
-([scripts README](../scripts/README.md#hubs-vapid-pair)).
+6. **Check the app**, and its containers in Portainer.
 
-`DATABASES` and `STORAGE_BUCKETS` are rebuilt from the app files on every run, so an entry typed
-into them by hand is dropped. A new app gets its database and bucket through the script
-([postgres.md](postgres.md#give-an-app-a-database), [storage.md](storage.md#give-an-app-a-bucket)).
+Good to know about `plan` and `apply`:
+
+- They send what is committed, not what is in `.secrets/`.
+- An empty or removed variable leaves Portainer's value alone. To clear one, remove it in Portainer too.
+- `Plan changed. Review a new plan.` means that something changed after the plan. Make a new one.
+- In an emergency, add `--local` to both to send `.secrets/` directly. Encrypt and commit it afterwards,
+  or the next person will undo it.
+
+## Rotate a generated secret
+
+For database passwords, file storage keys and the other secrets that
+[the script generates](credentials.md#generated-secrets). It also copies a password or key to the
+PostgreSQL or storage stack, which must have the same one.
+
+1. Do step 1 above. [Look up the secret](credentials.md#generated-secrets) to see what rotating it does
+   to users.
+2. In the app's file, empty the variable, such as `POSTGRES_PASSWORD=`. Then encrypt and commit. The
+   script refuses to run while `.secrets/` differs from the last commit.
+
+   ```bash
+   scripts/csk secrets encrypt production csk-hub
+   git add secrets/ && git commit -m "Clear Hub's database password"
+   ```
+
+3. Generate the new value, then encrypt every stack that changed:
+
+   ```bash
+   scripts/generate-secrets.sh
+   scripts/csk secrets encrypt production
+   git add secrets/ && python3 scripts/check-secrets.py
+   git commit -m "Rotate Hub's database password"
+   ```
+
+   For staging, use `scripts/generate-secrets.sh --staging`, and for dev `--dev`.
+
+4. Open a pull request, merge it, and send it to Portainer as in step 5 above. **Start with `postgres` or
+   `storage`**, then the app. After a new database password, the app can't reach its database until both
+   are done, so choose a quiet time.
+5. For file storage, [delete the old key](storage.md#replace-a-key).
+6. Delete the `.bak` files that the script left in `.secrets/`. They hold the old values.
+
+**Utantill's storage key is an exception.** The script would put the old key back, so in step 2 type a new
+one instead of emptying it: `GK` followed by the output of `openssl rand -hex 12` as
+`S3_ACCESS_KEY_ID`, and the output of `openssl rand -hex 32` as `S3_SECRET_ACCESS_KEY`.
 
 ## Adding, changing or removing a variable
 
-The app repository says what the app reads; the deployment PR here brings production in line, in
-the same change that pins the release.
+When an app starts or stops reading a variable. The app's pull request updates its own `.env.example`,
+and its description says what to set. The release notes link to it. Here, do this **before** you merge the deployment:
 
-1. **In the app's PR:** update its config code and `.env.example`, and add a changelog entry under
-   *Before upgrading* that names the variable, says whether it's required, gives its default, and
-   says where the value comes from.
-2. **In the deployment PR here**, whose *Variables* line lists what changed, push a commit before
-   merging that:
-   - adds or changes the variable in `base/<app>/compose.yml`: `${NAME:?Set NAME}` for a required
-     one, so a missing value fails the deploy instead of starting a broken app, or
-     `${NAME:-default}` for an optional one;
-   - adds it to `stack.env.example` with a comment saying where its value comes from, and staging's
-     value if it differs;
-   - if it's a random secret, adds it to the script's `fill` function.
+1. **Add the name.** In `base/<app>/compose.yml`, write `${NAME:?Set NAME}` if the app needs it, so that a
+   missing value stops the deployment, or `${NAME:-default}` if it is optional. Add it to
+   `stack.env.example` with a comment that says where the value comes from.
+2. **Add the values** for both staging and production. Run `scripts/generate-secrets.sh`, and again with
+   `--staging`. It adds the new names and lists those you must fill in. Encrypt them.
+3. **Open a pull request** with all of it. `scripts/check-env.sh` checks that the names match.
+4. **Send the values to Portainer from your branch, before you merge**, for staging and production. The
+   files in `base/` reach both at once, and a missing required value stops the deployment. The version
+   that runs now ignores the new variable.
+5. **Merge it, then the deployment.**
 
-   Running *Propose deployment* again for the same version force-pushes its branch and drops this
-   commit, so add it after the PR has settled, or merge the configuration change in its own PR
-   first.
-3. **Locally:** pull, rerun `scripts/generate-secrets.sh` (and with `--staging`), fill in anything
-   empty, then encrypt, review, commit and push.
-4. **Before merging a release requiring a new variable**, use Portainer plan/apply from the
-   reviewed commit while the previous release is still on main. Apply redeploys main.
-5. **Removing a variable:** only after the release that stops reading it is deployed, remove it
-   from `compose.yml` and `stack.env.example`. The next script run drops it from your `.secrets`
-   file; remove it from the Portainer stack by hand.
+If the name stays but the value must change together with the version, put the change in the deployment's
+own pull request. Starting the same deployment again replaces its branch, so add your commit last.
 
-A build-time variable changes in the app repository instead: set the Actions variable, then
-release.
+**To remove a variable**, wait until no environment runs a version that reads it. Remove it from
+`compose.yml` and `stack.env.example`, run the script as in step 2, and merge. Then remove it from the
+stack in Portainer.
 
-## What checks variables
-
-In the order they run:
-
-| Check | When | Catches | Misses |
-| --- | --- | --- | --- |
-| *Variables* line on the deployment PR | a release is proposed | names added or removed in the app's `.env.example`, `deploy/.env.example` or `deploy/stack.env.example` since the version production runs | it only reports; a variable the app reads but left out of its example; a changed meaning |
-| `scripts/check-env.sh` in CI | every PR and `main` | a name `compose.yml` reads that `stack.env.example` doesn't list, or the reverse; a pins file that reads variables | values |
-| `${NAME:?…}` in `compose.yml` | Portainer deploys | a required value that is missing or empty: the deploy fails with its message and the old version keeps running | wrong values; optional variables, which become empty |
-| `provision` and `setup` jobs | postgres or storage deploys | malformed `DATABASES` or `STORAGE_BUCKETS` entries, before anything changes | whether they match the app stacks |
-| The app's own checks | its container starts, after `migrate` | invalid values and incomplete combinations, such as a Hub sign-in client with no secret | depends on the app: some turn a feature off with a warning instead |
-
-Nothing checks that Portainer has a value before a merge, which is why step 4 above comes first.
-[Issue 40](https://github.com/chalmers-choir/csk-infra/issues/40) proposes checking stacks against
-a list each app publishes.
-
-## Staging
-
-`scripts/generate-secrets.sh --staging` writes `.secrets/<stack>-staging.env` with its own value
-for every secret and staging's hosts and names filled in. `TRUSTED_PROXIES` is copied from
-production, the same Traefik network. What else differs per stack, such as Hub clients registered in staging Hub and no
-live Mollie key, is in [staging.md](staging.md#set-up-each-apps-staging-stack).
+If staging or dev needs another default than production, add it to `preview_default` in
+`scripts/generate-secrets.sh`. To have a new secret generated, add it to `fill` there.
