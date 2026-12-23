@@ -14,6 +14,7 @@ repeating it. For what the setup is and why, read the [repository README](../REA
 | [credentials.md](credentials.md) | Every password, key and token: what it's for, where it lives, how to create it and how to renew it. | You set up, a token expires, someone leaves, or you rotate a secret. |
 | [postgres.md](postgres.md) | Operating the shared PostgreSQL server: databases and roles, adding an app, connecting by hand, upgrades, outages, backups. | You give an app a database, change a database password, or plan an upgrade. |
 | [storage.md](storage.md) | Operating the shared object storage: buckets and keys, giving an app a bucket, failed uploads, CORS, Garage's CLI, backups. | You give an app a bucket, an upload fails, or you rotate a key. |
+| [logs.md](logs.md) | Collecting and searching logs: setting up the stack, queries, how long logs are kept, what happens when it's down. | You look for an error, or a stack should send its logs. |
 | [emergency.md](emergency.md) | Releasing and deploying from your own machine when GitHub Actions can't: the script for each workflow step. | Actions is down or out of minutes, or a deploy didn't run. |
 | [staging.md](staging.md) | How staging is laid out (base file plus pins per environment), and setting up staging's PostgreSQL, storage and apps. | You set up staging, add an app to it, or deploy to it by hand. |
 
