@@ -233,5 +233,5 @@ cat <<EOF
 
 Fill in what's still empty by hand: each stack.env.example says where each value comes from, and
 docs/credentials.md says where each account comes from.
-Run scripts/csk secrets encrypt $environment, review, commit and push, then use Portainer plan/apply (docs/secrets-cli.md).
+Run scripts/csk secrets encrypt $environment, review, commit and push, then use Portainer plan/apply (docs/environment.md).
 EOF

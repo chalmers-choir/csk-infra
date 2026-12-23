@@ -1,103 +1,91 @@
 # PostgreSQL
 
-The `postgres` stack runs one PostgreSQL 17 server for every app. Each app has its own database
-and roles on it. Why it's set up this way: the [README](../README.md#how-its-set-up). First-time
-setup: [setup.md](setup.md#5-the-shared-postgresql).
+One PostgreSQL 17 server per environment, in the stack `postgres`, holds the databases of every app.
+[Why one](architecture.md#why-it-is-set-up-this-way).
 
-| Database | Owner role (migrations) | App role (runtime) | Used by |
-| --- | --- | --- | --- |
-| `csk_hub` | `csk_hub` | `csk_hub_app` | csk-hub: migrate, api |
-| `csk_bookie` | `csk_bookie` | `csk_bookie_app` | csk-bookie: migrate, api |
-| `csk_klokkylen` | `csk_klokkylen` | `csk_klokkylen_app` | klokkylen: migrate, api |
-| `csk_utantill` | `csk_utantill` | `csk_utantill_app` | utantill: migrate, app |
-| `csk_sangkor` | `csk_sangkor` | `csk_sangkor_app` | chalmers-sangkor: migrate, app (including its first-start build) |
+| App | Database |
+| --- | --- |
+| CSK Hub | `csk_hub` |
+| Bookie | `csk_bookie` |
+| Klokkylen | `csk_klokkylen` |
+| Utantill | `csk_utantill` |
+| Website | `csk_sangkor` |
 
-Apps connect to `csk-postgres:5432` on the `csk-database` Docker network. No port is published on
-the host. Only containers that use the database join that network: migrate jobs, APIs and the
-apps that serve and query in one process. Web containers and Redis stay on their stack's own
-network.
+Each database has two roles. The **owner**, named like the database, runs migrations. The **app role**, with
+`_app` added, is what the running app uses. It can read and write rows, but can't change the structure or see
+the migration history. Neither can open another app's database.
 
-## Where passwords live
+Apps reach the server as `csk-postgres:5432` on the network `csk-database`. It can't be reached from outside
+the server.
 
-Use [SOPS and Portainer plan/apply](secrets-cli.md) for every change. The postgres stack's `DATABASES` variable holds every role's password, and each
-app's stack holds its own (`POSTGRES_PASSWORD`, plus `POSTGRES_APP_PASSWORD` for apps with an app
-role). `generate-secrets.sh` writes both sides from one value
-([environment.md](environment.md#values-shared-between-stacks)). The `provision` job reads `DATABASES` on every deploy and makes the server match:
+## How databases are created
 
-- it creates any database or role that is missing,
-- sets every role's password, so a password change is a variable change,
-- revokes access for everyone else and grants the app role read and write access to rows in every
-  schema of the database, including schemas and tables the owner creates later (Klokkylen keeps
-  its tables in a `klokkylen` schema). The exception is `drizzle`, which holds the migration
-  ledger: `provision` creates that schema itself, so the app role never gets access to it.
+The variable `DATABASES` in the `postgres` stack lists every database and its passwords.
+`scripts/generate-secrets.sh` builds it from the apps' files, so never edit it by hand. Each time the stack is
+deployed, the `provision` container creates what is missing and sets the passwords and permissions. It never
+removes anything.
 
-It never drops anything. To retire a database, back it up, then drop it by hand.
+- A new app: [Add a new app](add-an-application.md).
+- A new password: [Rotate a generated secret](environment.md#rotate-a-generated-secret).
+- To retire a database, make a backup and remove it by hand.
 
-The owner and app roles can't create databases or roles, and can't connect to another app's
-database. The app role can't change the schema or read the migration ledger. The cluster
-superuser `postgres` (`POSTGRES_ADMIN_PASSWORD`) is for `provision` and operators only.
+## Look inside
+
+Open the console of the `postgres` container in Portainer, with `/bin/sh`:
+
+```bash
+psql -U postgres -d csk_hub
+```
+
+You are now the administrator, who can change and delete everything. To only look, or to see what the app
+sees, use its role and password instead:
+
+```bash
+psql -h 127.0.0.1 -U csk_hub_app -d csk_hub
+```
+
+Prefer [the apps' own commands](maintenance.md) for changing data, since the database doesn't know the apps'
+rules.
 
 ## If `provision` fails
 
-Its log names the entry. A malformed entry (a database name that isn't
-lowercase letters, digits and underscores; a password shorter than 32 hex digits; more than three
-fields) fails before anything changes. Fix the variable and update the stack; `provision` is safe
-to run again.
+Its log names the entry that is wrong. It checks every entry before it changes anything, and is safe to run
+again. Correct the app's file in `.secrets/`, run the script and
+[send the new value](environment.md#change-a-value).
 
-## Give an app a database
+If it says `password authentication failed for user "postgres"`, the administrator's password in the stack isn't
+the one the server has. See below.
 
-`scripts/generate-secrets.sh` rebuilds `DATABASES` from the app files on every run, so an entry
-typed into the variable by hand is dropped the next time it runs. Add the app there instead:
+## Change the administrator's password
 
-1. **In `scripts/generate-secrets.sh`:** add the app to the stack list at the top with its
-   database, named `csk_<app>`.
-2. **In the app's `stack.env.example`:** `POSTGRES_PASSWORD`, plus `POSTGRES_APP_PASSWORD` if the
-   app runs migrations as a separate job and its server can do with read and write access to rows.
-   Without an app password the entry has no `<database>_app` role.
-3. **Run the script** (and with `--staging`), then update the postgres stack with the new
-   `DATABASES`. `provision` logs `Ready: <database>`.
-4. In the app's Compose file, join the `csk-database` network (external) with the services that
-   query the database, give `migrate` the other stacks' `entrypoint: *wait-for-db`, and connect to
-   `postgres://<database>:<owner password>@csk-postgres:5432/<database>`; the app role is
-   `<database>_app`.
+PostgreSQL reads `POSTGRES_ADMIN_PASSWORD` only the first time it starts, so changing the variable isn't
+enough.
 
-## Rotate a password
+1. [Rotate the variable](environment.md#rotate-a-generated-secret) as far as the merge, and don't send it yet.
+2. In the container's console, set the same password. It asks for it twice:
 
-Empty the password in the app's `.secrets` file and rerun `scripts/generate-secrets.sh`: it
-generates a new one and rebuilds `DATABASES`. Update the postgres stack first: the role now has the
-new password and the app can't connect until its stack has it too. Then apply the app's plan.
-Expect a minute of failed connections between the two; do it at a quiet time.
+   ```bash
+   psql -U postgres -c '\password postgres'
+   ```
 
-## Connect by hand
+3. Send the variable to Portainer. `provision` should exit with code 0.
 
-In Portainer, open the `postgres` container's **Console** (`/bin/sh`), then
-`psql -U postgres -d csk_hub`. To act as an app would, use its role:
-`psql -h 127.0.0.1 -U csk_hub_app -d csk_hub` and enter its password.
+## Restarts and upgrades
 
-## Upgrades and outages
+When the server stops, every app does. Avoid it during a concert or while tickets are sold.
 
-Every app depends on this server: when it stops, every app's API stops working, and an app
-stack deployed meanwhile fails at `migrate`, after it waits two minutes. Plan around that:
+- **Within version 17:** redeploy the stack with **Re-pull image**. It takes seconds, and the apps reconnect.
+- **To a new major version:** the data can't be reused directly. Stop the apps, dump every database, start the
+  new version with an empty volume, and restore. Rehearse it on staging first.
 
-- **Minor versions** (17.x): the `postgres:17-alpine` tag moves. Pull and redeploy the stack at a
-  quiet time; the restart takes seconds, and apps reconnect on their own or after a restart.
-- **Major versions** (18): not an in-place change. Dump every database, start a new volume with
-  the new image, restore, and switch over, with every app down meanwhile. Rehearse it first.
-- **Restarting the stack** restarts every app's database connection. Avoid it during a concert or
-  ticket sale.
+## Backups
 
-## Backups: next step
+**There are no automatic backups**, so losing the server or running a bad migration loses data.
+[Issue 70](https://github.com/chalmers-choir/csk-infra/issues/70) tracks this. Until then, make a backup before
+anything risky, on the server:
 
-Not set up yet. The volume is persistent, but it isn't a backup: a lost host or a bad migration
-loses the data. The plan:
+```bash
+docker exec <postgres container> pg_dump -Fc -U postgres -d csk_hub > csk_hub.dump
+```
 
-- A `backup` service in this stack, on `csk-database`, running `pg_dump -Fc` per database on a
-  schedule, encrypted and copied off the host, with an agreed retention.
-- Roles and grants come back from `provision`, so per-database dumps are enough to restore one
-  app. `pg_dumpall --globals-only` is a cheap extra for a full rebuild.
-- A restore rehearsal into a scratch database, timed, before Bookie sells real tickets. Evaluate
-  WAL archiving and point-in-time recovery before payments and purchases go live.
-- The storage stack's volumes, which hold every app's files, need backing up alongside.
-
-Until then, dump by hand before risky changes:
-`docker exec <postgres container> pg_dump -Fc -U postgres -d <database> > <database>.dump`.
+It contains personal data. Keep it encrypted, and delete it when it is no longer needed.
