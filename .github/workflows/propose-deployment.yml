@@ -82,9 +82,10 @@ jobs:
           scripts/deploy-release.sh --app "$APP" --version "$VERSION" --release-url "$RELEASE_URL" \
             --migrations "${MIGRATIONS:-unknown}" "$IMAGES"
 
-      # When production needs a manual merge, Check deployment does this instead.
+      # When production needs a manual merge, Check deployment does this instead. Also runs after a
+      # failed check: the step itself makes sure that production's file has this release.
       - name: Deploy the same release to dev
-        if: github.event_name == 'workflow_dispatch' && !inputs.check_only
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.check_only }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

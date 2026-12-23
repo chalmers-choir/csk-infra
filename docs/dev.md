@@ -20,9 +20,10 @@ the first time.
 
 ### Releases
 
-When a release has been deployed and checked in production, *Update shared dev* also deploys it here, and
-replaces any pull request that was on the site. Comment `/deploy` again to put the pull request back. If a
-release needs a new required setting, [add it to dev](#change-its-settings) too.
+When a release has been deployed to production, *Update shared dev* also deploys it here, even if
+production's check failed. It replaces any pull request that was on the site. Comment `/deploy` again to
+put the pull request back. If a release needs a new required setting,
+[add it to dev](#change-its-settings) too.
 
 If it fails, production is not affected. The production pull request gets a comment with ❌.
 

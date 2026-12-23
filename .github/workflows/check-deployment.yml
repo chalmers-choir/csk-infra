@@ -126,8 +126,9 @@ jobs:
           } > comment.md
           gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body-file comment.md
 
+      # Also after a failed check, since dev follows what production's file says.
       - name: Deploy the same release to dev
-        if: github.event_name == 'push' && matrix.stack.environment == 'production'
+        if: ${{ !cancelled() && github.event_name == 'push' && matrix.stack.environment == 'production' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
