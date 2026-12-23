@@ -35,12 +35,13 @@ APPS = {app.name: app for app in [
     App('utantill', 'dev-utantill', 'csk_utantill', 'UTANTILL_DEV_WEBHOOK', False),
     App('chalmers-sangkor', 'dev', 'csk_sangkor', 'CHALMERS_SANGKOR_DEV_WEBHOOK', False),
 ]}
-DEV_VERSION = re.compile(r'dev-[0-9a-f]{40}-[0-9]+-[0-9]+')
+# A pull request's build, or a release.
+VERSION = re.compile(r'dev-[0-9a-f]{40}-[0-9]+-[0-9]+|[0-9]+\.[0-9]+\.[0-9]+(?:-[\w.-]+)?', re.ASCII)
 IMAGE = re.compile(r'ghcr\.io/chalmers-choir/([a-z0-9-]+):([\w.-]+)@sha256:[0-9a-f]{64}', re.ASCII)
 LINE = re.compile(r'^    image: (\S+)$', re.MULTILINE)
 
 
-def version(app, refs, *, bootstrap=False):
+def version(app, refs):
     if len(refs) != len(app.images):
         raise SystemExit(f'Expected all images for {app.name}')
     tags = set()
@@ -52,28 +53,28 @@ def version(app, refs, *, bootstrap=False):
     if len(tags) != 1:
         raise SystemExit('Image tags must match')
     tag = tags.pop()
-    if not bootstrap and not DEV_VERSION.fullmatch(tag):
-        raise SystemExit('Expected a dev build tag')
+    if not VERSION.fullmatch(tag):
+        raise SystemExit('Expected a dev build or a release')
     return tag
 
 
-def images(app, compose, *, bootstrap=False):
+def images(app, compose):
     refs = LINE.findall(compose)
     if len(refs) < 2 or refs[0] != refs[1]:
         raise SystemExit('Expected migration and runtime to share an image')
-    version(app, refs[1:], bootstrap=bootstrap)
+    version(app, refs[1:])
     return refs[1:]
 
 
 def pin(app, template, refs):
-    images(app, template, bootstrap=True)
+    images(app, template)
     tag = version(app, refs)
     replacements = iter([refs[0], *refs])
     return LINE.sub(lambda _: '    image: ' + next(replacements), template), tag
 
 
 def verify_branch(app, template, current):
-    images(app, template, bootstrap=True)
+    images(app, template)
     if current != template:
         expected, _ = pin(app, template, images(app, current))
         if current != expected:

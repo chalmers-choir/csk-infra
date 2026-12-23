@@ -1,6 +1,7 @@
 # Dev
 
-One site per app where a pull request can be tried. To deploy one, comment `/deploy` as described in
+One site per app where a pull request can be tried. In between, each site runs the same release as
+production. To deploy a pull request, comment `/deploy` as described in
 [Shared dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md). The
 [addresses](architecture.md#environments) all start with `dev`.
 
@@ -17,13 +18,24 @@ The sites are public and share a server with production. Deploy only code you tr
 Nothing is merged between `dev` and `main`. The files in `dev/` on `main` are only used to set up an app
 the first time.
 
+### Releases
+
+When a release has been deployed and checked in production, *Update shared dev* also deploys it here, and
+replaces any pull request that was on the site. Comment `/deploy` again to put the pull request back. If a
+release needs a new required setting, [add it to dev](#change-its-settings) too.
+
+If it fails, production is not affected. The production pull request gets a comment with ❌.
+
+To deploy production's release by hand, run *Update shared dev* on `main` with only the app chosen.
+
 ## Recovery
 
 | What failed | What to do |
 | --- | --- |
 | The app's *Deploy PR to shared dev* run, while building | Fix the pull request, or rerun it. If it is old, update its branch first |
 | *Update shared dev*, at `Notify Portainer` | Rerun the failed job. If it fails again, the [webhook](#webhooks) is wrong |
-| *Update shared dev*, before that | Comment `/deploy` again |
+| *Update shared dev*, before that | Comment `/deploy` again. For a release, start a new run with only the app chosen |
+| *Update shared dev*, at `Check the release` | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
 | Everything passed, but the site has the old version | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
 
 To check a site by hand, run `scripts/check-deployment.sh dev <app>`.

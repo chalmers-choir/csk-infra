@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from dev_images import APPS, pin, verify_branch
+from dev_images import APPS, images, pin, verify_branch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,6 +63,12 @@ class SharedDev(unittest.TestCase):
             self.assertEqual(actual, tag)
             verify_branch(app, template, current)
             self.assertEqual(current.count(refs[0]), 2)
+            released = images(app, (ROOT / f'production/{app.name}/compose.yml').read_text())
+            current, actual = pin(app, template, released)
+            self.assertNotEqual(actual, tag)
+            verify_branch(app, template, current)
+            with self.assertRaises(SystemExit):
+                pin(app, template, [ref.replace(tag, 'latest') for ref in refs])
             with self.assertRaises(SystemExit):
                 pin(app, template, [refs[0].replace(app.name, 'other'), *refs[1:]])
             with self.assertRaises(SystemExit):
@@ -108,7 +114,7 @@ class SharedDev(unittest.TestCase):
 
     def test_update(self):
         version = 'dev-' + 'a' * 40 + '-123-1'
-        images = {target.upper() + '_IMAGE':
+        builds = {target.upper() + '_IMAGE':
                   f"ghcr.io/chalmers-choir/csk-hub-{target}:{version}@sha256:" + 'b' * 64
                   for target in ('api', 'web')}
         with tempfile.TemporaryDirectory() as folder:
@@ -117,20 +123,20 @@ class SharedDev(unittest.TestCase):
                 return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
 
             git('init', '-q', '-b', 'main')
-            for path in ['base/csk-hub/compose.yml', 'dev/csk-hub/compose.yml']:
+            for path in ['base/csk-hub/compose.yml', 'dev/csk-hub/compose.yml', 'production/csk-hub/compose.yml']:
                 (root / path).parent.mkdir(parents=True)
                 shutil.copy(ROOT / path, root / path)
             git('add', '.')
             git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'initial')
             git('branch', 'dev')
             git('remote', 'add', 'origin', str(root))
-            env = dict(os.environ, GITHUB_RUN_ATTEMPT='1', **images)
+            env = dict(os.environ, GITHUB_RUN_ATTEMPT='1', **builds)
             script = ['python3', ROOT / 'scripts/pin-dev.py']
             subprocess.run(script, cwd=root, env=env, check=True)
             self.assertEqual(git('diff', '--name-only', 'main', 'dev', '--'), 'dev/csk-hub/compose.yml')
             pins = git('show', 'dev:dev/csk-hub/compose.yml')
-            self.assertEqual(pins.count(images['API_IMAGE']), 2)
-            self.assertEqual(pins.count(images['WEB_IMAGE']), 1)
+            self.assertEqual(pins.count(builds['API_IMAGE']), 2)
+            self.assertEqual(pins.count(builds['WEB_IMAGE']), 1)
             head = git('rev-parse', 'refs/heads/dev')
             retry = dict(env, GITHUB_RUN_ATTEMPT='2')
             subprocess.run(script, cwd=root, env=retry, check=True)
@@ -146,19 +152,24 @@ class SharedDev(unittest.TestCase):
                 verify_branch(APPS['csk-hub'], template, pins.replace('-123-', '-321-', 2))
             with self.assertRaises(SystemExit):
                 verify_branch(APPS['csk-hub'], template, pins.replace('512m', '513m'))
-            env['WEB_IMAGE'] = images['WEB_IMAGE'].replace('-123-', '-321-')
+            env['WEB_IMAGE'] = builds['WEB_IMAGE'].replace('-123-', '-321-')
             self.assertNotEqual(subprocess.run(script, cwd=root, env=env).returncode, 0)
             self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
 
-            env['API_IMAGE'] = images['API_IMAGE'].replace('-123-', '-321-')
+            env['API_IMAGE'] = builds['API_IMAGE'].replace('-123-', '-321-')
             subprocess.run(script, cwd=root, env=env, check=True)
             newer = git('rev-parse', 'refs/heads/dev')
             self.assertNotEqual(head, newer)
             self.assertNotEqual(subprocess.run(script, cwd=root, env=retry).returncode, 0)
             self.assertEqual(newer, git('rev-parse', 'refs/heads/dev'))
             # A fresh dispatch with the earlier pair is an intentional rollback.
-            subprocess.run(script, cwd=root, env=dict(env, **images), check=True)
+            subprocess.run(script, cwd=root, env=dict(env, **builds), check=True)
             self.assertEqual(pins, git('show', 'dev:dev/csk-hub/compose.yml'))
+            # Without images, dev gets the release in production.
+            subprocess.run(script, cwd=root, env=dict(env, API_IMAGE='', WEB_IMAGE=''), check=True)
+            released = images(APPS['csk-hub'], (root / 'production/csk-hub/compose.yml').read_text())
+            self.assertEqual(images(APPS['csk-hub'], git('show', 'dev:dev/csk-hub/compose.yml')), released)
+            subprocess.run(script, cwd=root, env=dict(env, **builds), check=True)
 
             # Upgrade a Hub-only dev branch, preserving the live Hub preview.
             for app in APPS.values():

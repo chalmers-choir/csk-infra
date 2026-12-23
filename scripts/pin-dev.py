@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from dev_images import APPS, pin
+from dev_images import APPS, images, pin
 
 
 def git(*args, data=None):
@@ -13,9 +13,9 @@ def git(*args, data=None):
 
 def main():
     app = APPS[os.environ.get('APP', 'csk-hub')]
-    refs = [os.environ['API_IMAGE']]
-    if os.environ.get('WEB_IMAGE'):
-        refs.append(os.environ['WEB_IMAGE'])
+    refs = [ref for ref in (os.environ.get('API_IMAGE'), os.environ.get('WEB_IMAGE')) if ref]
+    if not refs:
+        refs = images(app, Path(f'production/{app.name}/compose.yml').read_text())
     pins, version = pin(app, Path(app.pins).read_text(), refs)
     # App workflows run concurrently. Rebuild the tree on top of other apps' pushes.
     for _ in range(5):
