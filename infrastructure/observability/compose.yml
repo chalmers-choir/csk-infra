@@ -87,12 +87,18 @@ services:
     configs:
       - source: datasource
         target: /etc/grafana/provisioning/datasources/loki.yaml
+      - source: dashboards
+        target: /etc/grafana/provisioning/dashboards/csk.yaml
+      - source: apps_dashboard
+        target: /etc/grafana/dashboards/apps.json
     volumes:
       - grafana_data:/var/lib/grafana
     networks:
       - default
       - traefik_proxy
     labels:
+      # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
+      - csk.config-version=1
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -262,6 +268,677 @@ configs:
           url: http://loki:3100
           isDefault: true
           editable: false
+  dashboards:
+    content: |
+      apiVersion: 1
+      providers:
+        - name: CSK
+          type: file
+          options:
+            path: /etc/grafana/dashboards
+  # The dashboard "CSK apps". docs/observability.md says how to change it. $$ is a literal dollar.
+  apps_dashboard:
+    content: |
+      {
+        "uid": "csk-apps",
+        "title": "CSK apps",
+        "tags": ["csk"],
+        "schemaVersion": 41,
+        "editable": false,
+        "graphTooltip": 1,
+        "refresh": "1m",
+        "timezone": "browser",
+        "time": {"from": "now-24h", "to": "now"},
+        "templating": {
+          "list": [
+            {
+              "name": "environment",
+              "label": "Environment",
+              "type": "custom",
+              "query": "Production : production, Staging : staging, Dev : development",
+              "options": [
+                {"text": "Production", "value": "production", "selected": false},
+                {"text": "Staging", "value": "staging", "selected": false},
+                {"text": "Dev", "value": "development", "selected": false}
+              ],
+              "current": {"text": "Production", "value": "production"}
+            },
+            {
+              "name": "app",
+              "label": "App",
+              "type": "custom",
+              "query": "Hub : csk-hub, Bookie : csk-bookie, Website : chalmers-sangkor, Klokkylen : klokkylen, Utantill : utantill",
+              "options": [
+                {"text": "Hub", "value": "csk-hub", "selected": false},
+                {"text": "Bookie", "value": "csk-bookie", "selected": false},
+                {"text": "Website", "value": "chalmers-sangkor", "selected": false},
+                {"text": "Klokkylen", "value": "klokkylen", "selected": false},
+                {"text": "Utantill", "value": "utantill", "selected": false}
+              ],
+              "current": {"text": ["All"], "value": ["$$__all"]},
+              "multi": true,
+              "includeAll": true
+            }
+          ]
+        },
+        "panels": [
+          {
+            "id": 1,
+            "type": "stat",
+            "title": "Requests",
+            "description": "Requests the apps answered. Successful health checks, live update streams and the website's pages are not logged.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum(count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" [$$__range]))",
+                "queryType": "instant",
+                "legendFormat": ""
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "locale",
+                "decimals": 0,
+                "color": {"mode": "fixed", "fixedColor": "text"},
+                "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}]},
+                "noValue": "0"
+              },
+              "overrides": []
+            },
+            "options": {"graphMode": "none", "colorMode": "value", "reduceOptions": {"calcs": ["lastNotNull"]}}
+          },
+          {
+            "id": 2,
+            "type": "stat",
+            "title": "Failed requests",
+            "description": "Requests answered with a 5xx status: something went wrong in the app.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum(count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | status >= 500 [$$__range]))",
+                "queryType": "instant",
+                "legendFormat": ""
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "locale",
+                "decimals": 0,
+                "color": {"mode": "thresholds"},
+                "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}, {"color": "red", "value": 1}]},
+                "noValue": "0"
+              },
+              "overrides": []
+            },
+            "options": {"graphMode": "none", "colorMode": "value", "reduceOptions": {"calcs": ["lastNotNull"]}}
+          },
+          {
+            "id": 3,
+            "type": "stat",
+            "title": "Errors logged",
+            "description": "Log entries with level error or fatal, also from work outside requests.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum(count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\", level=~\"error|fatal\"} [$$__range]))",
+                "queryType": "instant",
+                "legendFormat": ""
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "locale",
+                "decimals": 0,
+                "color": {"mode": "thresholds"},
+                "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}, {"color": "red", "value": 1}]},
+                "noValue": "0"
+              },
+              "overrides": []
+            },
+            "options": {"graphMode": "none", "colorMode": "value", "reduceOptions": {"calcs": ["lastNotNull"]}}
+          },
+          {
+            "id": 4,
+            "type": "stat",
+            "title": "Response time (95%)",
+            "description": "95% of the requests were answered within this time.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | unwrap durationMs | __error__=\"\" [$$__range]) by ()",
+                "queryType": "instant",
+                "legendFormat": ""
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "ms",
+                "decimals": 0,
+                "color": {"mode": "fixed", "fixedColor": "text"},
+                "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}]}
+              },
+              "overrides": []
+            },
+            "options": {"graphMode": "none", "colorMode": "value", "reduceOptions": {"calcs": ["lastNotNull"]}}
+          },
+          {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Requests",
+            "description": "Answered requests in each interval.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum by (stack) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" [$$__auto]))",
+                "queryType": "range",
+                "legendFormat": "{{stack}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "bars",
+                  "stacking": {"mode": "normal", "group": "A"},
+                  "fillOpacity": 80,
+                  "lineWidth": 0
+                },
+                "decimals": 0
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-hub(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Hub"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-bookie(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Bookie"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^chalmers-sangkor(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Website"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^klokkylen(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Klokkylen"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^utantill(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Utantill"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+                  ]
+                }
+              ]
+            },
+            "options": {
+              "legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"},
+              "tooltip": {"mode": "multi", "sort": "desc", "hideZeros": true}
+            },
+            "interval": "1m",
+            "maxDataPoints": 60
+          },
+          {
+            "id": 6,
+            "type": "timeseries",
+            "title": "Response time (95%)",
+            "description": "95% of an app's requests in each interval were answered within this time.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | unwrap durationMs | __error__=\"\" [$$__auto]) by (stack)",
+                "queryType": "range",
+                "legendFormat": "{{stack}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "ms",
+                "min": 0,
+                "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "showPoints": "auto", "pointSize": 6}
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-hub(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Hub"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-bookie(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Bookie"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^chalmers-sangkor(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Website"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^klokkylen(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Klokkylen"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^utantill(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Utantill"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+                  ]
+                }
+              ]
+            },
+            "options": {
+              "legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"},
+              "tooltip": {"mode": "multi", "sort": "desc", "hideZeros": true}
+            },
+            "interval": "1m",
+            "maxDataPoints": 60
+          },
+          {
+            "id": 7,
+            "type": "timeseries",
+            "title": "Failed requests",
+            "description": "Requests answered with a 5xx status in each interval.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum by (stack) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | status >= 500 [$$__auto]))",
+                "queryType": "range",
+                "legendFormat": "{{stack}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "bars",
+                  "stacking": {"mode": "normal", "group": "A"},
+                  "fillOpacity": 80,
+                  "lineWidth": 0
+                },
+                "decimals": 0
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-hub(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Hub"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-bookie(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Bookie"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^chalmers-sangkor(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Website"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^klokkylen(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Klokkylen"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^utantill(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Utantill"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+                  ]
+                }
+              ]
+            },
+            "options": {
+              "legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"},
+              "tooltip": {"mode": "multi", "sort": "desc", "hideZeros": true}
+            },
+            "interval": "1m",
+            "maxDataPoints": 60
+          },
+          {
+            "id": 8,
+            "type": "timeseries",
+            "title": "Errors logged",
+            "description": "Log entries with level error or fatal in each interval.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum by (stack) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\", level=~\"error|fatal\"} [$$__auto]))",
+                "queryType": "range",
+                "legendFormat": "{{stack}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "bars",
+                  "stacking": {"mode": "normal", "group": "A"},
+                  "fillOpacity": 80,
+                  "lineWidth": 0
+                },
+                "decimals": 0
+              },
+              "overrides": [
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-hub(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Hub"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^csk-bookie(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Bookie"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^chalmers-sangkor(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Website"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^klokkylen(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Klokkylen"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byRegexp", "options": "/^utantill(-staging|-dev)?$$/"},
+                  "properties": [
+                    {"id": "displayName", "value": "Utantill"},
+                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+                  ]
+                }
+              ]
+            },
+            "options": {
+              "legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"},
+              "tooltip": {"mode": "multi", "sort": "desc", "hideZeros": true}
+            },
+            "interval": "1m",
+            "maxDataPoints": 60
+          },
+          {
+            "id": 9,
+            "type": "table",
+            "title": "Slowest routes",
+            "description": "The 50 routes with the highest 95% response time. A route with few requests can be high by chance.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 0, "y": 20, "w": 14, "h": 10},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "topk(50, quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | unwrap durationMs | __error__=\"\" [$$__range]) by (stack, method, route))",
+                "queryType": "instant",
+                "legendFormat": ""
+              },
+              {
+                "refId": "B",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum by (stack, method, route) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" [$$__range]))",
+                "queryType": "instant",
+                "legendFormat": ""
+              },
+              {
+                "refId": "C",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "sum by (stack, method, route) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | status >= 500 [$$__range]))",
+                "queryType": "instant",
+                "legendFormat": ""
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": [
+                {
+                  "matcher": {"id": "byName", "options": "App"},
+                  "properties": [
+                    {
+                      "id": "mappings",
+                      "value": [
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^csk-hub(-staging|-dev)?$$", "result": {"text": "Hub", "index": 0}}
+                        },
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^csk-bookie(-staging|-dev)?$$", "result": {"text": "Bookie", "index": 1}}
+                        },
+                        {
+                          "type": "regex",
+                          "options": {
+                            "pattern": "^chalmers-sangkor(-staging|-dev)?$$",
+                            "result": {"text": "Website", "index": 2}
+                          }
+                        },
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^klokkylen(-staging|-dev)?$$", "result": {"text": "Klokkylen", "index": 3}}
+                        },
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^utantill(-staging|-dev)?$$", "result": {"text": "Utantill", "index": 4}}
+                        }
+                      ]
+                    },
+                    {"id": "custom.width", "value": 95}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Method"},
+                  "properties": [{"id": "custom.width", "value": 75}]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "95% within"},
+                  "properties": [
+                    {"id": "unit", "value": "ms"},
+                    {"id": "decimals", "value": 0},
+                    {"id": "custom.width", "value": 115}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Requests"},
+                  "properties": [{"id": "custom.width", "value": 85}]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Failed"},
+                  "properties": [{"id": "noValue", "value": "0"}, {"id": "custom.width", "value": 65}]
+                }
+              ]
+            },
+            "options": {"showHeader": true, "cellHeight": "sm", "sortBy": [{"displayName": "95% within", "desc": true}]},
+            "transformations": [
+              {"id": "merge", "options": {}},
+              {
+                "id": "filterByValue",
+                "options": {
+                  "type": "include",
+                  "match": "any",
+                  "filters": [{"fieldName": "Value #A", "config": {"id": "isNotNull", "options": {}}}]
+                }
+              },
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {"Time": true},
+                  "renameByName": {
+                    "stack": "App",
+                    "method": "Method",
+                    "route": "Route",
+                    "Value #A": "95% within",
+                    "Value #B": "Requests",
+                    "Value #C": "Failed"
+                  },
+                  "indexByName": {"stack": 0, "method": 1, "route": 2, "Value #A": 3, "Value #B": 4, "Value #C": 5}
+                }
+              }
+            ]
+          },
+          {
+            "id": 10,
+            "type": "table",
+            "title": "Most common errors and warnings",
+            "description": "The 50 most frequent messages with level warn, error or fatal.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 14, "y": 20, "w": 10, "h": 10},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "topk(50, sum by (stack, level, msg) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\", level=~\"warn|error|fatal\"} | json msg [$$__range])))",
+                "queryType": "instant",
+                "legendFormat": ""
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": [
+                {
+                  "matcher": {"id": "byName", "options": "App"},
+                  "properties": [
+                    {
+                      "id": "mappings",
+                      "value": [
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^csk-hub(-staging|-dev)?$$", "result": {"text": "Hub", "index": 0}}
+                        },
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^csk-bookie(-staging|-dev)?$$", "result": {"text": "Bookie", "index": 1}}
+                        },
+                        {
+                          "type": "regex",
+                          "options": {
+                            "pattern": "^chalmers-sangkor(-staging|-dev)?$$",
+                            "result": {"text": "Website", "index": 2}
+                          }
+                        },
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^klokkylen(-staging|-dev)?$$", "result": {"text": "Klokkylen", "index": 3}}
+                        },
+                        {
+                          "type": "regex",
+                          "options": {"pattern": "^utantill(-staging|-dev)?$$", "result": {"text": "Utantill", "index": 4}}
+                        }
+                      ]
+                    },
+                    {"id": "custom.width", "value": 95}
+                  ]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Level"},
+                  "properties": [{"id": "custom.width", "value": 80}]
+                },
+                {
+                  "matcher": {"id": "byName", "options": "Times"},
+                  "properties": [{"id": "custom.width", "value": 90}]
+                }
+              ]
+            },
+            "options": {"showHeader": true, "cellHeight": "sm", "sortBy": [{"displayName": "Times", "desc": true}]},
+            "transformations": [
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {"Time": true},
+                  "renameByName": {"stack": "App", "level": "Level", "msg": "Message", "Value #A": "Times"},
+                  "indexByName": {"stack": 0, "level": 1, "msg": 2, "Value #A": 3}
+                }
+              }
+            ]
+          },
+          {
+            "id": 11,
+            "type": "logs",
+            "title": "Latest errors and warnings",
+            "description": "Open a line to see all its fields. Search for its requestId in Explore to see everything the request did.",
+            "datasource": {"type": "loki", "uid": "loki"},
+            "gridPos": {"x": 0, "y": 30, "w": 24, "h": 12},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "loki", "uid": "loki"},
+                "expr": "{environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\", level=~\"warn|error|fatal\"} | json | line_format \"{{.service}}  {{.msg}}  {{.err_type}} {{.err_message}}\"",
+                "queryType": "range",
+                "legendFormat": "",
+                "maxLines": 200
+              }
+            ],
+            "fieldConfig": {"defaults": {}, "overrides": []},
+            "options": {
+              "showTime": true,
+              "wrapLogMessage": true,
+              "enableLogDetails": true,
+              "sortOrder": "Descending",
+              "dedupStrategy": "none"
+            }
+          }
+        ]
+      }
 
 networks:
   traefik_proxy:
