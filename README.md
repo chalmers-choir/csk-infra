@@ -109,8 +109,8 @@ browser ── HTTPS ──▶ Traefik (GUD's) ──▶ each app's web containe
 - **Redis stays inside the stack that uses it** (today only csk-hub). It holds realtime and
   session-style state, not data worth sharing or centralising.
 - **Logs** can be read in Portainer: **Containers →** the container **→ Logs**. Docker keeps about
-  50 MB per container (the `x-logging` anchor in each Compose file). The apps also send theirs to
-  the `observability` stack, where every environment's logs can be searched together
+  50 MB per container (the `x-logging` anchor in each Compose file). Every stack except
+  `observability` also sends them there, where every environment's logs can be searched together
   ([observability.md](docs/observability.md)).
 - **Each deployment is checked:** the *Check deployment* workflow waits until the stack serves the
   release its pins file names, loads the front page, and comments the result on the PR that

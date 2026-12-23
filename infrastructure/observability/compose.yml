@@ -144,6 +144,12 @@ configs:
           expression = "^\\s*$$"
         }
 
+        // A presigned URL works for anyone who has it, so remove its signature.
+        stage.replace {
+          expression = "X-Amz-Signature=([0-9a-fA-F]+)"
+          replace    = "removed"
+        }
+
         // App lines are JSON (the application contract). Other output has none of these.
         stage.json {
           expressions = { level = "", audit = "", time = "" }
