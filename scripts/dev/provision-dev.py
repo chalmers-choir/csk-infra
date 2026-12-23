@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 from dev_images import APPS, verify_branch
 
-csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('csk'))))
+csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk')))
 REPO = 'chalmers-choir/csk-infra'
 URL = 'https://github.com/' + REPO
 BRANCH = 'refs/heads/dev'
@@ -81,7 +81,7 @@ def prepare(subnet, apps):
                 if key.endswith('CLIENT_ID'):
                     csk.check(bool(values[key]) == bool(values[key[:-2] + 'SECRET']), f'Incomplete client in {name}')
                     if not values[key]:
-                        print(f'{name}: no sign-in client. Run scripts/wizard-hub-clients.sh --dev to enable it.')
+                        print(f'{name}: no sign-in client. Run scripts/setup/wizard-hub-clients.sh --dev to enable it.')
             for key, value in expected.items():
                 csk.check(values.get(key) == value, f'Check {key} in {name}')
             database = f"{app.database},{values['POSTGRES_PASSWORD']},{values['POSTGRES_APP_PASSWORD']}"
@@ -280,7 +280,7 @@ def token_status(app):
         print(f'{app}: CSK_INFRA_TOKEN is already configured.')
     else:
         print(f'{app}: CSK_INFRA_TOKEN not listed. Check inherited organization secrets. '
-              f'If absent, run scripts/wizard-infra-token.sh --dev {app}.')
+              f'If absent, run scripts/setup/wizard-infra-token.sh --dev {app}.')
 
 
 def main():

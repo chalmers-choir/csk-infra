@@ -7,15 +7,15 @@ def select(paths):
     for path in paths:
         if path.endswith('.sh'):
             suites.add('shell')
-        if path.startswith(('secrets/', '.sops', 'scripts/csk', 'scripts/test_csk',
-                            'scripts/check-secrets', 'scripts/generate-secrets')):
+        if path.startswith(('secrets/', '.sops', 'scripts/csk', 'scripts/secrets/',
+                            'scripts/tests/test_csk')):
             suites.update(('secrets_tests', 'dev'))
-        elif path.startswith(('dev/', 'scripts/dev_', 'scripts/test_dev', 'scripts/pin-dev',
-                              'scripts/provision-dev', '.github/workflows/deploy-dev',
-                              '.github/workflows/pin-dev')):
+        elif path.startswith(('dev/', 'scripts/dev/', 'scripts/tests/test_dev',
+                              '.github/workflows/deploy-dev', '.github/workflows/pin-dev')):
             suites.add('dev')
-        elif path.startswith(('scripts/deploy-release', 'scripts/verify-release', 'scripts/test_promotion',
-                              'scripts/test_release', 'scripts/smoke/', 'scripts/version-newer',
+        elif path.startswith(('scripts/release/deploy-release', 'scripts/release/verify-release',
+                              'scripts/release/version-newer', 'scripts/tests/test_promotion',
+                              'scripts/tests/test_release', 'scripts/smoke/',
                               '.github/workflows/propose-deployment', '.github/workflows/check-deployment')):
             suites.add('release')
         elif path.startswith(('scripts/', '.github/workflows/', 'base/', 'infrastructure/')):

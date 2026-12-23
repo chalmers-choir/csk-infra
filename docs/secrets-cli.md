@@ -100,7 +100,7 @@ Everyone listed in [`.sops.yaml`](../.sops.yaml) can open the secrets of **all**
    ```bash
    scripts/csk secrets encrypt
    git add .sops.yaml secrets/
-   python3 scripts/check-secrets.py
+   python3 scripts/secrets/check-secrets.py
    ```
 
 5. Commit, open a pull request and merge it. Nothing has to be sent to Portainer.
@@ -125,7 +125,7 @@ Each takes an environment and then a stack, both optional: `scripts/csk secrets 
 | `scripts/csk secrets encrypt` | Encrypts `.secrets/` to `secrets/`. Leaves files with unchanged values alone |
 | `scripts/csk secrets diff` | Lists the names that differ from the last **commit**. Exits with 2 if any do |
 | `scripts/csk secrets verify` | Checks that you have every committed value. `generate-secrets.sh` runs it first |
-| `python3 scripts/check-secrets.py` | Looks for readable secrets among the files you have added to Git |
+| `python3 scripts/secrets/check-secrets.py` | Looks for readable secrets among the files you have added to Git |
 | `scripts/csk portainer plan`, `apply` | [Send the values to Portainer](environment.md#change-a-value) |
 
 `check-secrets.py` recognizes setting files and private keys, but not a password pasted into some other

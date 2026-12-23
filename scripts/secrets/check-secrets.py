@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-cli = runpy.run_path(str(Path(__file__).with_name('csk')))
+cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk'))
 
 
 def staged(path):

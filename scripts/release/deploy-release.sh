@@ -3,15 +3,15 @@
 # "Propose deployment" workflow runs exactly this; in an emergency, run it from your own machine
 # (docs/emergency.md). It opens the same branches, commits and PRs either way.
 #
-#   scripts/deploy-release.sh --app <app> --version <version> --release-url <url> \
+#   scripts/release/deploy-release.sh --app <app> --version <version> --release-url <url> \
 #     [--migrations yes|no|unknown] [--dry-run] <image reference>...
 #
 #   0.3.0-rc.1, 0.3.0-beta.2   a test release: staging only
 #   0.3.0                      a real release: staging, and the PR "Deploy <app> <version>"
 #
 # Staging takes the release only if its version is newer than the one staging/<app>/compose.yml pins
-# (scripts/version-newer.sh); it opens "Deploy <app> <version> to staging" and merges it unless review is required. Main
-# takes changes only through PRs. Image references are checked by scripts/pin-release.sh.
+# (scripts/release/version-newer.sh); it opens "Deploy <app> <version> to staging" and merges it unless review is required. Main
+# takes changes only through PRs. Image references are checked by scripts/release/pin-release.sh.
 #
 # It works in a temporary worktree of origin/main and never touches your checkout. --dry-run makes
 # both changes there and prints them, the PR bodies included, without pushing or opening anything.
@@ -43,13 +43,13 @@ read -r -a images <<<"${images[*]+"${images[*]}"}"
 case "$migrations" in yes | no | unknown) ;; *) echo "--migrations is yes, no or unknown" >&2; exit 2 ;; esac
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
-root="$(cd "$scripts/.." && pwd)"
+root="$(cd "$scripts/../.." && pwd)"
 repo="${GITHUB_REPOSITORY:-$(cd "$root" && gh repo view --json nameWithOwner -q .nameWithOwner)}"
 server="${GITHUB_SERVER_URL:-https://github.com}"
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   opened="Opened automatically when the release was published."
 else
-  opened="Opened by hand with \`scripts/deploy-release.sh\`."
+  opened="Opened by hand with \`scripts/release/deploy-release.sh\`."
 fi
 
 note() { echo "▸ $*"; }
@@ -103,7 +103,7 @@ automatic=false
 review=""
 if [[ -n "${RELEASE_SHA:-}" ]]; then
   automatic=true
-  review=$(scripts/verify-release.sh "$app" "$version" "$RELEASE_SHA" "$release_url" "${images[@]}")
+  review=$(scripts/release/verify-release.sh "$app" "$version" "$RELEASE_SHA" "$release_url" "${images[@]}")
 fi
 if [[ "$migrations" != no ]]; then
   review="- Release migration status: $migrations."${review:+$'\n'$review}
@@ -170,7 +170,7 @@ verify_live() {
   local env=$1 file="$1/$app/compose.yml"
   pin "$file"
   git diff --exit-code -- "$file" || { echo "Live pins differ from requested release" >&2; exit 1; }
-  scripts/check-deployment.sh "$env" "$app"
+  scripts/release/check-deployment.sh "$env" "$app"
   if [[ -x "scripts/smoke/$app" ]]; then "scripts/smoke/$app" "$env" "$version"; fi
 }
 

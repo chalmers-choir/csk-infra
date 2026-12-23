@@ -184,7 +184,7 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 ENV_FILE="$ROOT/.env"
 TOTAL_STAGES=4
@@ -194,9 +194,9 @@ branch=refs/heads/main
 
 case "${1:-}" in
   --dev-secrets)
-    scripts/generate-secrets.sh --dev
+    scripts/secrets/generate-secrets.sh --dev
     if [[ -t 0 ]] && confirm "Register or review the four app clients in dev Hub now?"; then
-      DEV_SECRETS_WIZARD=1 scripts/wizard-hub-clients.sh --dev
+      DEV_SECRETS_WIZARD=1 scripts/setup/wizard-hub-clients.sh --dev
     fi
     step "Review .secrets/*-dev.env locally. Empty SMTP values are fine. Provisioning can detect TRUSTED_PROXIES."
     read -r -p "Type yes to encrypt dev files with SOPS: " answer
@@ -204,7 +204,7 @@ case "${1:-}" in
     scripts/csk secrets encrypt dev
     files=(secrets/dev/{postgres,storage,csk-hub,csk-bookie,klokkylen,utantill,chalmers-sangkor}.enc.env)
     git add -- "${files[@]}"
-    python3 scripts/check-secrets.py
+    python3 scripts/secrets/check-secrets.py
     git diff --cached --stat -- "${files[@]}"
     git diff --cached --quiet -- "${files[@]}" && exit 0
     read -r -p "Type yes to commit only the seven encrypted dev files: " answer
@@ -236,7 +236,7 @@ export PORTAINER_URL PORTAINER_API_KEY
 chmod 600 "$ENV_FILE"
 if [[ ${1:-} == --dev ]]; then
   shift
-  exec python3 scripts/provision-dev.py "$@"
+  exec python3 scripts/dev/provision-dev.py "$@"
 fi
 python3 - <<'PY'
 import importlib.machinery, importlib.util
@@ -337,7 +337,7 @@ case "$app" in
   storage) host=s3.chalmerssangkor.se
     if [[ "$environment" == staging ]]; then host="staging-$host"; fi ;;
   observability) host=grafana.chalmerssangkor.se ;;
-  *) host=$(scripts/check-deployment.sh "$environment" "$app" --print-host) ;;
+  *) host=$(scripts/release/check-deployment.sh "$environment" "$app" --print-host) ;;
 esac
 
 stage "Choose the endpoint, review and deploy"
@@ -487,13 +487,13 @@ if [[ "$app" == observability ]]; then
 fi
 step "Check that migrate exited with code 0 and the app started."
 say "After DNS and TLS are ready, check the release and front page (up to 20 minutes)."
-note "To run later from updated main: scripts/check-deployment.sh $environment $app"
+note "To run later from updated main: scripts/release/check-deployment.sh $environment $app"
 confirm "Check https://$host now?" || exit 0
 pins="$environment/$app/compose.yml"
 if ! git show "$revision:$pins" | cmp -s - "$pins"; then
   warn "Local pins differ from the deployed revision. Check from a checkout of $revision."
   exit 1
 fi
-scripts/check-deployment.sh "$environment" "$app"
+scripts/release/check-deployment.sh "$environment" "$app"
 step "Open the app and verify sign-in. For a new Hub, bootstrap the admin first (docs/setup.md §7)."
 open_url "https://$host"

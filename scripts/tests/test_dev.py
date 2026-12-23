@@ -5,20 +5,21 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from dev_images import APPS, images, pin, verify_branch
-
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts/dev'))
+from dev_images import APPS, images, pin, verify_branch  # noqa: E402
 
 
 class SharedDev(unittest.TestCase):
     def test_job_gate(self):
-        wait = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['wait_for_job']
+        wait = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['wait_for_job']
         found = [{'Id': 'abc'}]
         api = Mock(side_effect=[[], found, {'State': {'Status': 'running'}},
                                 found, {'State': {'Status': 'exited', 'ExitCode': 0}}])
@@ -75,7 +76,7 @@ class SharedDev(unittest.TestCase):
                 pin(app, template, refs + [refs[0]])
 
     def test_additive_upgrade(self):
-        update = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['shared_update']
+        update = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['shared_update']
         old = dict(Env=[dict(name='DATABASES', value='hub,old'), dict(name='EXTRA', value='keep')])
         data = dict(stackFileContent='db', env=[dict(name='DATABASES', value='hub,old next,new')])
         result = update('postgres-dev', old, data)
@@ -86,7 +87,7 @@ class SharedDev(unittest.TestCase):
             update('postgres-dev', old, data)
 
     def test_bucket_origin_upgrade(self):
-        update = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['shared_update']
+        update = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['shared_update']
 
         def payload(entry):
             return dict(stackFileContent='new routes', env=[dict(name='STORAGE_BUCKETS', value=entry)])
@@ -105,7 +106,7 @@ class SharedDev(unittest.TestCase):
                         update('storage-dev', old, payload(bad))
 
     def test_token_status(self):
-        check = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['token_status']
+        check = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['token_status']
         for result, message in [({'CSK_INFRA_TOKEN'}, 'already configured'), (set(), 'not listed'),
                                 (None, 'cannot check')]:
             with patch.dict(check.__globals__, secret_names=lambda repo: result), patch('builtins.print') as log:
@@ -131,7 +132,7 @@ class SharedDev(unittest.TestCase):
             git('branch', 'dev')
             git('remote', 'add', 'origin', str(root))
             env = dict(os.environ, GITHUB_RUN_ATTEMPT='1', **builds)
-            script = ['python3', ROOT / 'scripts/pin-dev.py']
+            script = ['python3', ROOT / 'scripts/dev/pin-dev.py']
             subprocess.run(script, cwd=root, env=env, check=True)
             self.assertEqual(git('diff', '--name-only', 'main', 'dev', '--'), 'dev/csk-hub/compose.yml')
             pins = git('show', 'dev:dev/csk-hub/compose.yml')
@@ -141,7 +142,7 @@ class SharedDev(unittest.TestCase):
             retry = dict(env, GITHUB_RUN_ATTEMPT='2')
             subprocess.run(script, cwd=root, env=retry, check=True)
             self.assertEqual(head, git('rev-parse', 'refs/heads/dev'))
-            ensure = runpy.run_path(str(ROOT / 'scripts/provision-dev.py'))['ensure_branch']
+            ensure = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['ensure_branch']
             original = subprocess.check_output
             with patch.dict(ensure.__globals__, URL=str(root)), patch.object(
                     subprocess, 'check_output', side_effect=lambda *a, **kw: original(*a, **kw, cwd=root)):
@@ -217,11 +218,11 @@ class SharedDev(unittest.TestCase):
                 run('git', 'init', '-q')
                 run('git', 'add', '.')
                 run('git', 'commit', '-qm', 'fixtures')
-                run('scripts/wizard-portainer-stack.sh', '--dev-secrets', input=b'yes\nyes\n')
+                run('scripts/setup/wizard-portainer-stack.sh', '--dev-secrets', input=b'yes\nyes\n')
                 self.assertEqual(len(list((root / 'secrets/dev').glob('*.enc.env'))), 7)
-                run('scripts/generate-secrets.sh', '--dev')
+                run('scripts/secrets/generate-secrets.sh', '--dev')
                 run('scripts/csk', 'secrets', 'diff', 'dev')
-                dev = runpy.run_path(str(root / 'scripts/provision-dev.py'))
+                dev = runpy.run_path(str(root / 'scripts/dev/provision-dev.py'))
                 stacks = dev['prepare']('172.16.0.0/16', APPS)
                 self.assertEqual(set(stacks), {'postgres-dev', 'storage-dev'} | {key + '-dev' for key in APPS})
                 for name, payload in stacks.items():

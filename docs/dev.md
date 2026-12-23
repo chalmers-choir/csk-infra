@@ -38,7 +38,7 @@ To deploy production's release by hand, run *Update shared dev* on `main` with o
 | *Update shared dev*, at `Check the release` | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
 | Everything passed, but the site has the old version | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
 
-To check a site by hand, run `scripts/check-deployment.sh dev <app>`.
+To check a site by hand, run `scripts/release/check-deployment.sh dev <app>`.
 
 **To go back to an earlier build**, run *Update shared dev* on `main` with the images from the app's last
 good commit on the `dev` branch. The database keeps newer migrations, so the older version may not work with it.
@@ -60,25 +60,25 @@ You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](ge
 
    ```bash
    scripts/csk secrets decrypt dev
-   scripts/wizard-portainer-stack.sh --dev-secrets
+   scripts/setup/wizard-portainer-stack.sh --dev-secrets
    ```
 
    Merge the commit it makes.
 4. From an updated `main`, create PostgreSQL, file storage and Hub:
 
    ```bash
-   scripts/wizard-portainer-stack.sh --dev csk-hub
+   scripts/setup/wizard-portainer-stack.sh --dev csk-hub
    ```
 
    It shows what it will create before it does. It also creates the `dev` branch, the volume and the network
    if they are missing, and offers to save the webhook.
 5. [Create Hub's first admin](setup.md#7-csk-hub), in the `csk-hub-dev` stack. On dev, the commands also need
    `--allow-unknown-target` before `--yes`.
-6. Run `scripts/wizard-hub-clients.sh --dev`, and encrypt and merge the result.
+6. Run `scripts/setup/wizard-hub-clients.sh --dev`, and encrypt and merge the result.
 7. Create the rest. Without names, the script goes through every app and keeps those that exist:
 
    ```bash
-   scripts/wizard-portainer-stack.sh --dev
+   scripts/setup/wizard-portainer-stack.sh --dev
    ```
 
 If the script times out waiting for `provision` or `setup`, look at that container's log before you run it
@@ -97,4 +97,4 @@ can redeploy that app, so treat it as a password.
 | Utantill | `UTANTILL_DEV_WEBHOOK` |
 | Website | `CHALMERS_SANGKOR_DEV_WEBHOOK` |
 
-To save one again, rerun `scripts/wizard-portainer-stack.sh --dev <app>` and accept the question about it.
+To save one again, rerun `scripts/setup/wizard-portainer-stack.sh --dev <app>` and accept the question about it.

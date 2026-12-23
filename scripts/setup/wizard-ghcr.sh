@@ -185,7 +185,7 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 
 : "$RED"
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 for tool in curl jq; do command -v "$tool" >/dev/null || { warn "Install $tool first."; exit 1; }; done
 
 # Ignore curl configuration and request a fresh anonymous pull token.

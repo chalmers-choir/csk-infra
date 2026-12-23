@@ -8,7 +8,7 @@ Releases reach staging [by themselves](releases.md).
 
 ## How its settings differ
 
-`scripts/generate-secrets.sh --staging` fills in everything that differs, and creates separate passwords
+`scripts/secrets/generate-secrets.sh --staging` fills in everything that differs, and creates separate passwords
 and keys. These are the ones to be careful with:
 
 | Stack | Setting |
@@ -24,7 +24,7 @@ The steps are the same as [for production](setup.md), with these differences. Ch
 scripts, and add `-staging` to the stacks' names.
 
 1. **Secrets:** production's files must exist first, since `TRUSTED_PROXIES` is copied from them. Then run
-   `scripts/generate-secrets.sh --staging`, fill in what is empty, and encrypt and merge `staging`.
+   `scripts/secrets/generate-secrets.sh --staging`, fill in what is empty, and encrypt and merge `staging`.
 2. **PostgreSQL:** create a separate volume and network before the stack `postgres-staging`:
 
    ```bash
@@ -34,5 +34,5 @@ scripts, and add `-staging` to the stacks' names.
 
 3. **File storage:** create `storage-staging`. Its volumes are separate by themselves.
 4. **Hub:** create `csk-hub-staging` and its first admin.
-5. **The other apps:** run `scripts/wizard-hub-clients.sh --staging`, encrypt and merge, then create the
+5. **The other apps:** run `scripts/setup/wizard-hub-clients.sh --staging`, encrypt and merge, then create the
    stacks.

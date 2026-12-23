@@ -2,7 +2,7 @@
 # Checks that every stack's compose.yml and stack.env.example name the same variables. An app split
 # into base/<app>/ is checked there; its production and staging pins files must read no variables.
 #
-#   scripts/check-env.sh
+#   scripts/validation/check-env.sh
 #
 # A variable the Compose file reads but the example doesn't list would be missing from Portainer
 # and from generate-secrets.sh; one the example lists but nothing reads is left over. Either way
@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 failed=0
 
 for dir in "$root"/infrastructure/*/ "$root"/base/*/ "$root"/production/*/ "$root"/staging/*/; do

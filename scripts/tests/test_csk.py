@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-cli = runpy.run_path(str(Path(__file__).with_name('csk')))['main'].__globals__
+cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk'))['main'].__globals__
 
 
 class TestCLI(unittest.TestCase):
@@ -66,7 +66,7 @@ class TestCLI(unittest.TestCase):
 
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
-        config = json.loads(Path(__file__).resolve().parents[1].joinpath('.sops.yaml').read_text())
+        config = json.loads(Path(__file__).resolve().parents[2].joinpath('.sops.yaml').read_text())
         config['creation_rules'][0]['age'] = ','.join(recipients)
         (self.root / '.sops.yaml').write_text(json.dumps(config))
 
@@ -313,7 +313,7 @@ class TestCLI(unittest.TestCase):
     def test_index(self):
         self.publish()
         def scan():
-            return subprocess.run([sys.executable, Path(__file__).with_name('check-secrets.py').resolve()],
+            return subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / 'secrets/check-secrets.py'],
                                   cwd=self.root, capture_output=True).returncode
         self.assertEqual(scan(), 0)
         self.configure(self.keys[:1])

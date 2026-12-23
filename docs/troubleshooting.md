@@ -36,7 +36,7 @@ new containers didn't start:
 | Message | Cause | What to do |
 | --- | --- | --- |
 | `Set <NAME>` | A required setting is missing. The old version keeps running | [Add it](environment.md#adding-changing-or-removing-a-variable) and send it to Portainer |
-| `denied` or `unauthorized` when pulling | A new image isn't public | Run `scripts/wizard-ghcr.sh`. It checks every image and shows how to publish one, which can't be undone |
+| `denied` or `unauthorized` when pulling | A new image isn't public | Run `scripts/setup/wizard-ghcr.sh`. It checks every image and shows how to publish one, which can't be undone |
 | `:unpinned` can't be pulled | The stack is missing its second Compose file | Add `production/<app>/compose.yml` or `staging/<app>/compose.yml` as an additional path |
 | `network … not found` | A shared network is missing | Create it as in [the setup guide](setup.md#5-the-shared-postgresql) |
 

@@ -35,7 +35,7 @@ jobs:
       - id: config
         name: Select the app's webhook secret name
         run: |
-          python3 -c 'import os, sys; sys.path.insert(0, "scripts"); from dev_images import APPS; print("key=" + APPS[os.environ["APP"]].webhook)' >> "$GITHUB_OUTPUT"
+          python3 -c 'import os, sys; sys.path.insert(0, "scripts/dev"); from dev_images import APPS; print("key=" + APPS[os.environ["APP"]].webhook)' >> "$GITHUB_OUTPUT"
       - name: Check webhook configuration
         env:
           WEBHOOK: ${{ secrets[steps.config.outputs.key] }}
@@ -45,7 +45,7 @@ jobs:
         env:
           API_IMAGE: ${{ inputs.api }}
           WEB_IMAGE: ${{ inputs.web }}
-        run: python3 scripts/pin-dev.py
+        run: python3 scripts/dev/pin-dev.py
       - name: Notify Portainer
         env:
           WEBHOOK: ${{ secrets[steps.config.outputs.key] }}
@@ -70,11 +70,11 @@ jobs:
           persist-credentials: false
       - if: needs.deploy.result == 'success'
         run: |
-          scripts/check-deployment.sh dev "$APP" --timeout 600 && exit
+          scripts/release/check-deployment.sh dev "$APP" --timeout 600 && exit
           # A pull request deployed in the meantime isn't a failed release.
           git fetch --quiet origin refs/heads/dev
-          current="$(git show "FETCH_HEAD:dev/$APP/compose.yml" | scripts/pin-release.sh --current /dev/stdin "$APP")"
-          release="$(scripts/pin-release.sh --current "production/$APP/compose.yml" "$APP")"
+          current="$(git show "FETCH_HEAD:dev/$APP/compose.yml" | scripts/release/pin-release.sh --current /dev/stdin "$APP")"
+          release="$(scripts/release/pin-release.sh --current "production/$APP/compose.yml" "$APP")"
           [[ "$current" != "$release" ]] || exit 1
           echo "::notice::Dev now has $current instead."
       - name: Report a failure on the production deployment
@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           file="production/$APP/compose.yml"
-          version="$(scripts/pin-release.sh --current "$file" "$APP")"
+          version="$(scripts/release/pin-release.sh --current "$file" "$APP")"
           commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$file&sha=$GITHUB_SHA&per_page=1" -q '.[0].sha')"
           pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].number // empty')"
           [ -n "$pr" ] || { echo "No PR for $commit; not commenting."; exit 0; }
