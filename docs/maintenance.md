@@ -16,6 +16,10 @@ Both modes expose the same operations. Use `bun cli.ts --help` for scripted form
 The banner infers the environment from the configured public origin. Stop if the target is
 unknown or inconsistent with the stack. Verify production explicitly before confirming a write.
 
+Writes are blocked while the target is unknown, which includes the shared dev server. Correct
+the origin setting if it is wrong. If the target is right, run the scripted command with
+`--allow-unknown-target --yes`.
+
 Use `bun cli.ts health` and `bun cli.ts db check` to isolate API and database failures.
 Neither proves that all migrations ran. The website's `bun cli.ts db status` checks selected
 schema changes. For authoritative release status, check the matching one-shot `migrate`
@@ -37,27 +41,10 @@ packaging work and put privileged operations alongside routine checks.
 ## Registering a command
 
 The four apps use [@chalmers-choir/maintenance](https://github.com/chalmers-choir/csk-shared/tree/main/packages/maintenance).
-Call `maintenance(appName, target, commands)` and assign its result to `process.exitCode`.
-Use `targetLabel(origin, productionHosts, stagingHost)` for exact hostname matching.
-The package uses Clack on a TTY and line input for `--simple`. Without a TTY or arguments it prints help.
+Its README covers registration, arguments, confirmation, exit codes and upgrades. Add commands to
+the app's `cli.ts`, and keep database queries, host lists and privileged job instructions there.
 
-Register each operation in the app's `cli.ts` with a stable `id`, task `group`, operator-facing
-`label` and `run` handler. Return a numeric exit code or resolve without a value for success.
-Throwing reports a generic failure and exits 1. Invalid scripted arguments exit 2.
-For writes, supply an `effect` describing the change. The menu asks for confirmation and
-scripts must pass a trailing `--yes`. Use `argument` for one non-secret positional value
-with a name, prompt message and validator. The confirmation echoes that value.
-Keep database queries, host lists and privileged job instructions in each app.
-
-## Installing and upgrading the shared package
-
-Install an exact public npm version in the application package with
-`bun add --exact @chalmers-choir/maintenance@0.1.0`.
-Review version updates and commit the manifest and Bun lockfile together.
-CI and image builds use `bun install --frozen-lockfile`.
-
-See [csk-shared](https://github.com/chalmers-choir/csk-shared#releasing-maintenance)
-for library releases. Each application adopts updates through its own release process.
+Each application adopts a new package version through its own release.
 
 ## Release checklist
 
