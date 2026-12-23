@@ -11,12 +11,12 @@ class Scope(unittest.TestCase):
         self.assertFalse(select(['staging/csk-hub/compose.yml', 'production/utantill/compose.yml']))
 
     def test_mixed(self):
-        self.assertEqual(select(['docs/dev.md', 'scripts/release/deploy-release.sh']), {'shell', 'release'})
+        self.assertEqual(select(['docs/dev.md', 'scripts/release/deploy-release.py']), {'release'})
         self.assertTrue({'tools', 'secrets_tests', 'dev'} <= select(['secrets/example.yaml']))
         self.assertTrue({'dev', 'tools'} <= select(['.github/workflows/pin-dev.yml']))
 
     def test_shared_files(self):
-        for path in ['scripts/release/pin-release.sh', 'scripts/new', '.github/workflows/checks.yml']:
+        for path in ['scripts/setup/wizard-library.sh', 'scripts/new', '.github/workflows/checks.yml']:
             self.assertIn('all', select([path]))
 
 

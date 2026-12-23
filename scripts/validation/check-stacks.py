@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Check every stack's Compose files the way Portainer reads them. Needs docker compose.
+
+- Each infrastructure/ stack is valid on its own.
+- Each app's base file is valid merged with each of its pins files, as Portainer deploys it, and on
+  its own, because Portainer checks each file separately before merging them (docs/architecture.md).
+- Every app refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage.
+- Every app's migrate service runs `bun run db:migrate`, the command every app image provides.
+"""
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATE = 'command: ["bun", "run", "db:migrate"]'
+
+
+def compose(files, variables, *flags):
+    with tempfile.NamedTemporaryFile('w', suffix='.env') as env:
+        env.writelines(f'{key}={value}\n' for key, value in variables.items())
+        env.flush()
+        command = ['docker', 'compose', '--env-file', env.name]
+        for file in files:
+            command += ['-f', file]
+        return subprocess.run([*command, 'config', *flags], cwd=ROOT, capture_output=True, text=True)
+
+
+def placeholders(folder):
+    """A value for every variable the example lists, so that ${NAME:?} doesn't stop the check."""
+    example = (ROOT / folder / 'stack.env.example').read_text()
+    return {key: 'placeholder' for key in re.findall(r'^([A-Za-z_][A-Za-z0-9_]*)=', example, re.MULTILINE)}
+
+
+def invalid(files, variables):
+    result = compose(files, variables, '--quiet')
+    return (result.stdout + result.stderr).strip() or 'invalid' if result.returncode else ''
+
+
+def endpoint_problem(file, variables):
+    without = {key: value for key, value in variables.items() if key != 'S3_ENDPOINT'}
+    if compose([file], without).returncode == 0:
+        return 'accepts a missing S3_ENDPOINT'
+    if compose([file], {**without, 'S3_ENDPOINT': ''}).returncode == 0:
+        return 'accepts an empty S3_ENDPOINT'
+    result = compose([file], {**without, 'S3_ENDPOINT': 'https://explicit.example'})
+    if set(re.findall(r'^ *S3_ENDPOINT: *(.*)$', result.stdout, re.MULTILINE)) != {'https://explicit.example'}:
+        return "doesn't pass on S3_ENDPOINT"
+    return ''
+
+
+def checks():
+    """What was checked, and the problem or an empty string."""
+    for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
+        folder = f'infrastructure/{path.parent.name}'
+        yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
+    for path in sorted((ROOT / 'base').glob('*/compose.yml')):
+        folder = f'base/{path.parent.name}'
+        file, variables = f'{folder}/compose.yml', placeholders(folder)
+        yield f'{folder} requires S3_ENDPOINT', endpoint_problem(file, variables)
+        yield f'{folder} on its own', invalid([file], variables)
+        yield f'{folder} migrates with bun run db:migrate', '' if MIGRATE in path.read_text() else "it doesn't"
+        for environment in ('production', 'staging'):
+            pins = f'{environment}/{path.parent.name}/compose.yml'
+            if (ROOT / pins).is_file():
+                yield f'{pins} on its own', invalid([pins], variables)
+                yield f'{folder} + {pins}', invalid([file, pins], variables)
+    # An app that isn't split into base/: its production file is the whole stack.
+    for path in sorted((ROOT / 'production').glob('*/compose.yml')):
+        folder = f'production/{path.parent.name}'
+        if not (ROOT / 'base' / path.parent.name).is_dir():
+            yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
+
+
+def main():
+    failed = False
+    for label, problem in checks():
+        print(f'✖ {label}: {problem}' if problem else f'✓ {label}', flush=True)
+        failed = failed or bool(problem)
+    sys.exit(failed)
+
+
+if __name__ == '__main__':
+    main()

@@ -13,8 +13,7 @@ def select(paths):
         elif path.startswith(('dev/', 'scripts/dev/', 'scripts/tests/test_dev',
                               '.github/workflows/deploy-dev', '.github/workflows/pin-dev')):
             suites.add('dev')
-        elif path.startswith(('scripts/release/deploy-release', 'scripts/release/verify-release',
-                              'scripts/release/version-newer', 'scripts/tests/test_promotion',
+        elif path.startswith(('scripts/release/', 'scripts/tests/test_promotion',
                               'scripts/tests/test_release', 'scripts/smoke/',
                               '.github/workflows/propose-deployment', '.github/workflows/check-deployment')):
             suites.add('release')

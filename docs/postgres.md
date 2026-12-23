@@ -21,7 +21,7 @@ the server.
 ## How databases are created
 
 The variable `DATABASES` in the `postgres` stack lists every database and its passwords.
-`scripts/secrets/generate-secrets.sh` builds it from the apps' files, so never edit it by hand. Each time the stack is
+`scripts/secrets/generate-secrets.py` builds it from the apps' files, so never edit it by hand. Each time the stack is
 deployed, the `provision` container creates what is missing and sets the passwords and permissions. It never
 removes anything.
 

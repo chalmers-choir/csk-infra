@@ -16,7 +16,7 @@ signed for that name.
 ## How buckets are created
 
 The variable `STORAGE_BUCKETS` in the `storage` stack lists every bucket, its key and its allowed address.
-`scripts/secrets/generate-secrets.sh` builds it from the apps' files, so never edit it by hand. Each time the stack is
+`scripts/secrets/generate-secrets.py` builds it from the apps' files, so never edit it by hand. Each time the stack is
 deployed, the `setup` container creates what is missing and updates the allowed addresses. It never removes
 anything.
 

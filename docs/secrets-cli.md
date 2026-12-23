@@ -124,7 +124,7 @@ Each takes an environment and then a stack, both optional: `scripts/csk secrets 
 | `scripts/csk secrets decrypt` | Writes the committed values to `.secrets/`. Never replaces other values without `--overwrite` |
 | `scripts/csk secrets encrypt` | Encrypts `.secrets/` to `secrets/`. Leaves files with unchanged values alone |
 | `scripts/csk secrets diff` | Lists the names that differ from the last **commit**. Exits with 2 if any do |
-| `scripts/csk secrets verify` | Checks that you have every committed value. `generate-secrets.sh` runs it first |
+| `scripts/csk secrets verify` | Checks that you have every committed value. `generate-secrets.py` runs it first |
 | `python3 scripts/secrets/check-secrets.py` | Looks for readable secrets among the files you have added to Git |
 | `scripts/csk portainer plan`, `apply` | [Send the values to Portainer](environment.md#change-a-value) |
 

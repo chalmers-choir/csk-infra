@@ -7,7 +7,7 @@ Note owners and expiry dates somewhere private, not here.
 
 ## Generated secrets
 
-`scripts/secrets/generate-secrets.sh` creates these, and they never expire.
+`scripts/secrets/generate-secrets.py` creates these, and they never expire.
 [Rotate them](environment.md#rotate-a-generated-secret) if someone who shouldn't have them might.
 
 | Secret | Stack | When you rotate it |
