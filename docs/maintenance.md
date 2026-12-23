@@ -1,7 +1,7 @@
 # App consoles
 
-Each app has a menu for checking it and repairing its data, inside its own container. It follows the app's rules,
-so prefer it to changing the database directly.
+Each app has a menu in its own container. All of them check that the app works, and some can also repair
+things. A menu follows the app's rules, so prefer it to changing the database directly.
 
 1. In Portainer, open the stack and then the console of the container in the table.
 2. Run `bun cli.ts`. If the menu looks broken, run `bun cli.ts --simple`.
@@ -10,9 +10,9 @@ so prefer it to changing the database directly.
 | Stack | Container | What you can do |
 | --- | --- | --- |
 | `chalmers-sangkor` | `app` | Check settings, database and content, clear the cache, manage owners |
-| `csk-bookie` | `api` | Look at bookings and performances |
-| `klokkylen` | `api` | Look at accounts and changes to the catalogue |
-| `utantill` | `app` | Look at songs, storage and lost archives |
+| `csk-bookie` | `api` | Check the app and its database |
+| `klokkylen` | `api` | Check the app and its database |
+| `utantill` | `app` | Check the app, its database and storage, and find lost archives |
 
 `bun cli.ts --help` lists the same commands for use in scripts.
 
