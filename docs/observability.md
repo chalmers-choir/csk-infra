@@ -57,8 +57,8 @@ over 16 KB, so a longer JSON line arrives as several pieces of text.
 
 **Dashboards → CSK apps** shows requests, failed requests, errors and response times for one
 environment at a time, worked out from the logs above. It also lists the slowest routes and the
-latest errors. The website doesn't log its requests, so only its errors and warnings show. Output
-without `level`, such as a crash at startup, doesn't show either: search for it in **Explore**.
+latest errors. Output without `level`, such as a crash at startup, doesn't show: search for it in
+**Explore**.
 
 The dashboard is the config `apps_dashboard` in the Compose file, so it can't be saved in Grafana. To
 change it, save a copy in Grafana, edit it there and export it as JSON. Put that in `apps_dashboard`
