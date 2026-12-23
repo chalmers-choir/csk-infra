@@ -34,8 +34,8 @@ class Promotion(unittest.TestCase):
             for repo in (app, infra):
                 git(repo, 'init', '-qb', 'main')
             (infra/'scripts/release').mkdir(parents=True)
-            for script in ['deploy-release', 'deploy-release-continue', 'verify-release', 'pin-release', 'version-newer']:
-                shutil.copy(ROOT/'scripts/release'/(script+'.sh'), infra/'scripts/release')
+            for script in ['deploy-release.py', 'releases.py']:
+                shutil.copy(ROOT/'scripts/release'/script, infra/'scripts/release')
             for stage in ('production', 'staging'):
                 file = infra/stage/'utantill/compose.yml'
                 file.parent.mkdir(parents=True)
@@ -45,7 +45,7 @@ class Promotion(unittest.TestCase):
                 path.write_text('#!/bin/sh\nset -e\n'+body)
                 path.chmod(0o755)
 
-            stub(infra/'scripts/release/check-deployment.sh', 'test "$1" != "$FAIL_STAGE"')
+            stub(infra/'scripts/release/check-deployment.py', 'test "$1" != "$FAIL_STAGE"')
             stub(tmp/'gh', """
 case "$*" in
  "api repos/"*/check-runs"?check_name=stacks&filter=latest"*) echo "$CHECK" ;;
@@ -75,7 +75,7 @@ esac
                 url = 'https://github.com/chalmers-choir/utantill/releases/tag/v'+version
                 image = 'ghcr.io/chalmers-choir/utantill:'+version+'@sha256:'+'b'*64
                 release = json.dumps(dict(draft=False, html_url=url, body='- `'+image+'`'))
-                return subprocess.run(['scripts/release/deploy-release.sh','--app','utantill','--version',version,
+                return subprocess.run(['scripts/release/deploy-release.py','--app','utantill','--version',version,
                     '--release-url',url,'--migrations',migrations,image], cwd=infra, capture_output=True,
                     env=dict(env, RELEASE_SHA=sha or git(app,'rev-parse','v'+version), FAIL_STAGE=fail,
                              CHECK=check, RELEASE_JSON=release))
@@ -128,7 +128,7 @@ esac
             def resume(fail='', author='release[bot]', existing=''):
                 pull = dict(merge_commit_sha=commit, merged_at='today', body=body,
                             user=dict(login=author), head=dict(ref=branch), base=dict(ref='main'))
-                return subprocess.run(['scripts/release/deploy-release-continue.sh', 'utantill'],
+                return subprocess.run(['scripts/release/deploy-release.py', '--app', 'utantill', '--continue-staging'],
                     cwd=infra, capture_output=True, env=dict(env, GITHUB_SHA=commit,
                         BOT_SLUG='release', PULLS=json.dumps([pull]), FAIL_STAGE=fail,
                         RELEASE_JSON=json.dumps(release), EXISTING=existing))

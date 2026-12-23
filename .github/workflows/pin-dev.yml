@@ -70,11 +70,11 @@ jobs:
           persist-credentials: false
       - if: needs.deploy.result == 'success'
         run: |
-          scripts/release/check-deployment.sh dev "$APP" --timeout 600 && exit
+          scripts/release/check-deployment.py dev "$APP" --timeout 600 && exit
           # A pull request deployed in the meantime isn't a failed release.
           git fetch --quiet origin refs/heads/dev
-          current="$(git show "FETCH_HEAD:dev/$APP/compose.yml" | scripts/release/pin-release.sh --current /dev/stdin "$APP")"
-          release="$(scripts/release/pin-release.sh --current "production/$APP/compose.yml" "$APP")"
+          current="$(git show "FETCH_HEAD:dev/$APP/compose.yml" | python3 scripts/release/releases.py "$APP")"
+          release="$(python3 scripts/release/releases.py "$APP" < "production/$APP/compose.yml")"
           [[ "$current" != "$release" ]] || exit 1
           echo "::notice::Dev now has $current instead."
       - name: Report a failure on the production deployment
@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           file="production/$APP/compose.yml"
-          version="$(scripts/release/pin-release.sh --current "$file" "$APP")"
+          version="$(python3 scripts/release/releases.py "$APP" < "$file")"
           commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$file&sha=$GITHUB_SHA&per_page=1" -q '.[0].sha')"
           pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].number // empty')"
           [ -n "$pr" ] || { echo "No PR for $commit; not commenting."; exit 0; }

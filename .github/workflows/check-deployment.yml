@@ -78,7 +78,7 @@ jobs:
           APP: ${{ matrix.stack.app }}
         run: |
           set -o pipefail
-          scripts/release/check-deployment.sh "$ENVIRONMENT" "$APP" 2>&1 | tee check.log
+          scripts/release/check-deployment.py "$ENVIRONMENT" "$APP" 2>&1 | tee check.log
 
       - name: Issue release token for verified staging pushes
         if: github.event_name == 'push' && matrix.stack.environment == 'staging'
@@ -98,7 +98,7 @@ jobs:
           BOT_SLUG: ${{ steps.bot.outputs.app-slug }}
         run: |
           git config --local credential.https://github.com.helper '!gh auth git-credential'
-          scripts/release/deploy-release-continue.sh "$APP"
+          scripts/release/deploy-release.py --app "$APP" --continue-staging
 
       - name: Comment on the deployment PR
         if: always() && steps.check.outcome != 'skipped'

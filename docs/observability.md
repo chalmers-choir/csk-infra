@@ -21,7 +21,7 @@ their URLs can be presigned.
 ## Set it up
 
 1. If `.secrets/` isn't current on your machine, run `scripts/csk secrets decrypt production`.
-   Then run `scripts/secrets/generate-secrets.sh`, which generates the passwords, and
+   Then run `scripts/secrets/generate-secrets.py`, which generates the passwords, and
    `scripts/setup/wizard-hub-clients.sh`, which creates Grafana's client in production Hub. Without a
    client, only the local account works. Encrypt the result with
    `scripts/csk secrets encrypt production observability`, review, commit and merge

@@ -220,7 +220,7 @@ class SharedDev(unittest.TestCase):
                 run('git', 'commit', '-qm', 'fixtures')
                 run('scripts/setup/wizard-portainer-stack.sh', '--dev-secrets', input=b'yes\nyes\n')
                 self.assertEqual(len(list((root / 'secrets/dev').glob('*.enc.env'))), 7)
-                run('scripts/secrets/generate-secrets.sh', '--dev')
+                run('scripts/secrets/generate-secrets.py', '--dev')
                 run('scripts/csk', 'secrets', 'diff', 'dev')
                 dev = runpy.run_path(str(root / 'scripts/dev/provision-dev.py'))
                 stacks = dev['prepare']('172.16.0.0/16', APPS)

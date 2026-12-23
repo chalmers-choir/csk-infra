@@ -13,18 +13,16 @@ web images.
    stack uses. Keep the names of the shared variables, so that the scripts can fill them in.
 2. **`production/<app>/compose.yml`** and **`staging/<app>/compose.yml`**, with the first version of each image.
    Add `dev/<app>/compose.yml` if it should be on dev.
-3. **The database and bucket** come from the list `stacks` in `scripts/secrets/generate-secrets.sh`. Add a line with
-   the app, its folder and the database `csk_<app>`. The script then creates the passwords and keys, and
+3. **The database and bucket** come from the list `APPS` in `scripts/secrets/generate-secrets.py`. Add
+   the app and its database `csk_<app>`. The script then creates the passwords and keys, and
    adds them to PostgreSQL and file storage.
 
 ## 2. Tell the scripts about it
 
 | File | Add |
 | --- | --- |
-| `scripts/secrets/generate-secrets.sh` | Its addresses in staging and dev, in `preview_default`. Any new kind of generated secret, in `fill` |
-| `scripts/release/pin-release.sh` | Its images, in `images_of` |
-| `scripts/release/check-deployment.sh` | Its address, in `host_of`, and if it has a web image, the check of `build-version.txt` |
-| `scripts/release/verify-release.sh` | Its folder with migrations, if it isn't `apps/api/drizzle` |
+| `scripts/secrets/generate-secrets.py` | Its addresses in staging and dev, in `preview_default`. Any new kind of generated secret, in `fill` |
+| `scripts/release/releases.py` | A line in `APPS`: its subdomain, whether it has a separate web image, and its folder with migrations if it isn't `apps/api/drizzle` |
 | `scripts/setup/wizard-infra-token.sh` | Its repository, in both lists |
 | `scripts/setup/wizard-hub-clients.sh` | Its Hub client, in `stacks` and as a `client` line, and one more in `TOTAL_STAGES` |
 | `.github/workflows/propose-deployment.yml`, `check-deployment.yml` | Its name, in the list of apps |
@@ -40,8 +38,8 @@ Run [the checks](emergency.md#checks) and the tests, `scripts/tests/test_*.py`.
 [Restore the current files](secrets-cli.md#restore-the-files), then:
 
 ```bash
-scripts/secrets/generate-secrets.sh
-scripts/secrets/generate-secrets.sh --staging
+scripts/secrets/generate-secrets.py
+scripts/secrets/generate-secrets.py --staging
 scripts/csk secrets encrypt production
 scripts/csk secrets encrypt staging
 ```

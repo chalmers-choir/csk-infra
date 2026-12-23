@@ -85,13 +85,13 @@ PostgreSQL or storage stack, which must have the same one.
 3. Generate the new value, then encrypt every stack that changed:
 
    ```bash
-   scripts/secrets/generate-secrets.sh
+   scripts/secrets/generate-secrets.py
    scripts/csk secrets encrypt production
    git add secrets/ && python3 scripts/secrets/check-secrets.py
    git commit -m "Rotate Hub's database password"
    ```
 
-   For staging, use `scripts/secrets/generate-secrets.sh --staging`, and for dev `--dev`.
+   For staging, use `scripts/secrets/generate-secrets.py --staging`, and for dev `--dev`.
 
 4. Open a pull request, merge it, and send it to Portainer as in step 5 above. **Start with `postgres` or
    `storage`**, then the app. After a new database password, the app can't reach its database until both
@@ -111,9 +111,9 @@ and its description says what to set. The release notes link to it. Here, do thi
 1. **Add the name.** In `base/<app>/compose.yml`, write `${NAME:?Set NAME}` if the app needs it, so that a
    missing value stops the deployment, or `${NAME:-default}` if it is optional. Add it to
    `stack.env.example` with a comment that says where the value comes from.
-2. **Add the values** for both staging and production. Run `scripts/secrets/generate-secrets.sh`, and again with
+2. **Add the values** for both staging and production. Run `scripts/secrets/generate-secrets.py`, and again with
    `--staging`. It adds the new names and lists those you must fill in. Encrypt them.
-3. **Open a pull request** with all of it. `scripts/validation/check-env.sh` checks that the names match.
+3. **Open a pull request** with all of it. `scripts/validation/check-env.py` checks that the names match.
 4. **Send the values to Portainer from your branch, before you merge**, for staging and production. The
    files in `base/` reach both at once, and a missing required value stops the deployment. The version
    that runs now ignores the new variable.
@@ -127,4 +127,4 @@ own pull request. Starting the same deployment again replaces its branch, so add
 stack in Portainer.
 
 If staging or dev needs another default than production, add it to `preview_default` in
-`scripts/secrets/generate-secrets.sh`. To have a new secret generated, add it to `fill` there.
+`scripts/secrets/generate-secrets.py`. To have a new secret generated, add it to `fill` there.

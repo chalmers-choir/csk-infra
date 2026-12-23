@@ -38,7 +38,7 @@ To deploy production's release by hand, run *Update shared dev* on `main` with o
 | *Update shared dev*, at `Check the release` | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
 | Everything passed, but the site has the old version | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
 
-To check a site by hand, run `scripts/release/check-deployment.sh dev <app>`.
+To check a site by hand, run `scripts/release/check-deployment.py dev <app>`.
 
 **To go back to an earlier build**, run *Update shared dev* on `main` with the images from the app's last
 good commit on the `dev` branch. The database keeps newer migrations, so the older version may not work with it.
