@@ -1,5 +1,5 @@
 # CSK Hub's staging image pins and limits, merged over base/csk-hub/compose.yml (the Portainer
-# stack's additional path). Everything else is in the base file. See docs/staging.md.
+# stack's additional path), and its website address. Everything else is in the base file. See docs/staging.md.
 #
 # Every Hub release, test (vX.Y.Z-rc.N) or real, updates these pins automatically if its version is
 # newer than the one here; staging never moves back. migrate runs the API image, so it carries the
@@ -17,6 +17,8 @@ services:
   api:
     environment:
       ENVIRONMENT: staging
+      # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
+      CHOIR_WEBSITE_URL: https://staging.chalmerssangkor.se
     image: ghcr.io/chalmers-choir/csk-hub-api:0.7.0-rc.1@sha256:5d6f0d02863680363b553813d958fe315e949babe678e27b93915a7b6ab7974a
     mem_limit: 512m
   web:
