@@ -67,6 +67,9 @@ as `feature.checked`.
 - **Works** means that the app can reach what the feature needs, not that the whole flow works.
 - **No reports** means that the app hasn't logged a check for 11 minutes: it is down, runs a version
   without the checks, or its logs don't arrive. If every app says so, look at this stack first.
+- **Waits for the domain** marks the two checks in production that need `chalmerssangkor.se` to point to
+  the new website, while the old one answers there with an error (4xx). Remove the exception from the
+  three queries when the domain has moved, or it hides the same error later.
 - The page is down when the server is. Checks from outside the server are
   [#79](https://github.com/chalmers-choir/csk-infra/issues/79).
 
