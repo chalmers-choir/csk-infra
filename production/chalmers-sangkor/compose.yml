@@ -9,8 +9,8 @@ services:
   migrate:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.2.0@sha256:b2401a2b821c46646bcfb8253bdc8e708633e6c8a6b19d2dea5cf03e563112bd
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.2.2@sha256:ecd7247c38c079fafcf4bbeadad464760141c85124fe323f7621ba127bb397ad
   app:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.2.0@sha256:b2401a2b821c46646bcfb8253bdc8e708633e6c8a6b19d2dea5cf03e563112bd
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.2.2@sha256:ecd7247c38c079fafcf4bbeadad464760141c85124fe323f7621ba127bb397ad
