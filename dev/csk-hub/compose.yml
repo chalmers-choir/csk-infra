@@ -8,7 +8,7 @@ services:
   api:
     environment:
       ENVIRONMENT: development
-      # The website's origin, the audience of the tokens Bookie calls it with. Equals its APP_ORIGIN.
+      # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
       CHOIR_WEBSITE_URL: https://dev.chalmerssangkor.se
     image: ghcr.io/chalmers-choir/csk-hub-api:0.5.0@sha256:54a53a42cdd9a2bd2e20b59b4a5257a7dfb84cded78bc69730255a6942079d4c
     mem_limit: 512m
