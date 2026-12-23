@@ -1,0 +1,109 @@
+# Logs
+
+The `observability` stack collects the output of the CSK containers and makes it searchable at
+`https://grafana.chalmerssangkor.se`. There is one, shared by production, staging and dev.
+
+```text
+container ─▶ Docker's fluentd driver ─▶ alloy (127.0.0.1:24224) ─▶ loki ─▶ grafana
+                     └▶ Docker's local copy, which Portainer's Logs view reads
+```
+
+Alloy usually reads the Docker socket, which gives control of every container on GUD's host. Here
+Docker sends the lines to it instead.
+
+**Only containers that use the fluentd driver are collected.** The stacks still write to Docker
+alone. Their `x-logging` blocks change in a separate PR once this stack runs
+([below](#send-a-stacks-logs-here)).
+
+## Set it up
+
+1. Run `scripts/generate-secrets.sh`, which generates the passwords. Then run
+   `scripts/wizard-hub-clients.sh` to create Grafana's client in production Hub. Encrypt
+   `production`, review, commit and merge ([secrets-cli.md](secrets-cli.md)). Without a client,
+   only the local account works.
+2. On the host, check that port 24224 on 127.0.0.1 is free, and how much disk and memory is.
+   The containers may use up to 2 GB of memory together.
+3. **DNS:** a CNAME `grafana.chalmerssangkor.se → portainer.chs.se`.
+4. Create the stack with `scripts/wizard-portainer-stack.sh`: production, then `observability`.
+5. **Check:** the three containers are running, and you can sign in to Grafana with Hub. Under
+   **Connections → Data sources → Loki** with the local account, **Test** succeeds. There are no
+   logs until a stack sends its own.
+
+## Search
+
+In Grafana, open **Explore**, choose a time range and write a
+[LogQL](https://grafana.com/docs/loki/latest/query/) query, or build one with **Label browser**:
+
+| To find | Query |
+| --- | --- |
+| Everything from one stack | `{stack="csk-bookie"}` |
+| Errors in production | `{environment="production", level=~"error\|fatal"}` |
+| Everything one request did, in every app | `{environment="production"} \|= "<X-Request-ID from the response>"` |
+| Slow requests | `{environment="production"} \| json \| durationMs > 1000` |
+| The audit trail | `{audit="true"}` |
+
+The labels are `stack`, `container`, `environment`, `level` and `audit`. The first three come from
+Docker, so a line can't claim to be from another app. `| json` gives access to the other fields,
+which the [application contract](https://github.com/chalmers-choir/.github/blob/main/docs/application-contract.md#logging)
+describes. Other output, such as PostgreSQL's, is plain text without `level`. Docker splits lines
+over 16 KB, so a longer JSON line arrives as several pieces of text.
+
+## How long logs are kept
+
+| Logs | Kept |
+| --- | --- |
+| Staging and dev, audit events included | 7 days |
+| Production audit events | 365 days |
+| Everything else, PostgreSQL and storage included | 30 days |
+
+`limits_config` in the Compose file sets this. Logs are not backed up.
+
+**Loki can't limit the disk space it uses.** It accepts at most 1 MB a second in total, which slows
+down an app that logs in a loop but doesn't stop it. Check the size of the `observability_loki_data`
+volume now and then.
+
+## Send a stack's logs here
+
+Replace the stack's `x-logging` block with this one:
+
+```yaml
+x-logging: &logging
+  driver: fluentd
+  options:
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
+```
+
+Changing it recreates the stack's containers, so the app is briefly down.
+
+## When something is down
+
+- **The whole stack, or `alloy`:** apps start and run as usual, and Portainer still shows their
+  logs. Docker holds up to 8192 lines per container and sends them when `alloy` is back. Lines
+  beyond that, or from a container that stops meanwhile, are missing from Grafana.
+- **`loki` alone:** `alloy` keeps trying and holds about 10 MB in memory. After that, Docker holds
+  the lines as above.
+- **Hub:** sign in to Grafana with the local account.
+- **Grafana is missing lines:** read `alloy`'s and `loki`'s own logs in Portainer. They stay in
+  Docker.
+
+## Who can read and write
+
+- **Hub sign-in** lets in Hub admins and Webmästeriet, the same people as the website's admin
+  pages. Access is checked at sign-in, which lasts at most a day.
+- **The local account** is `csk`, with `GRAFANA_ADMIN_PASSWORD`. Grafana reads that variable only
+  the first time it starts. To change the password, run
+  `grafana cli admin reset-admin-password <new password>` in the container's console, and save the
+  same value in `.secrets/observability.env`.
+- **`GRAFANA_SECRET_KEY`** encrypts secrets saved in Grafana's own database. The stack saves none
+  there, but don't change it once someone has added a data source or an alert contact by hand.
+- **Port 24224** has no password, but listens only on the host itself, so anyone who can run
+  programs on the host can add lines.

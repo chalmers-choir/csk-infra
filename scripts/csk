@@ -62,7 +62,7 @@ def parse_env(text, filename):
 
 
 # One of these serves every environment, so staging and dev have none of their own.
-PRODUCTION_ONLY = {'logs'}
+PRODUCTION_ONLY = {'observability'}
 
 
 def templates(environment, revision=None):

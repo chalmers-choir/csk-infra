@@ -48,7 +48,7 @@ utantill base/utantill csk_utantill
 chalmers-sangkor base/chalmers-sangkor csk_sangkor
 postgres infrastructure/postgres -
 storage infrastructure/storage -
-logs infrastructure/logs -
+observability infrastructure/observability -
 "
 
 hex32() { openssl rand -hex 32; }
@@ -115,7 +115,7 @@ fill() {
       ;;
   esac
   case "$key" in
-    POSTGRES_PASSWORD | POSTGRES_APP_PASSWORD | POSTGRES_ADMIN_PASSWORD | BETTER_AUTH_SECRET | GARAGE_RPC_SECRET | S3_SECRET_ACCESS_KEY | LOGS_PASSWORD) hex32 ;;
+    POSTGRES_PASSWORD | POSTGRES_APP_PASSWORD | POSTGRES_ADMIN_PASSWORD | BETTER_AUTH_SECRET | GARAGE_RPC_SECRET | S3_SECRET_ACCESS_KEY | GRAFANA_ADMIN_PASSWORD | GRAFANA_SECRET_KEY) hex32 ;;
     GARAGE_ADMIN_TOKEN | KLOKKYLEN_COOKIE_SECRET | KLOKKYLEN_HUB_TOKEN_KEY) base64_32 ;;
     S3_ACCESS_KEY_ID) s3_key_id ;;
     VAPID_PUBLIC_KEY) printf '%s' "${new_vapid% *}" ;;
@@ -226,8 +226,8 @@ databases="${databases# }"
 
 render postgres infrastructure/postgres
 render storage infrastructure/storage
-# One logs stack takes every environment's logs.
-if [ "$environment" = production ]; then render logs infrastructure/logs; fi
+# One observability stack takes every environment's logs.
+if [ "$environment" = production ]; then render observability infrastructure/observability; fi
 
 cat <<EOF
 
