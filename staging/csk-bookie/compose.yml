@@ -10,17 +10,17 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.1@sha256:91fb5ad767c01d226e3b2eb7b9f895e5f6f66af967505774605c72d38bad2a0c
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.2@sha256:ee9a1eb0641d13fb9e95be8ecd601808d4d35baf063cb9c8b49bf771f634d328
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: staging
       # Ticket emails stay queued. To test them, remove this and set SMTP to a test inbox in Portainer.
       EMAIL_MODE: log
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.1@sha256:91fb5ad767c01d226e3b2eb7b9f895e5f6f66af967505774605c72d38bad2a0c
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.2@sha256:ee9a1eb0641d13fb9e95be8ecd601808d4d35baf063cb9c8b49bf771f634d328
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.3.1@sha256:c097a3e9b891fe244b00147cb860b932819af54af4908faeead8053eeccdd91b
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.3.2@sha256:6471aa585a42c6db45dbd8792576bea06c9cbfedab01eb16f15914b82aecca1b
     mem_limit: 128m
