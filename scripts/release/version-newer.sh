@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Succeeds if version $1 is newer than version $2 by semver precedence, so staging never moves back.
 #
-#   scripts/version-newer.sh 0.4.0-beta.1 0.3.1   # succeeds
-#   scripts/version-newer.sh 0.3.1 0.4.0-beta.1   # fails
+#   scripts/release/version-newer.sh 0.4.0-beta.1 0.3.1   # succeeds
+#   scripts/release/version-newer.sh 0.3.1 0.4.0-beta.1   # fails
 #
 # Versions are X.Y.Z with an optional -prerelease, without the v. Precedence: 0.3.1 < 0.4.0-beta.1
 # < 0.4.0-beta.2 < 0.4.0-rc.1 < 0.4.0. Equal versions are not newer.

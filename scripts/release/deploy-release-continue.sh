@@ -3,7 +3,7 @@
 set -euo pipefail
 app=$1
 file="staging/$app/compose.yml"
-version=$(scripts/pin-release.sh --current "$file" "$app")
+version=$(scripts/release/pin-release.sh --current "$file" "$app")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
 
 # Ignore unrelated edits, rollbacks and PRs without a verified deployment request.
@@ -20,6 +20,6 @@ export RELEASE_SHA
 
 # Use the digests that passed staging, then validate them against the public release.
 images=$(grep -oE 'ghcr\.io/chalmers-choir/[a-z0-9-]+:[^@[:space:]]+@sha256:[a-f0-9]{64}' "$file" | sort -u)
-CONTINUE_STAGING=true scripts/deploy-release.sh --app "$app" --version "$version" \
+CONTINUE_STAGING=true scripts/release/deploy-release.sh --app "$app" --version "$version" \
   --release-url "https://github.com/chalmers-choir/$app/releases/tag/v$version" \
   --migrations "$migrations" "${images//$'\n'/ }"

@@ -36,7 +36,7 @@ jobs:
       - id: config
         name: Select the app's webhook secret name
         run: |
-          python3 -c 'import os, sys; sys.path.insert(0, "scripts"); from dev_images import APPS; print("key=" + APPS[os.environ["APP"]].webhook)' >> "$GITHUB_OUTPUT"
+          python3 -c 'import os, sys; sys.path.insert(0, "scripts/dev"); from dev_images import APPS; print("key=" + APPS[os.environ["APP"]].webhook)' >> "$GITHUB_OUTPUT"
       - name: Check webhook configuration
         env:
           WEBHOOK: ${{ secrets[steps.config.outputs.key] }}
@@ -46,7 +46,7 @@ jobs:
         env:
           API_IMAGE: ${{ inputs.api }}
           WEB_IMAGE: ${{ inputs.web }}
-        run: python3 scripts/pin-dev.py
+        run: python3 scripts/dev/pin-dev.py
       - name: Notify Portainer
         env:
           WEBHOOK: ${{ secrets[steps.config.outputs.key] }}

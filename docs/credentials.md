@@ -7,7 +7,7 @@ Note owners and expiry dates somewhere private, not here.
 
 ## Generated secrets
 
-`scripts/generate-secrets.sh` creates these, and they never expire.
+`scripts/secrets/generate-secrets.sh` creates these, and they never expire.
 [Rotate them](environment.md#rotate-a-generated-secret) if someone who shouldn't have them might.
 
 | Secret | Stack | When you rotate it |
@@ -26,7 +26,7 @@ Note owners and expiry dates somewhere private, not here.
 The other apps and Grafana sign in through Hub, each with its own client. Create them with
 
 ```bash
-scripts/wizard-hub-clients.sh
+scripts/setup/wizard-hub-clients.sh
 ```
 
 or with `--staging` or `--dev` for those Hubs. You need to be an admin in that Hub, and to have
@@ -74,7 +74,7 @@ expires. It can't change code or merge anything.
 Create or renew it for all apps with
 
 ```bash
-scripts/wizard-infra-token.sh
+scripts/setup/wizard-infra-token.sh
 ```
 
 You need GitHub CLI and permission to change Actions secrets in the apps. The script opens GitHub's form

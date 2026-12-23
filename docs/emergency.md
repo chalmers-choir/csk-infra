@@ -75,11 +75,11 @@ gh release create "$TAG" --verify-tag --generate-notes --notes-file ../notes.md
 
 ### Deploy from this repository
 
-`request-deployment.sh` runs `scripts/deploy-release.sh`. To run that directly for a published release, from
+`request-deployment.sh` runs `scripts/release/deploy-release.sh`. To run that directly for a published release, from
 a checkout of this repository:
 
 ```bash
-scripts/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
+scripts/release/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
   --release-url https://github.com/chalmers-choir/csk-hub/releases/tag/v0.5.0 \
   "$(gh release view v0.5.0 -R chalmers-choir/csk-hub --json body -q .body |
      grep -oE 'ghcr\.io/[a-z0-9-]+/[a-z0-9-]+:[^@` ]+@sha256:[0-9a-f]{64}' | sort -u | tr '\n' ' ')"
@@ -99,10 +99,10 @@ scripts/deploy-release.sh --app csk-hub --version 0.5.0 --migrations no \
 The checks CI runs on every PR are scripts too:
 
 ```bash
-scripts/check-env.sh      # each stack.env.example lists exactly the variables its files read
-scripts/check-stacks.sh   # every Compose file valid on its own and merged, as Portainer reads them
-python3 scripts/check-secrets.py   # no plaintext secrets
-shellcheck scripts/*.sh
+scripts/validation/check-env.sh      # each stack.env.example lists exactly the variables its files read
+scripts/validation/check-stacks.sh   # every Compose file valid on its own and merged, as Portainer reads them
+python3 scripts/secrets/check-secrets.py   # no plaintext secrets
+shellcheck scripts/*/*.sh
 ```
 
 ## If GitHub itself is down

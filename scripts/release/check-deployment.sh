@@ -2,12 +2,12 @@
 # Checks that a stack serves the release its pins file names, after Portainer has deployed it. The
 # "Check deployment" workflow runs it after each deployment; run it by hand the same way.
 #
-#   scripts/check-deployment.sh <environment> <app> [--timeout <seconds>] [--print-host]
+#   scripts/release/check-deployment.sh <environment> <app> [--timeout <seconds>] [--print-host]
 #
 #   environment   production, staging or dev
 #   app           csk-hub, csk-bookie, klokkylen, utantill or chalmers-sangkor
 #
-# It reads the version <environment>/<app>/compose.yml pins (scripts/pin-release.sh --current),
+# It reads the version <environment>/<app>/compose.yml pins (scripts/release/pin-release.sh --current),
 # then polls https://<host>/api/health until it answers 200 with that version, and loads the front
 # page. Every app serves /api/health the same way: {"status":"ok","version":"<version>"} once its
 # database answers, 503 before (the application contract in chalmers-choir/.github).
@@ -55,12 +55,12 @@ case "$environment" in
 esac
 host="$(host_of)"
 if $print_host; then echo "$host"; exit 0; fi
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 if [[ "$environment" == dev ]]; then
   git -C "$root" fetch --quiet origin refs/heads/dev
-  expected="$(git -C "$root" show "FETCH_HEAD:dev/$app/compose.yml" | "$root/scripts/pin-release.sh" --current /dev/stdin "$app")"
+  expected="$(git -C "$root" show "FETCH_HEAD:dev/$app/compose.yml" | "$root/scripts/release/pin-release.sh" --current /dev/stdin "$app")"
 else
-  expected="$("$root/scripts/pin-release.sh" --current "$root/$environment/$app/compose.yml" "$app")"
+  expected="$("$root/scripts/release/pin-release.sh" --current "$root/$environment/$app/compose.yml" "$app")"
 fi
 [ -n "$expected" ] || { echo "$environment/$app/compose.yml pins no version" >&2; exit 1; }
 

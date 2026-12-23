@@ -71,7 +71,7 @@ If GitHub Actions is down, [deploy from your computer](emergency.md).
 
 ```bash
 git switch main && git pull
-scripts/check-deployment.sh staging csk-hub
+scripts/release/check-deployment.sh staging csk-hub
 ```
 
 It waits up to 20 minutes for the version in `staging/csk-hub/compose.yml`, then loads the front page.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks every stack's Compose files the way Portainer and CI read them. CI runs it on every PR.
 #
-#   scripts/check-stacks.sh
+#   scripts/validation/check-stacks.sh
 #
 # - each infrastructure/ stack is valid on its own;
 # - each app's base file merged with each of its pins files is valid, as Portainer deploys it;
@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 placeholders="$(mktemp)"
 trap 'rm -f "$placeholders"' EXIT

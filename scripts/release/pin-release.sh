@@ -2,8 +2,8 @@
 # Pins one app release's images in a pins file, after checking them. The deploy workflow runs it for
 # staging/<app>/compose.yml and production/<app>/compose.yml (docs/releases.md).
 #
-#   scripts/pin-release.sh <pins file> <app> <version> <image reference>...
-#   scripts/pin-release.sh --current <pins file> <app>    # prints the version the file pins
+#   scripts/release/pin-release.sh <pins file> <app> <version> <image reference>...
+#   scripts/release/pin-release.sh --current <pins file> <app>    # prints the version the file pins
 #
 # Each reference must be ghcr.io/<owner>/<image>:<version>@sha256:<digest>, from an allowed owner,
 # one of the app's own images, at exactly <version>, and the release must list every one of the

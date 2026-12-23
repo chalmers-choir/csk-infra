@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Writes .secrets/<stack>.env for every stack, ready for scripts/csk secrets encrypt.
 #
-#   scripts/generate-secrets.sh            production: .secrets/<stack>.env
-#   scripts/generate-secrets.sh --dev      shared dev: .secrets/<stack>-dev.env
-#   scripts/generate-secrets.sh --staging  staging: .secrets/<stack>-staging.env (docs/staging.md)
+#   scripts/secrets/generate-secrets.sh            production: .secrets/<stack>.env
+#   scripts/secrets/generate-secrets.sh --dev      shared dev: .secrets/<stack>-dev.env
+#   scripts/secrets/generate-secrets.sh --staging  staging: .secrets/<stack>-staging.env (docs/staging.md)
 #
 # Each file follows its stack's stack.env.example. A value already in .secrets/<stack>.env is kept,
 # so running it again changes nothing and never replaces a password that's in use. Empty values
@@ -24,7 +24,7 @@
 
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="$root/.secrets"
 environment=production
 suffix=""

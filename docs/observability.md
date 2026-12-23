@@ -21,15 +21,15 @@ their URLs can be presigned.
 ## Set it up
 
 1. If `.secrets/` isn't current on your machine, run `scripts/csk secrets decrypt production`.
-   Then run `scripts/generate-secrets.sh`, which generates the passwords, and
-   `scripts/wizard-hub-clients.sh`, which creates Grafana's client in production Hub. Without a
+   Then run `scripts/secrets/generate-secrets.sh`, which generates the passwords, and
+   `scripts/setup/wizard-hub-clients.sh`, which creates Grafana's client in production Hub. Without a
    client, only the local account works. Encrypt the result with
    `scripts/csk secrets encrypt production observability`, review, commit and merge
    ([secrets-cli.md](secrets-cli.md)).
 2. On the host, check that port 24224 on 127.0.0.1 is free, and how much disk and memory is.
    The containers may use up to 2 GB of memory together.
 3. **DNS:** a CNAME `grafana.chalmerssangkor.se → portainer.chs.se`.
-4. Create the stack with `scripts/wizard-portainer-stack.sh`: production, then `observability`.
+4. Create the stack with `scripts/setup/wizard-portainer-stack.sh`: production, then `observability`.
 5. **Check:** the three containers are running, and you can sign in to Grafana with Hub. Under
    **Connections → Data sources → Loki** with the local account, **Test** succeeds.
    Then search for `{stack=~".+"}` in **Explore**.

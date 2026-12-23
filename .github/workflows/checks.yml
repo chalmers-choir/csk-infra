@@ -27,11 +27,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" > "$RUNNER_TEMP/changed"
-          python3 scripts/check_scope.py < "$RUNNER_TEMP/changed" >> "$GITHUB_OUTPUT"
+          python3 scripts/validation/check_scope.py < "$RUNNER_TEMP/changed" >> "$GITHUB_OUTPUT"
 
-      - run: scripts/check-env.sh
-      - run: scripts/check-stacks.sh
-      - run: python3 scripts/check-secrets.py
+      - run: scripts/validation/check-env.sh
+      - run: scripts/validation/check-stacks.sh
+      - run: python3 scripts/secrets/check-secrets.py
 
       - uses: actions/cache@v5
         if: steps.scope.outputs.tools == 'true'
@@ -51,14 +51,14 @@ jobs:
         run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
 
       - if: steps.scope.outputs.secrets_tests == 'true'
-        run: python3 scripts/test_csk.py
+        run: python3 scripts/tests/test_csk.py
       - if: steps.scope.outputs.dev == 'true'
-        run: python3 scripts/test_dev.py
+        run: python3 scripts/tests/test_dev.py
       - if: steps.scope.outputs.release == 'true'
         run: |
-          python3 scripts/test_release.py
-          python3 scripts/test_promotion.py
+          python3 scripts/tests/test_release.py
+          python3 scripts/tests/test_promotion.py
       - if: steps.scope.outputs.shell == 'true'
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*/*.sh
       - if: steps.scope.outputs.all == 'true'
-        run: python3 scripts/test_check_scope.py
+        run: python3 scripts/tests/test_check_scope.py

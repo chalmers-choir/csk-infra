@@ -36,7 +36,7 @@ check_changes() {
 }
 
 for environment in staging production; do
-  current=$(scripts/pin-release.sh --current "$environment/$app/compose.yml" "$app")
+  current=$(scripts/release/pin-release.sh --current "$environment/$app/compose.yml" "$app")
   [[ "$version" != "$current" ]] || continue
   fetch_tag "$current"
   check_changes Migration "v$current" "$sha" -- "$path"

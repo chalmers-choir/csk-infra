@@ -32,7 +32,7 @@ any backup you have.
 Then create what is missing. The script never replaces a value that exists:
 
 ```bash
-scripts/generate-secrets.sh
+scripts/secrets/generate-secrets.sh
 ```
 
 It ends with a list of what is still empty for each stack. The comments in `stack.env.example` say where
@@ -47,9 +47,9 @@ First check that every image can be downloaded. Then create each stack with the 
 updated `main`:
 
 ```bash
-scripts/wizard-ghcr.sh
+scripts/setup/wizard-ghcr.sh
 git switch main && git pull
-scripts/wizard-portainer-stack.sh
+scripts/setup/wizard-portainer-stack.sh
 ```
 
 Choose the environment, the stack and the server, and confirm. The script reads the settings from `main`,
@@ -113,7 +113,7 @@ your own computer.
    for `TRUSTED_PROXIES` in Bookie and Klokkylen.
 2. Create the stacks `utantill`, `klokkylen`, `csk-bookie` and `chalmers-sangkor`.
 3. **Check** each one: `migrate` exited with code 0, the site opens and you can sign in.
-   `scripts/check-deployment.sh production <app>` checks the version.
+   `scripts/release/check-deployment.sh production <app>` checks the version.
 4. Try what the automatic checks don't cover:
    - **Website:** upload an image in its admin pages. The site is empty until content is imported. Point
      `chalmerssangkor.se` to the server only when it is ready to replace what is there.
