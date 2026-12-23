@@ -50,6 +50,22 @@ which the [application contract](https://github.com/chalmers-choir/.github/blob/
 describes. Other output, such as PostgreSQL's, is plain text without `level`. Docker splits lines
 over 16 KB, so a longer JSON line arrives as several pieces of text.
 
+## Dashboard
+
+**Dashboards → CSK apps** shows requests, failed requests, errors and response times for one
+environment at a time, worked out from the logs above. It also lists the slowest routes and the
+latest errors. The website doesn't log its requests, so only its errors and warnings show. Output
+without `level`, such as a crash at startup, doesn't show either: search for it in **Explore**.
+
+The dashboard is the config `apps_dashboard` in the Compose file, so it can't be saved in Grafana. To
+change it, save a copy in Grafana, edit it there and export it as JSON. Put that in `apps_dashboard`
+with the same `uid` and `title`, write every `$` as `$$`, and delete the copy. A new app also needs
+adding to the dashboard's `app` variable, colours and names.
+
+**Raise `csk.config-version` on `grafana` in the same PR.** Compose doesn't recreate a container when
+only the content of a config changes, so Grafana would keep the old dashboard. The same goes for the
+`alloy` and `loki` configs: give those services such a label the first time theirs change.
+
 ## How long logs are kept
 
 | Logs | Kept |
