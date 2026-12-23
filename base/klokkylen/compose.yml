@@ -17,6 +17,8 @@
 # migrate applies pending migrations and exits; api starts only after it succeeds. web (Caddy)
 # serves the app on plain http :8080 and proxies /api to api. Traefik terminates TLS and routes
 # PUBLIC_HOST to web; nothing publishes a host port.
+#
+# These setting names need release 0.3.0 or later. To go back further, also restore the former names.
 
 # Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
@@ -76,18 +78,18 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: *app-url
-      KLOKKYLEN_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
+      APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. klokkylen.chalmerssangkor.se}
       S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
       S3_REGION: garage
       S3_BUCKET: klokkylen
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
       # Hub sign-in uses the public host for the callback origin.
-      KLOKKYLEN_HUB_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
-      KLOKKYLEN_HUB_CLIENT_ID: ${KLOKKYLEN_HUB_CLIENT_ID:-}
-      KLOKKYLEN_HUB_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
-      KLOKKYLEN_COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
-      KLOKKYLEN_HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
+      OIDC_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
+      OIDC_CLIENT_ID: ${KLOKKYLEN_HUB_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
+      COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
+      HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
     networks: [default, database]
     depends_on:
       migrate:
