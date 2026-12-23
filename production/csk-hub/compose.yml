@@ -9,14 +9,14 @@ services:
   migrate:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.0@sha256:cc280f1c9334ab8d5d249acfb4ec220bb4c88d53178327845e8ca736712dca72
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.1@sha256:bfb461f20706f7dc2cee3fc6396dd7b382d0cdfef0bdfd7053484ed547bd5f31
   api:
     environment:
       ENVIRONMENT: production
       # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
       CHOIR_WEBSITE_URL: https://chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.0@sha256:cc280f1c9334ab8d5d249acfb4ec220bb4c88d53178327845e8ca736712dca72
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.1@sha256:bfb461f20706f7dc2cee3fc6396dd7b382d0cdfef0bdfd7053484ed547bd5f31
   web:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.7.0@sha256:85104e2d1827a0ba21e8c1a697d89b1d83dd85b7ec3f8e13a5d084b52fdd678e
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.7.1@sha256:6306e70051862391903ef3d03f7403debadfcc2554b1a2c02d6b2a0b69814476
