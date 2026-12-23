@@ -53,17 +53,28 @@ which the [application contract](https://github.com/chalmers-choir/.github/blob/
 describes. Other output, such as PostgreSQL's, is plain text without `level`. Docker splits lines
 over 16 KB, so a longer JSON line arrives as several pieces of text.
 
-## Dashboard
+## Dashboards
 
 **Dashboards → CSK apps** shows requests, failed requests, errors and response times for one
 environment at a time, worked out from the logs above. It also lists the slowest routes and the
-latest errors. The website doesn't log its requests, so only its errors and warnings show. Output
-without `level`, such as a crash at startup, doesn't show either: search for it in **Explore**.
+latest errors. Output without `level`, such as a crash at startup, doesn't show: search for it in
+**Explore**.
 
-The dashboard is the config `apps_dashboard` in the Compose file, so it can't be saved in Grafana. To
-change it, save a copy in Grafana, edit it there and export it as JSON. Put that in `apps_dashboard`
-with the same `uid` and `title`, write every `$` as `$$`, and delete the copy. A new app also needs
-adding to the dashboard's `app` variable, colours and names.
+**Dashboards → CSK health** shows whether each app is good to go in production, staging and dev, and
+which of its features work. Each app checks what its features need every 5 minutes and logs the result
+as `feature.checked`.
+
+- **Works** means that the app can reach what the feature needs, not that the whole flow works.
+- **No reports** means that the app hasn't logged a check for 11 minutes: it is down, runs a version
+  without the checks, or its logs don't arrive. If every app says so, look at this stack first.
+- The page is down when the server is. Checks from outside the server are
+  [#79](https://github.com/chalmers-choir/csk-infra/issues/79).
+
+The dashboards are the configs `apps_dashboard` and `health_dashboard` in the Compose file, so they
+can't be saved in Grafana. To change one, save a copy in Grafana, edit it there and export it as JSON.
+Put that in the config with the same `uid` and `title`, write every `$` as `$$`, and delete the copy. A
+new app also needs adding to the `app` variable, colours and names in CSK apps, and to the queries in
+CSK health.
 
 **Raise `csk.config-version` on `grafana` in the same PR.** Compose doesn't recreate a container when
 only the content of a config changes, so Grafana would keep the old dashboard. The same goes for the

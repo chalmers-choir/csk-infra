@@ -60,6 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
+      actions: write
       contents: read
       pull-requests: write
     strategy:
@@ -124,3 +125,11 @@ jobs:
             echo "[Workflow run]($RUN_URL)"
           } > comment.md
           gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body-file comment.md
+
+      - name: Deploy the same release to dev
+        if: github.event_name == 'push' && matrix.stack.environment == 'production'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ matrix.stack.app }}
+        run: gh workflow run pin-dev.yml --ref main -f "app=$APP"

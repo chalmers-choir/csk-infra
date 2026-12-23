@@ -26,7 +26,7 @@ secrets. Staging and dev never hold copies of production's data.
 | | Production | Staging | Dev |
 | --- | --- | --- | --- |
 | Purpose | real users | every release, before production | one pull request at a time |
-| Deployed by | a pull request to `main` | the release bot's pull request to `main` | a `/deploy` comment, on the `dev` branch |
+| Deployed by | a pull request to `main` | the release bot's pull request to `main` | a `/deploy` comment or a production release, on the `dev` branch |
 | Stack name | `<app>` | `<app>-staging` | `<app>-dev` |
 | CSK Hub | `portal` | `staging-portal` | `dev-portal` |
 | Bookie | `bookie` | `staging-bookie` | `dev-bookie` |
