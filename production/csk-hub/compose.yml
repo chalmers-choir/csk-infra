@@ -9,17 +9,17 @@ services:
   migrate:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.5@sha256:910d5e6bc4fb805b75063b3a0a3ff911c67dd9cc269555032e5a391f88fafa7a
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.8.0@sha256:25acc65de1195871dc9a9188b33c203d5a33ac57b90706aa2ab91e22f807f55b
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: production
       # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
       CHOIR_WEBSITE_URL: https://chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.5@sha256:910d5e6bc4fb805b75063b3a0a3ff911c67dd9cc269555032e5a391f88fafa7a
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.8.0@sha256:25acc65de1195871dc9a9188b33c203d5a33ac57b90706aa2ab91e22f807f55b
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.7.5@sha256:29e7f6b0440df2ae9df46c74ebf64e874300edc5682ec23db65c89b36ad6220d
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.8.0@sha256:32b0e8d09f30f4ce886e3750173c2303027d3dd9b936a93236d9d93d19c31066
     mem_limit: 128m
