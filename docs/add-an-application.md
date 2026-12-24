@@ -26,7 +26,7 @@ web images.
 | `scripts/secrets/generate-secrets.py` | Its addresses in staging and dev, in `preview_default`. Any new kind of generated secret, in `fill` |
 | `scripts/release/releases.py` | A line in `APPS`: its subdomain, whether it has a separate web image, and its folder with migrations if it isn't `apps/api/drizzle` |
 | `scripts/setup/wizard-infra-token.sh` | Its repository, in both lists |
-| `scripts/setup/wizard-hub-clients.sh` | Its Hub client, in `stacks` and as a `client` line, and one more in `TOTAL_STAGES` |
+| `scripts/setup/wizard-hub-clients.sh` | Its Hub client, in `stacks` and as a line in `each_client` |
 | `.github/workflows/propose-deployment.yml`, `check-deployment.yml` | Its name, in the list of apps |
 
 For dev, also add it to `scripts/dev/dev_images.py`, `.github/workflows/pin-dev.yml` and the list of files in
