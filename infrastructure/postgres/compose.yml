@@ -163,7 +163,7 @@ volumes:
 networks:
   # Created once by hand: docker network create --internal csk-database (staging:
   # csk-staging-database). Internal: containers on it reach each other but not the internet; app
-  # containers that need the internet also join their stack's default network. Each environment's
+  # containers that need the internet also join another network. Each environment's
   # server answers as csk-postgres only on its own network, so apps need no other name.
   database:
     external: true
