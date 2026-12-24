@@ -7,6 +7,7 @@ services:
         target: /dev-migrate.ts
     environment:
       ENVIRONMENT: development
+      RESET_REQUEST: "51688998897"
       # For the reset (dev/migrate.ts). This address only exists on dev's database network.
       S3_ENDPOINT: http://csk-dev-garage:3900
       S3_REGION: garage
