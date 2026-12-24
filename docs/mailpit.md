@@ -4,7 +4,7 @@ Staging and dev never send real email. [Mailpit](https://mailpit.axllent.org/) c
 it as an inbox at `https://mailpit.chalmerssangkor.se`. There is one, shared by staging and dev.
 
 ```text
-Bookie in staging or dev ─▶ mailpit ◀─ proxy (sign-in) ◀─ Traefik ◀─ browser
+Hub and Bookie in staging or dev ─▶ mailpit ◀─ proxy (sign-in) ◀─ Traefik ◀─ browser
 ```
 
 Production can't reach it, and Mailpit can't reach the internet, so nothing is passed on.
@@ -32,7 +32,7 @@ SMTP_HOST: mailpit
 SMTP_PORT: "1025"
 SMTP_USERNAME: ""
 SMTP_PASSWORD: ""
-SMTP_FROM: <app>@staging-<app>.chalmerssangkor.se
+SMTP_FROM: bookie@staging-bookie.chalmerssangkor.se
 ```
 
 The sender's address decides the mark: `staging-` or `dev-` after the `@`. For dev, the change arrives with the
