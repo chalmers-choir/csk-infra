@@ -156,7 +156,7 @@ client() {
 # each_client COMMAND runs COMMAND with the details of every app's client.
 each_client() {
   "$1" utantill "Utantill" UTANTILL_HUB_ISSUER UTANTILL_HUB_CLIENT_ID UTANTILL_HUB_CLIENT_SECRET \
-    /api/auth/callback "" "Utantill access control"
+    /api/auth/callback "Basic profile" "Utantill access control"
   "$1" klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
     /api/auth/callback "Basic profile" "Klokkylen access control"
   "$1" csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \
