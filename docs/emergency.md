@@ -65,6 +65,7 @@ gh release create "$TAG" --verify-tag --generate-notes --notes-file ../notes.md
   --migrations apps/api/drizzle --local ../csk-infra
 ```
 
+- For a [hotfix](https://github.com/chalmers-choir/.github/blob/main/docs/hotfixes.md), add `--hotfix`.
 - Add `--dry-run` first to see both changes without pushing anything.
 - It looks for migrations since the previous release, not since the version that is running. If staging or
   production is further behind, use [`deploy-release.py`](#deploy-from-this-repository) with
@@ -112,19 +113,3 @@ and the images from GitHub. With GitHub down, nothing can deploy through this pa
 running stack anyway, edit it in Portainer's web editor as a one-off, write down what you changed,
 and bring this repository in line once GitHub is back: Portainer's next poll would otherwise undo
 your edit.
-
-## Hotfix when staging is ahead
-
-Normally a fix is tested on staging. If staging already runs a newer version that isn't ready for production,
-test the fix in a temporary stack instead, and leave staging as it is.
-
-1. Create a temporary stack from the app's base file, with its own address, network, database and secrets.
-   Turn off everything that reaches people, such as email and payments.
-2. Give its database a copy that resembles production's, and deploy the fix's exact images.
-3. Check that `migrate` exits with code 0, that `/api/health` and, if the app has a web image,
-   `/build-version.txt` show the fix's version, and that the site works.
-4. Open a pull request that puts the same images in `production/<app>/compose.yml`. Write down what you
-   checked, and have someone review it.
-5. Merge it, wait for *Check deployment*, and remove the temporary stack with its data.
-
-If you can't isolate or check it properly, stop and release the fix in a newer version instead.

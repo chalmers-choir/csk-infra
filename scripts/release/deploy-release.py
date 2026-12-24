@@ -12,6 +12,9 @@ staging pull request is merged unless it needs a review. It all happens in a tem
 origin/main, never in your checkout. --dry-run makes both changes there and prints them, without
 pushing or opening anything.
 
+With --hotfix, for a release from a branch such as release/0.8, a newer version on staging stays there
+and the release goes on to production without it.
+
 With --continue-staging, which only "Check deployment" uses, it proposes production for the release
 that a reviewed staging pull request just deployed.
 
@@ -32,6 +35,7 @@ from releases import APPS, IMAGE, STABLE, VERSION, newer, pin, pinned_version
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_EXAMPLES = ['.env.example', 'deploy/.env.example', 'deploy/stack.env.example']
+HOTFIX = 'CSK-Hotfix: true'
 IN_ACTIONS = os.environ.get('GITHUB_ACTIONS') == 'true'
 SERVER = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
 
@@ -53,7 +57,7 @@ def notice(text):
     print(f'::notice::{text}' if IN_ACTIONS else f'▸ {text}')
 
 
-def verify_release(app, version, sha, url, images, work):
+def verify_release(app, version, sha, url, images, work, environments):
     """Check an automatic release against what the app published, and return the reasons to review it."""
     def verify(ok, message):
         if not ok:
@@ -86,7 +90,7 @@ def verify_release(app, version, sha, url, images, work):
         verify(git('rev-parse', f'v{version}^{{commit}}') == sha, "the tag isn't on that commit")
         verify(git('show', f'{sha}:VERSION') == version, 'VERSION names another version')
         # Compare with production too. The previous published version may never have deployed.
-        for environment in ('staging', 'production'):
+        for environment in environments:
             current = pinned_version(app, (work / environment / app.name / 'compose.yml').read_text())
             if current == version:
                 continue
@@ -116,10 +120,16 @@ class Deployment:
         self.url, self.migrations, self.dry_run = args.release_url, args.migrations, args.dry_run
         self.continuing = args.continue_staging
         self.sha = args.sha
+        self.hotfix = args.hotfix
         self.work = work
         self.branches = []
         self.reasons = []  # why a person must merge
         self.stable = bool(STABLE.fullmatch(self.version))
+        staging = self.file('staging')
+        self.staging_version = pinned_version(self.app, staging.read_text()) if staging.is_file() else None
+        # A hotfix passes a newer version on staging, which it can't be tried on.
+        self.passes_staging = bool(self.hotfix and self.staging_version
+                                   and newer(self.staging_version, self.version))
         self.repo = os.environ.get('GITHUB_REPOSITORY') or run(
             'gh', 'repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner')
         self.policy = f'[deployment policy]({SERVER}/{self.repo}/blob/main/docs/deployment-policy.md)'
@@ -167,7 +177,11 @@ class Deployment:
     def commit(self, branch, title):
         self.git('switch', '-q', '-C', branch)
         self.branches.append(branch)
-        self.git('commit', '-qam', title, '-m', f'Release: {self.url}')
+        self.git('commit', '-qam', title, '-m', f'Release: {self.url}' + self.trailer())
+
+    def trailer(self):
+        """Tells the workflows to leave dev alone, and Check deployment that a staging release is a hotfix."""
+        return f'\n\n{HOTFIX}' if self.hotfix else ''
 
     def back_to_main(self):
         self.git('fetch', '-q', 'origin', 'main')
@@ -205,7 +219,7 @@ class Deployment:
                 raise SystemExit(f'Timed out waiting for stacks on {head}')
             time.sleep(5)
         self.guard()
-        body = f'Release: {self.url}' + ('\n\nCSK-Verify: inline' if self.sha else '')
+        body = f'Release: {self.url}' + ('\n\nCSK-Verify: inline' if self.sha else '') + self.trailer()
         # From the worktree, where the branch is checked out.
         subprocess.run(['gh', 'pr', 'merge', branch, '-R', self.repo, '--match-head-commit', head, '--squash',
                         '--delete-branch', '--body', body], cwd=self.work, check=True)
@@ -229,7 +243,7 @@ class Deployment:
         if not file.is_file():
             notice(f'{name} has no staging stack ({relative}) yet; skipping staging.')
             return True
-        current = pinned_version(self.app, file.read_text())
+        current = self.staging_version
         if not newer(self.version, current):
             notice(f"Staging runs {name} {current}; {self.version} isn't newer, so staging stays.")
             return True
@@ -282,6 +296,8 @@ class Deployment:
         }.get(self.migrations, 'Unknown: check the release notes.')
         return '\n'.join([
             f'Deploys [{self.app.name} {self.version}]({self.url}). {self.opened}',
+            *([f'**Hotfix.** Staging keeps {self.staging_version}, so this version has not been tried there.']
+              if self.passes_staging else []),
             '', '```diff', diff, '```', '',
             *(self.review_instructions('production') or [f'- **Migrations:** {migrations}']),
             f'- **Variables:** {self.variables(deployed)}',
@@ -305,6 +321,8 @@ class Deployment:
             return
         if self.version == deployed:
             raise SystemExit('Conflicting production digest')
+        if self.passes_staging and self.version.split('.')[:2] != deployed.split('.')[:2]:
+            raise SystemExit(f'Refusing the hotfix: production runs {deployed}, which it is not a fix for')
         branch, title = f'deploy/{name}-{self.version}', f'Deploy {name} {self.version}'
         body = self.production_body(deployed)
         if self.dry_run:
@@ -329,7 +347,8 @@ class Deployment:
             notice('Production PR ready for manual review.')
         elif self.sha and name in os.environ.get('ENABLED_APPS', '').split():
             self.guard()
-            self.verify_live('staging')
+            if not self.passes_staging:
+                self.verify_live('staging')
             self.merge_checked(branch)
             self.back_to_main()
             self.verify_live('production')
@@ -346,11 +365,12 @@ class Deployment:
         if self.migrations != 'no':
             self.reasons.append(f'- Release migration status: {self.migrations}.')
         if self.sha:
-            self.reasons += verify_release(self.app, self.version, self.sha, self.url, self.images, self.work)
+            self.reasons += verify_release(self.app, self.version, self.sha, self.url, self.images, self.work,
+                                           ['production'] if self.passes_staging else ['staging', 'production'])
         self.check_freeze()
         if not self.staging():
             return
-        if self.sha and not self.dry_run:
+        if self.sha and not self.dry_run and not self.passes_staging:
             self.verify_live('staging')
         if self.stable:
             self.production()
@@ -379,6 +399,7 @@ def staging_request(app):
     # The digests that passed staging. They are validated against the public release later.
     images = sorted({match[0] for match in IMAGE.finditer(compose)})
     return dict(version=version, sha=sha, migrations=migrations, images=images,
+                hotfix=HOTFIX in run('git', 'log', '-1', '--format=%B', commit),
                 release_url=f'https://github.com/{app.repo}/releases/tag/v{version}')
 
 
@@ -389,6 +410,7 @@ def parse():
     parser.add_argument('--release-url', metavar='URL')
     parser.add_argument('--migrations', choices=['yes', 'no', 'unknown'], default='unknown')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--hotfix', action='store_true', help='let a newer version stay on staging')
     parser.add_argument('--continue-staging', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('images', nargs='*', metavar='image',
                         help='ghcr.io/chalmers-choir/<image>:<version>@sha256:<digest>, for each of the app\'s images')

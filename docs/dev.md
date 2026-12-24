@@ -27,6 +27,8 @@ When a release has been deployed and checked in production, *Update shared dev* 
 replaces any pull request that was on the site. Comment `/deploy` again to put the pull request back. If a
 release needs a new required setting, [add it to dev](#change-its-settings) too.
 
+[Hotfixes](releases.md#hotfixes) are not deployed here.
+
 If it fails, production is not affected. The production pull request gets a comment with ❌.
 
 To deploy production's release by hand, run *Update shared dev* on `main` with only the app chosen.
