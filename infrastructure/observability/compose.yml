@@ -106,8 +106,6 @@ services:
         target: /etc/grafana/provisioning/alerting/csk.yaml
       - source: apps_dashboard
         target: /etc/grafana/dashboards/apps.json
-      - source: health_dashboard
-        target: /etc/grafana/dashboards/health.json
     volumes:
       - grafana_data:/var/lib/grafana
     networks:
@@ -312,12 +310,12 @@ configs:
       apiVersion: 1
       groups:
         - orgId: 1
-          name: CSK health
+          name: CSK production
           folder: CSK
           interval: 1m
           rules:
             # 1 for a feature whose latest check failed. Checks that wait for the domain count as working,
-            # as in the dashboard "CSK health".
+            # as in CSK Ops.
             - uid: csk-feature-fails
               title: Feature fails
               condition: failing
@@ -337,9 +335,8 @@ configs:
                     expr: >-
                       last_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
                       |= "feature.checked" | json msg, feature, state, reason | msg="feature.checked"
-                      | label_format app=`{{if eq .stack "csk-hub"}}Hub{{else if eq .stack "csk-bookie"}}Bookie{{else if eq .stack "chalmers-sangkor"}}Website{{else if eq .stack "klokkylen"}}Klokkylen{{else}}Utantill{{end}}`
-                      | label_format value=`{{if ne .state "failed"}}0{{else if and (hasPrefix "http_4" .reason) (or (and (eq .app "Website") (eq .feature "public-address")) (and (eq .app "Bookie") (eq .feature "website")))}}0{{else}}1{{end}}`
-                      | unwrap value [11m]) by (app, feature)
+                      | label_format value=`{{if ne .state "failed"}}0{{else if and (hasPrefix "http_4" .reason) (or (and (eq .stack "chalmers-sangkor") (eq .feature "public-address")) (and (eq .stack "csk-bookie") (eq .feature "website")))}}0{{else}}1{{end}}`
+                      | unwrap value [11m]) by (stack, feature)
                 - refId: failing
                   datasourceUid: __expr__
                   model:
@@ -363,14 +360,13 @@ configs:
                     refId: reports
                     queryType: instant
                     expr: >-
-                      sum by (app) (count_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
-                      |= "feature.checked"
-                      | label_format app=`{{if eq .stack "csk-hub"}}Hub{{else if eq .stack "csk-bookie"}}Bookie{{else if eq .stack "chalmers-sangkor"}}Website{{else if eq .stack "klokkylen"}}Klokkylen{{else}}Utantill{{end}}` [11m]))
-                      or label_replace(vector(0), "app", "Hub", "", "")
-                      or label_replace(vector(0), "app", "Bookie", "", "")
-                      or label_replace(vector(0), "app", "Website", "", "")
-                      or label_replace(vector(0), "app", "Klokkylen", "", "")
-                      or label_replace(vector(0), "app", "Utantill", "", "")
+                      sum by (stack) (count_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
+                      |= "feature.checked" [11m]))
+                      or label_replace(vector(0), "stack", "csk-hub", "", "")
+                      or label_replace(vector(0), "stack", "csk-bookie", "", "")
+                      or label_replace(vector(0), "stack", "chalmers-sangkor", "", "")
+                      or label_replace(vector(0), "stack", "klokkylen", "", "")
+                      or label_replace(vector(0), "stack", "utantill", "", "")
                 - refId: silent
                   datasourceUid: __expr__
                   model:
@@ -403,10 +399,18 @@ configs:
         - orgId: 1
           name: csk
           template: |
+            {{ define "csk.app" -}}
+            {{ if eq .Labels.stack "csk-hub" }}Hub
+            {{- else if eq .Labels.stack "csk-bookie" }}Bookie
+            {{- else if eq .Labels.stack "chalmers-sangkor" }}Website
+            {{- else if eq .Labels.stack "klokkylen" }}Klokkylen
+            {{- else }}Utantill{{ end }}
+            {{- end }}
             {{ define "csk.problem" -}}
             {{ if eq .Labels.alertname "DatasourceError" }}reading the logs
-            {{- else if .Labels.feature }}{{ reReplaceAll "-" " " .Labels.feature }} in {{ .Labels.app }}
-            {{- else }}{{ with .Labels.app }}no reports from {{ . }}{{ else }}{{ .Labels.alertname }}{{ end }}{{ end }}
+            {{- else if .Labels.feature }}{{ reReplaceAll "-" " " .Labels.feature }} in {{ template "csk.app" . }}
+            {{- else if .Labels.stack }}no reports from {{ template "csk.app" . }}
+            {{- else }}{{ .Labels.alertname }}{{ end }}
             {{- end }}
             {{ define "csk.subject" -}}
             {{ if .Alerts.Firing }}Problem in production: {{ template "csk.problem" index .Alerts.Firing 0 }}
@@ -416,14 +420,15 @@ configs:
             {{ define "csk.message" -}}
             {{ if .Alerts.Firing }}Problems:
             {{ range .Alerts.Firing }}- {{ template "csk.problem" . }} (alert started {{ .StartsAt | tz "Europe/Stockholm" | date "2 Jan 15:04" }})
-            {{ end }}
+            {{ if .Labels.stack }}  https://ops.chalmerssangkor.se/{{ .Labels.stack }}#{{ .Labels.environment }}
+            {{ end }}{{ end }}
             {{ end }}
             {{- if .Alerts.Resolved }}Working again:
-            {{ range .Alerts.Resolved }}- {{ if or .Labels.feature (not .Labels.app) }}{{ template "csk.problem" . }}{{ else }}reports from {{ .Labels.app }}{{ end }}
+            {{ range .Alerts.Resolved }}- {{ if or .Labels.feature (not .Labels.stack) }}{{ template "csk.problem" . }}{{ else }}reports from {{ template "csk.app" . }}{{ end }}
             {{ end }}
             {{ end }}
             {{- if .Alerts.Firing }}"No reports" means that the app is down, or that its logs don't arrive.
-            {{ end }}See {{ .ExternalURL }}d/csk-health
+            {{ end }}
             {{- end }}
   # The dashboard "CSK apps". docs/observability.md says how to change it. $$ is a literal dollar.
   apps_dashboard:
@@ -1074,155 +1079,6 @@ configs:
                 "expr": "{environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\", level=~\"warn|error|fatal\"} | json | line_format \"{{.service}}  {{.msg}}  {{.err_type}} {{.err_message}}\"",
                 "queryType": "range",
                 "legendFormat": "",
-                "maxLines": 200
-              }
-            ],
-            "fieldConfig": {"defaults": {}, "overrides": []},
-            "options": {
-              "showTime": true,
-              "wrapLogMessage": true,
-              "enableLogDetails": true,
-              "sortOrder": "Descending",
-              "dedupStrategy": "none"
-            }
-          }
-        ]
-      }
-  health_dashboard:
-    content: |
-      {
-        "uid": "csk-health",
-        "title": "CSK health",
-        "tags": ["csk"],
-        "schemaVersion": 41,
-        "editable": false,
-        "refresh": "1m",
-        "timezone": "browser",
-        "time": {"from": "now-24h", "to": "now"},
-        "panels": [
-          {
-            "id": 1,
-            "type": "table",
-            "title": "Good to go?",
-            "description": "The latest checks each app made of its own features. No reports: the app hasn't reported for 11 minutes, so it or the log collection is down. Waits for the domain: it works when chalmerssangkor.se points to the new website.",
-            "datasource": {"type": "loki", "uid": "loki"},
-            "gridPos": {"x": 0, "y": 0, "w": 24, "h": 8},
-            "targets": [
-              {
-                "refId": "A",
-                "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "min by (app, environment) (last_over_time({stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format value=`{{if ne .state \"failed\"}}3{{else if and (eq .environment \"production\") (hasPrefix \"http_4\" .reason) (or (and (eq .app \"Website\") (eq .feature \"public-address\")) (and (eq .app \"Bookie\") (eq .feature \"website\")))}}2.5{{else if eq .feature \"database\"}}1{{else}}2{{end}}` | unwrap value [11m]) by (app, environment, feature)) or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Hub\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Bookie\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Website\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Klokkylen\", \"\", \"\"), \"environment\", \"development\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"production\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"staging\", \"\", \"\") or label_replace(label_replace(vector(0), \"app\", \"Utantill\", \"\", \"\"), \"environment\", \"development\", \"\", \"\")",
-                "queryType": "instant"
-              }
-            ],
-            "transformations": [
-              {"id": "labelsToFields", "options": {"mode": "columns"}},
-              {"id": "merge", "options": {}},
-              {
-                "id": "groupingToMatrix",
-                "options": {"columnField": "environment", "rowField": "app", "valueField": "Value #A", "emptyValue": "null"}
-              },
-              {
-                "id": "organize",
-                "options": {
-                  "indexByName": {"app\\environment": 0, "production": 1, "staging": 2, "development": 3},
-                  "renameByName": {"app\\environment": "App", "production": "Production", "staging": "Staging", "development": "Dev"}
-                }
-              }
-            ],
-            "fieldConfig": {
-              "defaults": {
-                "noValue": "–",
-                "custom": {"align": "left", "minWidth": 150},
-                "thresholds": {"mode": "absolute", "steps": [{"color": "transparent", "value": null}]},
-                "mappings": [
-                  {
-                    "type": "value",
-                    "options": {"3": {"text": "Good", "color": "green", "index": 0}, "2.5": {"text": "Waits for the domain", "color": "blue", "index": 1}, "2": {"text": "Some features fail", "color": "orange", "index": 2}, "1": {"text": "Database fails", "color": "red", "index": 3}, "0": {"text": "No reports", "color": "red", "index": 4}}
-                  }
-                ]
-              },
-              "overrides": [
-                {
-                  "matcher": {"id": "byRegexp", "options": "Production|Staging|Dev"},
-                  "properties": [{"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}}]
-                },
-                {
-                  "matcher": {"id": "byName", "options": "App"},
-                  "properties": [{"id": "custom.minWidth", "value": 100}]
-                }
-              ]
-            },
-            "options": {"showHeader": true, "cellHeight": "sm", "frozenColumns": {"left": 1}}
-          },
-          {
-            "id": 2,
-            "type": "table",
-            "title": "Features",
-            "description": "Works: the app can reach what the feature needs. Turned off: the feature isn't configured in that environment. Waits for the domain: it works when chalmerssangkor.se points to the new website.",
-            "datasource": {"type": "loki", "uid": "loki"},
-            "gridPos": {"x": 0, "y": 8, "w": 24, "h": 26},
-            "targets": [
-              {
-                "refId": "A",
-                "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "last_over_time({stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format name=`{{.app}} · {{Replace .feature \"-\" \" \" -1}}`, value=`{{if eq .state \"ok\"}}3{{else if eq .state \"off\"}}2{{else if and (eq .environment \"production\") (hasPrefix \"http_4\" .reason) (or (and (eq .app \"Website\") (eq .feature \"public-address\")) (and (eq .app \"Bookie\") (eq .feature \"website\")))}}1.5{{else}}1{{end}}` | unwrap value [11m]) by (name, environment)",
-                "queryType": "instant"
-              }
-            ],
-            "transformations": [
-              {"id": "labelsToFields", "options": {"mode": "columns"}},
-              {"id": "merge", "options": {}},
-              {
-                "id": "groupingToMatrix",
-                "options": {"columnField": "environment", "rowField": "name", "valueField": "Value #A", "emptyValue": "null"}
-              },
-              {
-                "id": "organize",
-                "options": {
-                  "indexByName": {"name\\environment": 0, "production": 1, "staging": 2, "development": 3},
-                  "renameByName": {"name\\environment": "Feature", "production": "Production", "staging": "Staging", "development": "Dev"}
-                }
-              }
-            ],
-            "fieldConfig": {
-              "defaults": {
-                "noValue": "–",
-                "custom": {"align": "left", "minWidth": 150},
-                "thresholds": {"mode": "absolute", "steps": [{"color": "transparent", "value": null}]},
-                "mappings": [
-                  {
-                    "type": "value",
-                    "options": {"3": {"text": "Works", "color": "green", "index": 0}, "2": {"text": "Turned off", "color": "#8e8e8e", "index": 1}, "1.5": {"text": "Waits for the domain", "color": "blue", "index": 2}, "1": {"text": "Fails", "color": "red", "index": 3}}
-                  }
-                ]
-              },
-              "overrides": [
-                {
-                  "matcher": {"id": "byRegexp", "options": "Production|Staging|Dev"},
-                  "properties": [{"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}}]
-                },
-                {
-                  "matcher": {"id": "byName", "options": "Feature"},
-                  "properties": [{"id": "custom.minWidth", "value": 210}]
-                }
-              ]
-            },
-            "options": {"showHeader": true, "cellHeight": "sm", "frozenColumns": {"left": 1}}
-          },
-          {
-            "id": 3,
-            "type": "logs",
-            "title": "Failed checks",
-            "description": "Every failed check in the chosen time, with its reason. Checks run every 5 minutes. Those that wait for the domain are left out.",
-            "datasource": {"type": "loki", "uid": "loki"},
-            "gridPos": {"x": 0, "y": 34, "w": 24, "h": 10},
-            "targets": [
-              {
-                "refId": "A",
-                "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "{stack=~\"(csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill)(-staging|-dev)?\"} |= \"feature.checked\" | json msg, feature, state, reason | msg=\"feature.checked\" | state=\"failed\" | label_format app=`{{if hasPrefix \"csk-hub\" .stack}}Hub{{else if hasPrefix \"csk-bookie\" .stack}}Bookie{{else if hasPrefix \"chalmers-sangkor\" .stack}}Website{{else if hasPrefix \"klokkylen\" .stack}}Klokkylen{{else if hasPrefix \"utantill\" .stack}}Utantill{{end}}` | label_format waits=`{{if and (eq .environment \"production\") (hasPrefix \"http_4\" .reason) (or (and (eq .app \"Website\") (eq .feature \"public-address\")) (and (eq .app \"Bookie\") (eq .feature \"website\")))}}yes{{end}}` | waits!=\"yes\" | line_format \"{{.app}}  {{.environment}}  {{.feature}}  {{.reason}}\"",
-                "queryType": "range",
                 "maxLines": 200
               }
             ],

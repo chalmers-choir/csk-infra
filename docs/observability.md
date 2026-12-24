@@ -58,7 +58,7 @@ over 16 KB, so a longer JSON line arrives as several pieces of text.
 - **Every request**, once, when it is finished: the method, route pattern, status, time taken and request
   ID, about 250 bytes. Never the full URL, who made the request or what it contained.
 - **Not logged:** successful health checks, and live update streams.
-- **Besides requests:** what each app's [feature checks](#dashboards) found, warnings, errors and audit events.
+- **Besides requests:** what each app's [feature checks](#health) found, warnings, errors and audit events.
 
 The [application contract](https://github.com/chalmers-choir/.github/blob/main/docs/application-contract.md#logging)
 sets these rules. In December 2026, before the apps had real users, all of it was about 3 MB a day. At
@@ -121,6 +121,20 @@ Rules for agents:
 - The logs don't show exit codes, restarts or a container that never started. Ask a maintainer to look in
   Portainer.
 
+## Health
+
+Whether each app and its features work is shown in [CSK Ops](https://ops.chalmerssangkor.se), not in Grafana.
+Each app checks what its features need every 5 minutes and logs the result as `feature.checked`, which
+CSK Ops and [the alerts](#alerts) read. If CSK Ops is down, search for the failed checks here:
+
+```text
+{environment="production"} |= "feature.checked" | json | state="failed"
+```
+
+Two checks in production fail until `chalmerssangkor.se` points to the new website: `public-address` in the
+website, and `website` in Bookie. When it does, remove the exception for them from the rule
+`csk-feature-fails` in the Compose file, or it hides the same error later. CSK Ops has one of its own.
+
 ## Dashboards
 
 **Dashboards → CSK apps** shows requests, failed requests, errors and response times for one
@@ -131,25 +145,10 @@ latest errors. Output without `level`, such as a crash at startup, doesn't show:
 An app that nobody uses shows no requests. The numbers for requests and response times leave out
 [the apps' own checks](#traffic-when-nobody-uses-the-apps), except in **Slowest routes**.
 
-**Dashboards → CSK health** shows whether each app is good to go in production, staging and dev, and
-which of its features work. Each app checks what its features need every 5 minutes and logs the result
-as `feature.checked`.
-
-- **Works** means that the app can reach what the feature needs, not that the whole flow works.
-- **No reports** means that the app hasn't logged a check for 11 minutes: it is down, runs a version
-  without the checks, or its logs don't arrive. If every app says so, look at this stack first.
-- **Waits for the domain** marks the two checks in production that need `chalmerssangkor.se` to point to
-  the new website, while the old one answers there with an error (4xx). Remove the exception from the
-  three queries, and from the rule `csk-feature-fails` in [the alerts](#alerts), when the domain has
-  moved, or it hides the same error later.
-- The page is down when the server is. Checks from outside the server are
-  [#79](https://github.com/chalmers-choir/csk-infra/issues/79).
-
-The dashboards are the configs `apps_dashboard` and `health_dashboard` in the Compose file, so they
-can't be saved in Grafana. To change one, save a copy in Grafana, edit it there and export it as JSON.
-Put that in the config with the same `uid` and `title`, write every `$` as `$$`, and delete the copy. A
-new app also needs adding to the `app` variable, colours and names in CSK apps, and to the queries in
-CSK health and [the alerts](#alerts).
+The dashboard is the config `apps_dashboard` in the Compose file, so it can't be saved in Grafana. To
+change it, save a copy in Grafana, edit it there and export it as JSON. Put that in the config with the
+same `uid` and `title`, write every `$` as `$$`, and delete the copy. A new app also needs adding to the
+`app` variable, colours and names there, and to the queries in [the alerts](#alerts).
 
 **Raise `csk.config-version` on `grafana` in the same PR.** Compose doesn't recreate a container when
 only the content of a config changes, so Grafana would keep the old dashboard. The same goes for the
@@ -169,8 +168,8 @@ Grafana sends an email to [the webmaster and the people you add](#add-or-remove-
 
 What breaks at the same time comes in one email, such as Hub and the sign-in of every app. Another one
 says when it works again, and a reminder comes once a day until then. Short failures, such as during a
-deployment, send nothing. The two checks that wait for the domain don't count. For the reason of a
-failure, open **Dashboards → CSK health**.
+deployment, send nothing. The two checks that [wait for the domain](#health) don't count. That section also
+says how to find the reason of a failure.
 
 **No email doesn't prove that everything works.** Nothing is sent when the server, Grafana or the email
 account is down. Checks from outside the server are
