@@ -78,8 +78,7 @@ client() {
   secret="$(value "$ENV_FILE" "$secret_var")"
   if [ -n "$id" ] && [ -n "$secret" ] && [ "$(value "$ENV_FILE" "$issuer_var")" = "$issuer" ]; then
     say "$name already has a client in $ENV_FILE."
-    open_url "$admin_url"
-    step "Find $name and compare its client ID with ${BOLD}$id${RESET}."
+    step "In Hub's OIDC clients page ($admin_url), find $name and compare its client ID with ${BOLD}$id${RESET}."
     step "Check that it is enabled and has redirect URL ${BOLD}$callback${RESET}."
     step "Open Edit client: sign-in should be on."
     if [ -n "$api_resource" ]; then step "API resources: only ${BOLD}$api_resource${RESET} should be ticked."
