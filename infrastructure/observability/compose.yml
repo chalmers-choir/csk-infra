@@ -100,7 +100,7 @@ services:
       - traefik_proxy
     labels:
       # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
-      - csk.config-version=4
+      - csk.config-version=5
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -341,14 +341,14 @@ configs:
             "id": 1,
             "type": "stat",
             "title": "Requests",
-            "description": "Requests the apps answered. Successful health checks and live update streams are not logged. A visit to the website can count as several, since it also fetches the pages that visible links lead to.",
+            "description": "Requests the apps answered. The apps' checks of Hub and Bookie every 5 minutes are left out, and with them Hub's other successful GET requests under /api/auth. Successful health checks and live update streams are not logged. A visit to the website can count as several, since it also fetches the pages that visible links lead to.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "sum(count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" [$$__range]))",
+                "expr": "sum(count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | stack!~\"csk-hub.*\" or method!=\"GET\" or route!=\"/api/auth/*\" or status!=200 | stack!~\"csk-bookie.*\" or method!=\"GET\" or route!=\"/api/website/concerts\" or status!=200 [$$__range]))",
                 "queryType": "instant",
                 "legendFormat": ""
               }
@@ -425,14 +425,14 @@ configs:
             "id": 4,
             "type": "stat",
             "title": "Response time (95%)",
-            "description": "95% of the requests were answered within this time.",
+            "description": "95% of the requests were answered within this time. Leaves out the same checks as Requests.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | unwrap durationMs | __error__=\"\" [$$__range]) by ()",
+                "expr": "quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | stack!~\"csk-hub.*\" or method!=\"GET\" or route!=\"/api/auth/*\" or status!=200 | stack!~\"csk-bookie.*\" or method!=\"GET\" or route!=\"/api/website/concerts\" or status!=200 | unwrap durationMs | __error__=\"\" [$$__range]) by ()",
                 "queryType": "instant",
                 "legendFormat": ""
               }
@@ -452,14 +452,14 @@ configs:
             "id": 5,
             "type": "timeseries",
             "title": "Requests",
-            "description": "Answered requests in each interval.",
+            "description": "Answered requests in each interval, without the apps' own checks. An app that nobody uses shows nothing.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "sum by (stack) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" [$$__auto]))",
+                "expr": "sum by (stack) (count_over_time({environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | stack!~\"csk-hub.*\" or method!=\"GET\" or route!=\"/api/auth/*\" or status!=200 | stack!~\"csk-bookie.*\" or method!=\"GET\" or route!=\"/api/website/concerts\" or status!=200 [$$__auto]))",
                 "queryType": "range",
                 "legendFormat": "{{stack}}"
               }
@@ -525,14 +525,14 @@ configs:
             "id": 6,
             "type": "timeseries",
             "title": "Response time (95%)",
-            "description": "95% of an app's requests in each interval were answered within this time.",
+            "description": "95% of an app's requests in each interval were answered within this time. Leaves out the same checks as Requests.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
             "targets": [
               {
                 "refId": "A",
                 "datasource": {"type": "loki", "uid": "loki"},
-                "expr": "quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | unwrap durationMs | __error__=\"\" [$$__auto]) by (stack)",
+                "expr": "quantile_over_time(0.95, {environment=\"$$environment\", stack=~\"($$app)(-staging|-dev)?\"} |= \"request.completed\" | json msg, method, route, status, durationMs | msg=\"request.completed\" | stack!~\"csk-hub.*\" or method!=\"GET\" or route!=\"/api/auth/*\" or status!=200 | stack!~\"csk-bookie.*\" or method!=\"GET\" or route!=\"/api/website/concerts\" or status!=200 | unwrap durationMs | __error__=\"\" [$$__auto]) by (stack)",
                 "queryType": "range",
                 "legendFormat": "{{stack}}"
               }
@@ -738,7 +738,7 @@ configs:
             "id": 9,
             "type": "table",
             "title": "Slowest routes",
-            "description": "The 50 routes with the highest 95% response time. A route with few requests can be high by chance.",
+            "description": "The 50 routes with the highest 95% response time. A route with few requests can be high by chance. Includes the apps' own checks: /api/auth/* in Hub and /api/website/concerts in Bookie.",
             "datasource": {"type": "loki", "uid": "loki"},
             "gridPos": {"x": 0, "y": 20, "w": 14, "h": 10},
             "targets": [
