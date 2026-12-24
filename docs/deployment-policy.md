@@ -19,7 +19,7 @@ comments. If it isn't known whether there are migrations, the pull request waits
 - The version, commit and images match the app's public release, and the images are the app's own.
 - `stacks`, the check on every pull request here, has passed on the latest `main`.
 - Staging runs exactly the version that is proposed for production, answers on `/api/health` with it and
-  loads its front page.
+  loads its front page. Only a [hotfix](#a-fix-while-staging-is-ahead) can skip this.
 - A version never replaces a newer one. To go back, [roll back](releases.md#roll-back).
 
 One release per app is deployed at a time. If `main` changes during a deployment, it stops and can be
@@ -43,8 +43,13 @@ in a pull request to continue, and rerun what failed.
 ## A fix while staging is ahead
 
 If staging already runs a newer version than the fix, the bot can't test the fix there. Prefer to include
-it in a newer release. If it can't wait, follow
-[the emergency guide](emergency.md#hotfix-when-staging-is-ahead).
+it in a newer release. If it can't wait,
+[release a hotfix](https://github.com/chalmers-choir/.github/blob/main/docs/hotfixes.md), which may pass
+staging. The rules above still apply, except that:
+
+- Staging is neither changed nor checked, and migrations and settings are compared with production only.
+- The hotfix must have the same first two numbers as the version in production.
+- Dev isn't updated.
 
 ## Who can deploy
 
