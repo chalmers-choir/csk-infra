@@ -7,8 +7,8 @@ Without an option it writes production's files. --staging and --dev write <stack
 Each file follows its stack's stack.env.example. A value already in the file is kept, so running it
 again changes nothing and never replaces a password that's in use. Empty values are filled in:
   - Random secrets (database passwords, auth secrets, storage keys, Hub's VAPID pair) are generated.
-  - PostgreSQL's DATABASES and storage's STORAGE_BUCKETS are always rebuilt from the apps' files, so
-    that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
+  - PostgreSQL's DATABASES and BROWSER_* and storage's STORAGE_BUCKETS are always rebuilt from the
+    other files, so that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
   - What comes from elsewhere (Hub clients, Mollie, SMTP) is left empty and listed.
 Variables that are no longer in the example are dropped. The previous file is kept as a .bak.
 
@@ -42,7 +42,10 @@ APPS = {
     'chalmers-sangkor': 'csk_sangkor',
 }
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
-       'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY'}
+       'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY',
+       'BROWSER_PASSWORD'}
+# 32 characters, because oauth2-proxy uses the text itself as a 32-byte key.
+HEX16 = {'GATEWAY_PASSWORD', 'GATEWAY_COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
 
 
@@ -112,6 +115,7 @@ class Environment:
             'S3_ENDPOINT': f'https://{env}-s3.{DOMAIN}',
         }.get(key) or {
             ('storage', 'S3_HOST'): f'{env}-s3.{DOMAIN}',
+            ('drizzle-gateway', 'GATEWAY_HOST'): f'{env}-db.{DOMAIN}',
             ('postgres', 'POSTGRES_VOLUME'): f'csk-{env}-postgres-data',
             ('chalmers-sangkor', 'BOOKIE_URL'): f"https://{hosts['csk-bookie']}.{DOMAIN}",
             ('csk-bookie', 'CHOIR_WEBSITE_URL'): f'https://{env}.{DOMAIN}',
@@ -128,6 +132,8 @@ class Environment:
             return secrets.token_hex(8)
         if key in HEX:
             return secrets.token_hex(32)
+        if key in HEX16:
+            return secrets.token_hex(16)
         if key in BASE64:
             return base64.b64encode(secrets.token_bytes(32)).decode()
         return {'S3_ACCESS_KEY_ID': 'GK' + secrets.token_hex(12),
@@ -202,7 +208,12 @@ def main():
         databases.append(','.join([database, passwords[0], *filter(None, passwords[1:])]))
         buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', ''),
                                  'https://' + values.get('PUBLIC_HOST', '')]))
-    env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
+    if name != 'dev':  # dev has no database page
+        env.render('drizzle-gateway', 'infrastructure')
+    env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets),
+                   # The database page's role: the same password as in its own stack, and edits only in staging.
+                   'BROWSER_PASSWORD': env.read('drizzle-gateway').get('BROWSER_PASSWORD', ''),
+                   'BROWSER_CAN_EDIT': {'staging': 'true', 'production': 'false'}.get(name, '')}
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
     if name == 'production':  # one observability stack takes every environment's logs

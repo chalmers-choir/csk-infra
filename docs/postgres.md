@@ -31,7 +31,10 @@ removes anything.
 
 ## Look inside
 
-Open the console of the `postgres` container in Portainer, with `/bin/sh`:
+The [database page](database-browser.md) shows the tables in your browser. It has a role of its own,
+`csk_browser`, which can only read in production.
+
+For what it can't do, open the console of the `postgres` container in Portainer, with `/bin/sh`:
 
 ```bash
 psql -U postgres -d csk_hub

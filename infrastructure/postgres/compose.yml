@@ -66,6 +66,9 @@ services:
       POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
       # Space-separated entries: <database>,<owner password>[,<app password>]
       DATABASES: ${DATABASES:-}
+      # For Drizzle Gateway (docs/database-browser.md). Without a password, its role can't sign in.
+      BROWSER_PASSWORD: ${BROWSER_PASSWORD:-}
+      BROWSER_CAN_EDIT: ${BROWSER_CAN_EDIT:-false}
     configs:
       # Inline, because a Git stack in Portainer CE cannot bind-mount a file from the repository.
       - source: provision
@@ -90,6 +93,10 @@ configs:
       #     them. The exception is the drizzle schema, which holds the migration ledger.
       #   - nobody else can connect to the database or use its schemas.
       # Passwords are set on every run, so changing one here (and in the app's stack) rotates it.
+      #
+      # With BROWSER_PASSWORD, the role csk_browser can also read every database, or edit rows if
+      # BROWSER_CAN_EDIT is true. It never sees the tables in browser_hidden below. A table that is
+      # added later stays hidden until this runs again.
       set -eu
       export PGHOST=csk-postgres PGUSER=postgres PGDATABASE=postgres PGPASSWORD="$$POSTGRES_ADMIN_PASSWORD"
 
@@ -98,6 +105,12 @@ configs:
 
       # Check every entry before changing anything.
       set -f
+      case "$$BROWSER_CAN_EDIT" in true|false) ;; *) fail "BROWSER_CAN_EDIT must be true or false" ;; esac
+      has_browser=false
+      if [ -n "$$BROWSER_PASSWORD" ]; then
+        echo "$$BROWSER_PASSWORD" | grep -Eq '^[0-9a-f]{32,}$$' || fail "BROWSER_PASSWORD must be at least 32 hex digits"
+        has_browser=true
+      fi
       for entry in $$DATABASES; do
         db=$$(echo "$$entry" | cut -d, -f1)
         owner=$$(field "$$entry" 2)
@@ -109,6 +122,18 @@ configs:
         [ -z "$$(field "$$entry" 4)" ] || fail "$$db: too many fields"
       done
 
+      psql -X -q -v ON_ERROR_STOP=1 -v has_browser="$$has_browser" <<'SQL'
+      \getenv browser_password BROWSER_PASSWORD
+      SELECT 'CREATE ROLE csk_browser' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'csk_browser') \gexec
+      ALTER ROLE csk_browser WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 20;
+      -- So that a slow query or a forgotten tab can't hold up the apps.
+      ALTER ROLE csk_browser SET statement_timeout = '30s';
+      ALTER ROLE csk_browser SET idle_in_transaction_session_timeout = '30s';
+      \if :has_browser
+      ALTER ROLE csk_browser WITH LOGIN PASSWORD :'browser_password';
+      \endif
+      SQL
+
       for entry in $$DATABASES; do
         db=$$(echo "$$entry" | cut -d, -f1)
         owner=$$(field "$$entry" 2)
@@ -116,7 +141,8 @@ configs:
         has_app=false
         [ -z "$$app" ] || has_app=true
         OWNER_PASSWORD="$$owner" APP_PASSWORD="$$app" psql -X -q -v ON_ERROR_STOP=1 \
-          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" <<'SQL'
+          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" \
+          -v has_browser="$$has_browser" -v can_edit="$$BROWSER_CAN_EDIT" <<'SQL'
       \getenv owner_password OWNER_PASSWORD
       \getenv app_password APP_PASSWORD
 
@@ -147,6 +173,30 @@ configs:
       -- Ones that already exist, such as restored ones: every schema but the ledger.
       SELECT format('GRANT USAGE ON SCHEMA %1$$I TO %2$$I; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %1$$I TO %2$$I; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %1$$I TO %2$$I', nspname, :'app')
         FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
+      \endif
+
+      -- csk_browser. Take everything back first, so that a table that is hidden now, or editing that
+      -- was turned off, takes effect.
+      REVOKE ALL ON DATABASE :"db" FROM csk_browser;
+      SELECT format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser', nspname)
+        FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%' \gexec
+      \if :has_browser
+      GRANT CONNECT ON DATABASE :"db" TO csk_browser;
+      -- Hidden: tables that hold passwords, sessions, keys or sign-in codes, recognized by their
+      -- columns, and those that are named here. message is what members write to each other.
+      CREATE TEMP VIEW browser_hidden AS
+        SELECT attrelid AS id FROM pg_attribute
+          WHERE attnum > 0 AND NOT attisdropped AND attname <> 'claim_token'
+            AND attname ~ '(^|_)(password|secret|token|private_key|digest)$$'
+        UNION SELECT oid FROM pg_class WHERE relname IN ('verification', 'push_subscription', 'message');
+      SELECT format('GRANT USAGE ON SCHEMA %I TO csk_browser', nspname)
+        FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
+      SELECT format('GRANT %s ON %I.%I TO csk_browser',
+                    CASE WHEN :'can_edit' = 'true' AND relkind <> 'S' THEN 'SELECT, INSERT, UPDATE, DELETE'
+                         WHEN :'can_edit' = 'true' THEN 'USAGE, SELECT, UPDATE' ELSE 'SELECT' END, nspname, relname)
+        FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
+        WHERE relkind IN ('r', 'p', 'S') AND pg_class.oid NOT IN (SELECT id FROM browser_hidden)
+          AND nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
       \endif
       SQL
         if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi

@@ -19,11 +19,13 @@ Note owners and expiry dates somewhere private, not here.
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
+| `BROWSER_PASSWORD` | `drizzle-gateway`, and `postgres` | The [database page](database-browser.md) can't reach the databases until both stacks are updated |
+| `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Everyone enters the new password, or signs in with Hub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ## Hub sign-in clients
 
-The other apps and Grafana sign in through Hub, each with its own client. Create them with
+The other apps, Grafana and the database page sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -42,6 +44,7 @@ you changed.
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
 | Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
+| Drizzle Gateway, not on dev | `/oauth2/callback` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 

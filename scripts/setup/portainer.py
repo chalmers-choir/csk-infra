@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk')))
 CANCELLED = 10
+# The variable with the public address, for the shared stacks that don't call it S3_HOST.
+HOST_KEYS = {'observability': 'GRAFANA_HOST', 'drizzle-gateway': 'GATEWAY_HOST'}
 
 
 def check(_):
@@ -58,7 +60,7 @@ def create(args):
     if template.relative_to(csk.ROOT).parts[0] == 'base':
         additional.append(csk.ROOT / environment / template.parent.name / 'compose.yml')
     if host:
-        key = 'PUBLIC_HOST' if additional else {'observability': 'GRAFANA_HOST'}.get(name, 'S3_HOST')
+        key = 'PUBLIC_HOST' if additional else HOST_KEYS.get(template.parent.name, 'S3_HOST')
         csk.check(values.get(key) == host, f'{key} does not match {host}. Review DNS and stack settings.')
         print(f'Public hostname: {host}')
     required = set()

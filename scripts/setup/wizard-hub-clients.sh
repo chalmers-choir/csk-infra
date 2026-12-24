@@ -29,6 +29,8 @@ value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
 # One Grafana serves every environment. It signs in with production Hub.
 [ "$environment" != production ] || stacks="$stacks observability"
+# Dev has no database page.
+[ "$environment" = dev ] || stacks="$stacks drizzle-gateway"
 for stack in $stacks; do
   [ -f "$(env_file "$stack")" ] || {
     echo "${RED}✖${RESET} $(env_file "$stack") is missing. Run scripts/secrets/generate-secrets.py${suffix:+ --$environment} first." >&2
@@ -65,6 +67,7 @@ client() {
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
   [ -n "$host" ] || host="$(value "$ENV_FILE" GRAFANA_HOST)"
+  [ -n "$host" ] || host="$(value "$ENV_FILE" GATEWAY_HOST)"
   if [[ "$environment" == dev && "$host" != "$("$root/scripts/release/check-deployment.py" dev "$stack" --print-host)" ]]; then
     warn "Unexpected dev hostname for $stack."; exit 1
   fi
@@ -125,7 +128,8 @@ client() {
 
 UPDATED_STACKS=()
 TOTAL_STAGES=6
-[ "$environment" != production ] || TOTAL_STAGES=7
+[ "$environment" != staging ] || TOTAL_STAGES=7
+[ "$environment" != production ] || TOTAL_STAGES=8
 
 banner "Hub sign-in clients ($environment)"
 
@@ -158,6 +162,10 @@ client chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID O
 if [ "$environment" = production ]; then
   client observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
     /login/generic_oauth "Basic profile" "Website access control"
+fi
+if [ "$environment" != dev ]; then
+  client drizzle-gateway "Drizzle Gateway" GATEWAY_HUB_ISSUER GATEWAY_HUB_CLIENT_ID GATEWAY_HUB_CLIENT_SECRET \
+    /oauth2/callback "Basic profile" "Website access control"
 fi
 
 stage "Encrypt, commit and deploy"
