@@ -30,7 +30,7 @@ jobs:
     outputs:
       stacks: ${{ steps.changed.outputs.stacks }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -68,7 +68,7 @@ jobs:
       matrix:
         stack: ${{ fromJSON(needs.stacks.outputs.stacks) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
