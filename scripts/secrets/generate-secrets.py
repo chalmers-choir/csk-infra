@@ -43,6 +43,8 @@ APPS = {
 }
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
        'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY'}
+# 32 characters, because oauth2-proxy uses the text itself as a 32-byte key.
+HEX16 = {'MAILPIT_PASSWORD', 'MAILPIT_COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
 
 
@@ -128,6 +130,8 @@ class Environment:
             return secrets.token_hex(8)
         if key in HEX:
             return secrets.token_hex(32)
+        if key in HEX16:
+            return secrets.token_hex(16)
         if key in BASE64:
             return base64.b64encode(secrets.token_bytes(32)).decode()
         return {'S3_ACCESS_KEY_ID': 'GK' + secrets.token_hex(12),
@@ -205,8 +209,9 @@ def main():
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
-    if name == 'production':  # one observability stack takes every environment's logs
+    if name == 'production':  # one of each serves the other environments too
         env.render('observability', 'infrastructure')
+        env.render('mailpit', 'infrastructure')
     print(f"""
 Fill in what's still empty by hand: each stack.env.example says where each value comes from, and
 docs/credentials.md says where each account comes from.

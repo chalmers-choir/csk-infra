@@ -62,8 +62,8 @@ def parse_env(text, filename):
     return unique(pairs)
 
 
-# One of these serves every environment, so staging and dev have none of their own.
-PRODUCTION_ONLY = {'observability'}
+# One of each of these serves several environments, so staging and dev have none of their own.
+PRODUCTION_ONLY = {'observability', 'mailpit'}
 
 
 def templates(environment, revision=None):

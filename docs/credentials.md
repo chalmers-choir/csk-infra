@@ -19,11 +19,12 @@ Note owners and expiry dates somewhere private, not here.
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
+| `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ## Hub sign-in clients
 
-The other apps and Grafana sign in through Hub, each with its own client. Create them with
+The other apps, Grafana and Mailpit sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -42,6 +43,7 @@ you changed.
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
 | Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
+| Mailpit, production only | `/oauth2/callback` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 
@@ -59,7 +61,8 @@ An app runs without these, with that feature turned off.
 | `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
 | `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | No statistics | the choir's PostHog project |
 
-Staging and dev must never have the live Mollie key, and must not send email to members.
+Staging and dev must never have the live Mollie key, and must not send email to
+members. [Mailpit](mailpit.md) is for that.
 
 `TRUSTED_PROXIES` isn't secret, but comes from the server: the subnet of the network `traefik_proxy`,
 shown in Portainer under **Networks**. It is the same in every environment.
