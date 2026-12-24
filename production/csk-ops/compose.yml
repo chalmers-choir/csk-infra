@@ -1,0 +1,13 @@
+# CSK Ops: production's image pins and limits, merged over base/csk-ops/compose.yml (the Portainer stack's
+# additional path). Everything else is in the base file. See docs/staging.md.
+#
+# Deploying a release = changing these references in a reviewed PR, usually the one the release
+# opens (docs/releases.md). Services that share an image carry the same pin. Pin by digest; never
+# use a moving tag.
+
+services:
+  app:
+    environment:
+      ENVIRONMENT: production
+    image: ghcr.io/chalmers-choir/csk-ops:0.1.0@sha256:bf4f58deaf23fd6a74c15f7a896079b206bac5d2f5fe97890b3ebc2dd41688ad
+    mem_limit: 512m

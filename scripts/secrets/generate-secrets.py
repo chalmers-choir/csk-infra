@@ -9,6 +9,7 @@ again changes nothing and never replaces a password that's in use. Empty values 
   - Random secrets (database passwords, auth secrets, storage keys, Hub's VAPID pair) are generated.
   - PostgreSQL's DATABASES and storage's STORAGE_BUCKETS are always rebuilt from the apps' files, so
     that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
+  - Grafana's email account is copied from Hub's.
   - What comes from elsewhere (Hub clients, Mollie, SMTP) is left empty and listed.
 Variables that are no longer in the example are dropped. The previous file is kept as a .bak.
 
@@ -33,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.secrets'
 DOMAIN = 'chalmerssangkor.se'
 
-# Each app's folder in base/, and its database.
+# Each app's folder in base/, and its database. CSK Ops has none.
 APPS = {
     'csk-hub': 'csk_hub',
     'csk-bookie': 'csk_bookie',
@@ -43,7 +44,8 @@ APPS = {
 }
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
        'MESSAGE_ENCRYPTION_KEYS',
-       'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY'}
+       'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY',
+       'COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
 
 
@@ -102,7 +104,7 @@ class Environment:
             return ''
         env = self.name
         hosts = {'csk-hub': f'{env}-portal', 'csk-bookie': f'{env}-bookie', 'klokkylen': f'{env}-klokkylen',
-                 'utantill': f'{env}-utantill', 'chalmers-sangkor': env}
+                 'utantill': f'{env}-utantill', 'chalmers-sangkor': env, 'csk-ops': f'{env}-ops'}
         if key == 'PUBLIC_HOST' and stack in hosts:
             return f'{hosts[stack]}.{DOMAIN}'
         if key == 'HUB_ISSUER' or key.endswith('_HUB_ISSUER'):
@@ -125,6 +127,9 @@ class Environment:
             for entry in self.read('storage').get('STORAGE_BUCKETS', '').split():
                 if entry.startswith('utantill,'):
                     return entry.split(',')[1 if key == 'S3_ACCESS_KEY_ID' else 2]
+        # Grafana sends its alerts from Hub's email account.
+        if stack == 'observability' and key.startswith('SMTP_'):
+            return self.read('csk-hub').get(key, '')
         if key == 'DEMO_PASSWORD' and self.name == 'dev':
             return secrets.token_hex(8)
         if key in HEX:
@@ -206,6 +211,8 @@ def main():
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
+    if name != 'dev':  # it has no database or bucket, and no stack on dev
+        env.render('csk-ops', 'base')
     if name == 'production':  # one observability stack takes every environment's logs
         env.render('observability', 'infrastructure')
     print(f"""
