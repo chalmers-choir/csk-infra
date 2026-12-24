@@ -11,6 +11,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 - [Change a setting or a secret](environment.md)
 - [Try a pull request on dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md)
 - [See how the apps are doing](observability.md#dashboards), or [search the logs](observability.md#search)
+- [Choose who gets an email when something breaks](observability.md#add-or-remove-someone)
 - [Check or repair an app from its console](maintenance.md)
 - [Give someone access, or remove it](secrets-cli.md#add-or-remove-a-maintainer)
 

@@ -84,11 +84,23 @@ services:
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       # Otherwise anyone can read /metrics.
       GF_METRICS_ENABLED: "false"
+      # Who gets the alerts: always webmaster, and the extra people in the secret settings.
+      ALERT_EMAILS: webmaster@choir.chs.chalmers.se;${ALERT_EXTRA_EMAILS:-}
+      # Without an email account nothing is sent.
+      GF_SMTP_ENABLED: ${SMTP_PASSWORD:+true}
+      GF_SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}:${SMTP_PORT:-587}
+      GF_SMTP_USER: ${SMTP_USER:-}
+      GF_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${SMTP_USER:-webmaster@choir.chs.chalmers.se}
+      GF_SMTP_FROM_NAME: CSK alerts
+      GF_SMTP_STARTTLS_POLICY: MandatoryStartTLS
     configs:
       - source: datasource
         target: /etc/grafana/provisioning/datasources/loki.yaml
       - source: dashboards
         target: /etc/grafana/provisioning/dashboards/csk.yaml
+      - source: alerting
+        target: /etc/grafana/provisioning/alerting/csk.yaml
       - source: apps_dashboard
         target: /etc/grafana/dashboards/apps.json
       - source: health_dashboard
@@ -100,7 +112,7 @@ services:
       - traefik_proxy
     labels:
       # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
-      - csk.config-version=5
+      - csk.config-version=6
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -291,6 +303,125 @@ configs:
           type: file
           options:
             path: /etc/grafana/dashboards
+  # Emails about production. docs/observability.md#alerts explains them. $$ is a literal dollar.
+  alerting:
+    content: |
+      apiVersion: 1
+      groups:
+        - orgId: 1
+          name: CSK health
+          folder: CSK
+          interval: 1m
+          rules:
+            # 1 for a feature whose latest check failed. Checks that wait for the domain count as working,
+            # as in the dashboard "CSK health".
+            - uid: csk-feature-fails
+              title: Feature fails
+              condition: failing
+              for: 15m
+              # An app that stops reporting hasn't recovered. By then the other rule has taken over.
+              missing_series_evals_to_resolve: 10
+              # The other rule reports missing logs and a broken Loki.
+              noDataState: OK
+              execErrState: KeepLast
+              data:
+                - refId: checks
+                  relativeTimeRange: {from: 660, to: 0}
+                  datasourceUid: loki
+                  model:
+                    refId: checks
+                    queryType: instant
+                    expr: >-
+                      last_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
+                      |= "feature.checked" | json msg, feature, state, reason | msg="feature.checked"
+                      | label_format app=`{{if eq .stack "csk-hub"}}Hub{{else if eq .stack "csk-bookie"}}Bookie{{else if eq .stack "chalmers-sangkor"}}Website{{else if eq .stack "klokkylen"}}Klokkylen{{else}}Utantill{{end}}`
+                      | label_format value=`{{if ne .state "failed"}}0{{else if and (hasPrefix "http_4" .reason) (or (and (eq .app "Website") (eq .feature "public-address")) (and (eq .app "Bookie") (eq .feature "website")))}}0{{else}}1{{end}}`
+                      | unwrap value [11m]) by (app, feature)
+                - refId: failing
+                  datasourceUid: __expr__
+                  model:
+                    refId: failing
+                    type: threshold
+                    expression: checks
+                    conditions: [{evaluator: {type: gt, params: [0]}}]
+              labels: {environment: production}
+            # 0 for an app that hasn't logged a check for 11 minutes, so this fires after about 16.
+            - uid: csk-no-reports
+              title: No reports
+              condition: silent
+              for: 5m
+              noDataState: Alerting
+              execErrState: Error
+              data:
+                - refId: reports
+                  relativeTimeRange: {from: 660, to: 0}
+                  datasourceUid: loki
+                  model:
+                    refId: reports
+                    queryType: instant
+                    expr: >-
+                      sum by (app) (count_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
+                      |= "feature.checked"
+                      | label_format app=`{{if eq .stack "csk-hub"}}Hub{{else if eq .stack "csk-bookie"}}Bookie{{else if eq .stack "chalmers-sangkor"}}Website{{else if eq .stack "klokkylen"}}Klokkylen{{else}}Utantill{{end}}` [11m]))
+                      or label_replace(vector(0), "app", "Hub", "", "")
+                      or label_replace(vector(0), "app", "Bookie", "", "")
+                      or label_replace(vector(0), "app", "Website", "", "")
+                      or label_replace(vector(0), "app", "Klokkylen", "", "")
+                      or label_replace(vector(0), "app", "Utantill", "", "")
+                - refId: silent
+                  datasourceUid: __expr__
+                  model:
+                    refId: silent
+                    type: threshold
+                    expression: reports
+                    conditions: [{evaluator: {type: lt, params: [1]}}]
+              labels: {environment: production}
+      contactPoints:
+        - orgId: 1
+          name: CSK email
+          receivers:
+            - uid: csk-email
+              type: email
+              settings:
+                addresses: $$ALERT_EMAILS
+                # One email each, so that nobody sees the others' addresses.
+                singleEmail: false
+                subject: '{{ template "csk.subject" . }}'
+                message: '{{ template "csk.message" . }}'
+      policies:
+        - orgId: 1
+          receiver: CSK email
+          # One email for everything that breaks at the same time, such as Hub and the sign-in of every app.
+          group_by: [environment]
+          group_wait: 1m
+          group_interval: 5m
+          repeat_interval: 1d
+      templates:
+        - orgId: 1
+          name: csk
+          template: |
+            {{ define "csk.problem" -}}
+            {{ if eq .Labels.alertname "DatasourceError" }}reading the logs
+            {{- else if .Labels.feature }}{{ reReplaceAll "-" " " .Labels.feature }} in {{ .Labels.app }}
+            {{- else }}{{ with .Labels.app }}no reports from {{ . }}{{ else }}{{ .Labels.alertname }}{{ end }}{{ end }}
+            {{- end }}
+            {{ define "csk.subject" -}}
+            {{ if .Alerts.Firing }}Problem in production: {{ template "csk.problem" index .Alerts.Firing 0 }}
+            {{- if gt (len .Alerts.Firing) 1 }} (and more){{ end }}
+            {{- else }}Working again in production{{ end }}
+            {{- end }}
+            {{ define "csk.message" -}}
+            {{ if .Alerts.Firing }}Problems:
+            {{ range .Alerts.Firing }}- {{ template "csk.problem" . }} (alert started {{ .StartsAt | tz "Europe/Stockholm" | date "2 Jan 15:04" }})
+            {{ end }}
+            {{ end }}
+            {{- if .Alerts.Resolved }}Working again:
+            {{ range .Alerts.Resolved }}- {{ if or .Labels.feature (not .Labels.app) }}{{ template "csk.problem" . }}{{ else }}reports from {{ .Labels.app }}{{ end }}
+            {{ end }}
+            {{ end }}
+            {{- if .Alerts.Firing }}"No reports" means that the app is down, or that its logs don't arrive.
+            {{ end }}See {{ .ExternalURL }}d/csk-health
+            {{- end }}
   # The dashboard "CSK apps". docs/observability.md says how to change it. $$ is a literal dollar.
   apps_dashboard:
     content: |

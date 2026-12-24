@@ -56,6 +56,7 @@ An app runs without these, with that feature turned off.
 | --- | --- | --- | --- |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-hub` | Invitations and notifications are only logged | the choir's email account |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-bookie` | Ticket emails wait in a queue | the choir's email account |
+| `SMTP_*` | `observability` | [Alerts](observability.md#alerts) show only in Grafana | the same account as `csk-hub` |
 | `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
 | `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | No statistics | the choir's PostHog project |
 

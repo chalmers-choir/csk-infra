@@ -140,7 +140,8 @@ as `feature.checked`.
   without the checks, or its logs don't arrive. If every app says so, look at this stack first.
 - **Waits for the domain** marks the two checks in production that need `chalmerssangkor.se` to point to
   the new website, while the old one answers there with an error (4xx). Remove the exception from the
-  three queries when the domain has moved, or it hides the same error later.
+  three queries, and from the rule `csk-feature-fails` in [the alerts](#alerts), when the domain has
+  moved, or it hides the same error later.
 - The page is down when the server is. Checks from outside the server are
   [#79](https://github.com/chalmers-choir/csk-infra/issues/79).
 
@@ -148,11 +149,59 @@ The dashboards are the configs `apps_dashboard` and `health_dashboard` in the Co
 can't be saved in Grafana. To change one, save a copy in Grafana, edit it there and export it as JSON.
 Put that in the config with the same `uid` and `title`, write every `$` as `$$`, and delete the copy. A
 new app also needs adding to the `app` variable, colours and names in CSK apps, and to the queries in
-CSK health.
+CSK health and [the alerts](#alerts).
 
 **Raise `csk.config-version` on `grafana` in the same PR.** Compose doesn't recreate a container when
 only the content of a config changes, so Grafana would keep the old dashboard. The same goes for the
-`alloy` and `loki` configs: give those services such a label the first time theirs change.
+alerts. The `alloy` and `loki` configs have the same problem: give those services such a label the first time
+theirs change.
+
+## Alerts
+
+Grafana sends an email to [the webmaster and the people you add](#add-or-remove-someone) when something in
+**production** is broken:
+
+| The email says | It means | Sent after about |
+| --- | --- | --- |
+| *email in Hub* | Every check of that feature has failed | 15 to 20 minutes |
+| *no reports from Hub* | The app is down, or its logs don't arrive | 15 to 20 minutes |
+| *reading the logs* | Grafana can't search the logs, so it can't see anything else either | 5 minutes |
+
+What breaks at the same time comes in one email, such as Hub and the sign-in of every app. Another one
+says when it works again, and a reminder comes once a day until then. Short failures, such as during a
+deployment, send nothing. The two checks that wait for the domain don't count. For the reason of a
+failure, open **Dashboards → CSK health**.
+
+**No email doesn't prove that everything works.** Nothing is sent when the server, Grafana or the email
+account is down. Checks from outside the server are
+[#79](https://github.com/chalmers-choir/csk-infra/issues/79).
+
+The rules, the text and who gets them are the config `alerting` in the Compose file, so they can't be edited
+in Grafana. Under **Alerting → Alert rules** you see their state, also when no email is set up. To pause the
+emails, add a silence under **Alerting → Silences**.
+
+### Add or remove someone
+
+`webmaster@choir.chs.chalmers.se` always gets the alerts. The others are in `ALERT_EXTRA_EMAILS`, which is
+encrypted like the passwords, because this repository is public. Follow
+[Change a value](environment.md#change-a-value) with `production` and `observability`. In step 2, edit the
+line in `.secrets/observability.env`, with `;` between the addresses and no spaces:
+
+```text
+ALERT_EXTRA_EMAILS=first@example.com;second@example.com
+```
+
+To remove the last one, write `ALERT_EXTRA_EMAILS=;`, since an empty value leaves Portainer's alone.
+
+To check it, open **Alerting → Notification configuration → CSK email** in Grafana and select **Test**.
+Everyone on the list gets the test email.
+
+### Set up the email account
+
+Grafana sends from the same account as Hub. Follow [Change a value](environment.md#change-a-value) with
+`production` and `observability`, and in step 2 run `scripts/secrets/generate-secrets.py`, which copies the
+account from Hub's file. It only fills in empty values, so **when Hub's email password changes, change it in
+`.secrets/observability.env` too.**
 
 ## How long logs are kept
 
