@@ -15,7 +15,7 @@ on:
         description: The app whose stack to update
         type: choice
         required: true
-        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
+        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor, csk-ops]
       version:
         description: The release version, without the v (0.2.0 deploys to staging and proposes production; 0.2.0-rc.1 staging only)
       images:

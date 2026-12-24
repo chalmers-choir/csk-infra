@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.secrets'
 DOMAIN = 'chalmerssangkor.se'
 
-# Each app's folder in base/, and its database.
+# Each app's folder in base/, and its database. CSK Ops has none.
 APPS = {
     'csk-hub': 'csk_hub',
     'csk-bookie': 'csk_bookie',
@@ -42,7 +42,8 @@ APPS = {
     'chalmers-sangkor': 'csk_sangkor',
 }
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
-       'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY'}
+       'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY',
+       'COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
 
 
@@ -101,7 +102,7 @@ class Environment:
             return ''
         env = self.name
         hosts = {'csk-hub': f'{env}-portal', 'csk-bookie': f'{env}-bookie', 'klokkylen': f'{env}-klokkylen',
-                 'utantill': f'{env}-utantill', 'chalmers-sangkor': env}
+                 'utantill': f'{env}-utantill', 'chalmers-sangkor': env, 'csk-ops': f'{env}-ops'}
         if key == 'PUBLIC_HOST' and stack in hosts:
             return f'{hosts[stack]}.{DOMAIN}'
         if key == 'HUB_ISSUER' or key.endswith('_HUB_ISSUER'):
@@ -205,6 +206,8 @@ def main():
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
+    if name != 'dev':  # it has no database or bucket, and no stack on dev
+        env.render('csk-ops', 'base')
     if name == 'production':  # one observability stack takes every environment's logs
         env.render('observability', 'infrastructure')
     print(f"""

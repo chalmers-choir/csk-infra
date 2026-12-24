@@ -1,0 +1,63 @@
+# CSK Ops stack for Portainer, shared by production and staging: Stacks → Add stack → Git
+# Repository, Compose path base/csk-ops/compose.yml, plus the environment's pins file as an
+# additional path: production/csk-ops/compose.yml or staging/csk-ops/compose.yml. Compose merges
+# the two. Set the variables in stack.env.example under the stack's "Environment variables". See
+# docs/setup.md and docs/staging.md.
+#
+# Portainer checks each Compose file on its own, so the service names a placeholder image here (tag
+# `unpinned`, never published). The pins files override it, pinned by digest.
+#
+# It shows how every app is doing in every environment, from either stack. It has no database and no
+# files. It reads the apps' own checks from loki, over the network csk-logs that the observability
+# stack creates, so deploy that stack first. Traefik terminates TLS and routes PUBLIC_HOST to it;
+# nothing publishes a host port.
+
+# Sends the logs to the observability stack (docs/observability.md).
+x-logging: &logging
+  driver: fluentd
+  options:
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
+
+services:
+  app:
+    # Overridden by the pins file. Never published, so a stack without one fails to pull.
+    image: ghcr.io/chalmers-choir/csk-ops:unpinned
+    logging: *logging
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. ops.chalmerssangkor.se}
+      # Required: it shows production's state, so it doesn't start without sign-in.
+      OIDC_ISSUER: ${HUB_ISSUER:?Set HUB_ISSUER}
+      OIDC_CLIENT_ID: ${HUB_CLIENT_ID:?Set HUB_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${HUB_CLIENT_SECRET:?Set HUB_CLIENT_SECRET}
+      COOKIE_SECRET: ${COOKIE_SECRET:?Set COOKIE_SECRET}
+      LOKI_URL: http://loki:3100
+    networks:
+      - default
+      - logs
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.${TRAEFIK_ROUTER:-csk-ops}.rule=Host(`${PUBLIC_HOST}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-csk-ops}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-csk-ops}.tls.certresolver=letsencrypt
+      - traefik.http.services.${TRAEFIK_ROUTER:-csk-ops}.loadbalancer.server.port=3000
+
+networks:
+  # Created by the observability stack. Only loki is on it.
+  logs:
+    external: true
+    name: csk-logs
+  traefik_proxy:
+    external: true

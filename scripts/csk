@@ -64,6 +64,8 @@ def parse_env(text, filename):
 
 # One of these serves every environment, so staging and dev have none of their own.
 PRODUCTION_ONLY = {'observability'}
+# CSK Ops shows dev too, from production and staging.
+NOT_ON_DEV = {'csk-ops'}
 
 
 def templates(environment, revision=None):
@@ -77,8 +79,8 @@ def templates(environment, revision=None):
         check(listing.returncode == 0, 'Could not list committed stack templates')
         paths = [ROOT / name for name in listing.stdout.decode().split('\0')
                  if re.fullmatch(r'(base|infrastructure)/[^/]+/stack\.env\.example', name)]
-    return unique((path.parent.name + suffix, path) for path in paths
-                  if environment == 'production' or path.parent.name not in PRODUCTION_ONLY)
+    left_out = {'production': set(), 'dev': PRODUCTION_ONLY | NOT_ON_DEV}.get(environment, PRODUCTION_ONLY)
+    return unique((path.parent.name + suffix, path) for path in paths if path.parent.name not in left_out)
 
 
 def validate(values):
