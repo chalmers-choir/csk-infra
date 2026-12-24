@@ -4,8 +4,9 @@
 - Each infrastructure/ stack is valid on its own.
 - Each app's base file is valid merged with each of its pins files, as Portainer deploys it, and on
   its own, because Portainer checks each file separately before merging them (docs/architecture.md).
-- Every app refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage.
-- Every app's migrate service runs `bun run db:migrate`, the command every app image provides.
+- Every app with files refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage.
+- Every app with a database has a migrate service that runs `bun run db:migrate`, the command every
+  such image provides.
 """
 import re
 import subprocess
@@ -14,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+WITHOUT_DATA = {'csk-ops'}  # apps with no database and no files
 MIGRATE = 'command: ["bun", "run", "db:migrate"]'
 
 
@@ -58,9 +60,10 @@ def checks():
     for path in sorted((ROOT / 'base').glob('*/compose.yml')):
         folder = f'base/{path.parent.name}'
         file, variables = f'{folder}/compose.yml', placeholders(folder)
-        yield f'{folder} requires S3_ENDPOINT', endpoint_problem(file, variables)
         yield f'{folder} on its own', invalid([file], variables)
-        yield f'{folder} migrates with bun run db:migrate', '' if MIGRATE in path.read_text() else "it doesn't"
+        if path.parent.name not in WITHOUT_DATA:
+            yield f'{folder} requires S3_ENDPOINT', endpoint_problem(file, variables)
+            yield f'{folder} migrates with bun run db:migrate', '' if MIGRATE in path.read_text() else "it doesn't"
         for environment in ('production', 'staging'):
             pins = f'{environment}/{path.parent.name}/compose.yml'
             if (ROOT / pins).is_file():

@@ -45,6 +45,9 @@ services:
         target: /etc/loki/config.yaml
     volumes:
       - loki_data:/loki
+    networks:
+      - default
+      - logs
 
   grafana:
     logging: *logging
@@ -1105,6 +1108,11 @@ configs:
       }
 
 networks:
+  # For CSK Ops (base/csk-ops), which reads the apps' own checks. Loki has no password, so whatever
+  # joins this network can read, add and delete every app's logs.
+  logs:
+    name: csk-logs
+    internal: true
   traefik_proxy:
     external: true
 
