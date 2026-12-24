@@ -13,19 +13,19 @@ services:
       S3_BUCKET: csk-hub
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/csk-hub-api:dev-56a070fb414fa048be73899b27d9b09ef999c644-51494937790-1@sha256:621471f2226edfd32258f32cf6e745947eaaad70c224e0a808edc04e6809037a
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-4b6ba437e207bc275a4b32dda75251c71815913a-51496235566-1@sha256:5c49f3c72f36f77c06cd73c68a684d31c4e7184dd0787398f7e9eb70ae7f8a06
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: development
       # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
       CHOIR_WEBSITE_URL: https://dev.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:dev-56a070fb414fa048be73899b27d9b09ef999c644-51494937790-1@sha256:621471f2226edfd32258f32cf6e745947eaaad70c224e0a808edc04e6809037a
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-4b6ba437e207bc275a4b32dda75251c71815913a-51496235566-1@sha256:5c49f3c72f36f77c06cd73c68a684d31c4e7184dd0787398f7e9eb70ae7f8a06
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-hub-web:dev-56a070fb414fa048be73899b27d9b09ef999c644-51494937790-1@sha256:ef2cb15d2f7e1939496111734b2837474107b6faec3f86b43d3d49bf421ac25e
+    image: ghcr.io/chalmers-choir/csk-hub-web:dev-4b6ba437e207bc275a4b32dda75251c71815913a-51496235566-1@sha256:238bb64d3fd3b50492c0ed92b73328b279e16cdc608a707b35c2a61cbc9024c6
     mem_limit: 128m
 
 configs:
