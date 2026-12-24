@@ -9,6 +9,7 @@ again changes nothing and never replaces a password that's in use. Empty values 
   - Random secrets (database passwords, auth secrets, storage keys, Hub's VAPID pair) are generated.
   - PostgreSQL's DATABASES and storage's STORAGE_BUCKETS are always rebuilt from the apps' files, so
     that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
+  - Grafana's email account is copied from Hub's.
   - What comes from elsewhere (Hub clients, Mollie, SMTP) is left empty and listed.
 Variables that are no longer in the example are dropped. The previous file is kept as a .bak.
 
@@ -125,6 +126,9 @@ class Environment:
             for entry in self.read('storage').get('STORAGE_BUCKETS', '').split():
                 if entry.startswith('utantill,'):
                     return entry.split(',')[1 if key == 'S3_ACCESS_KEY_ID' else 2]
+        # Grafana sends its alerts from Hub's email account.
+        if stack == 'observability' and key.startswith('SMTP_'):
+            return self.read('csk-hub').get(key, '')
         if key == 'DEMO_PASSWORD' and self.name == 'dev':
             return secrets.token_hex(8)
         if key in HEX:
