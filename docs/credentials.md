@@ -17,10 +17,22 @@ Note owners and expiry dates somewhere private, not here.
 | `POSTGRES_ADMIN_PASSWORD` | `postgres` | [Change it in PostgreSQL first](postgres.md#change-the-administrators-password) |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | `storage` | File storage restarts |
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
+| `MESSAGE_ENCRYPTION_KEYS` | `csk-hub` | **Never empty it.** [Put a new key before the old one](#hubs-message-key) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
 | `COOKIE_SECRET` | `csk-ops` | Everyone is signed out |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
+
+### Hub's message key
+
+`MESSAGE_ENCRYPTION_KEYS` encrypts the Messages between members. **If it is lost, they can never be read
+again**, not even from a database backup. Its encrypted copy in `secrets/` can be opened only with a
+maintainer's age key, so also keep production's value in a password manager. Don't keep it together with
+database backups.
+
+To rotate it, [change the value](environment.md#change-a-value) to a new key from `openssl rand -hex 32`, a
+comma, and then the old value. New Messages use the first key, and the old key still opens the older ones.
+Update the copy in the password manager too.
 
 ## Hub sign-in clients
 
