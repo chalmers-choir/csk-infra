@@ -53,6 +53,34 @@ which the [application contract](https://github.com/chalmers-choir/.github/blob/
 describes. Other output, such as PostgreSQL's, is plain text without `level`. Docker splits lines
 over 16 KB, so a longer JSON line arrives as several pieces of text.
 
+## What the apps log
+
+- **Every request**, once, when it is finished: the method, route pattern, status, time taken and request
+  ID, about 250 bytes. Never the full URL, who made the request or what it contained.
+- **Not logged:** successful health checks, and live update streams.
+- **Besides requests:** what each app's [feature checks](#dashboards) found, warnings, errors and audit events.
+
+The [application contract](https://github.com/chalmers-choir/.github/blob/main/docs/application-contract.md#logging)
+sets these rules. In December 2026, before the apps had real users, all of it was about 3 MB a day. At
+that size there is no reason to log only some of the requests.
+
+### Traffic when nobody uses the apps
+
+Hub and Bookie log requests around the clock, because the other apps check every 5 minutes that they
+can reach them:
+
+| Who checks | What it requests | Logged by | Per hour and environment |
+| --- | --- | --- | --- |
+| Bookie, the website, Klokkylen and Utantill | Hub's sign-in configuration, `/api/auth/*` | Hub | 48 |
+| The website | Bookie's concerts, `/api/website/concerts` | Bookie | 12 |
+
+Nothing checks the other apps in this way, except through their health checks, which aren't logged.
+
+**CSK apps** leaves out successful `GET` requests to these two routes. The log has only the route
+pattern, so this also hides the few real ones, such as Hub looking up who is signed in, or the website
+fetching concerts. Failed ones still count. If another app starts to check a route that is logged, add
+the route to the four queries that filter these out.
+
 ## Let coding agents read the logs
 
 Agents can't sign in with Hub. They use a Grafana service account with the role **Viewer**, which can
@@ -99,6 +127,9 @@ Rules for agents:
 environment at a time, worked out from the logs above. It also lists the slowest routes and the
 latest errors. Output without `level`, such as a crash at startup, doesn't show: search for it in
 **Explore**.
+
+An app that nobody uses shows no requests. The numbers for requests and response times leave out
+[the apps' own checks](#traffic-when-nobody-uses-the-apps), except in **Slowest routes**.
 
 **Dashboards → CSK health** shows whether each app is good to go in production, staging and dev, and
 which of its features work. Each app checks what its features need every 5 minutes and logs the result
