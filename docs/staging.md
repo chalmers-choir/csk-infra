@@ -16,7 +16,6 @@ and keys. These are the ones to be careful with:
 | All apps | Hub clients are registered in staging's Hub, never in production's |
 | `csk-hub-staging` | `EMAIL_MODE=log`, or an email account that only reaches testers |
 | `csk-bookie-staging` | No `MOLLIE_LIVE_API_KEY`, only the test key. Ticket emails go to [Mailpit](mailpit.md) |
-| `chalmers-sangkor-staging` | No PostHog key |
 
 ## Set it up from nothing
 
