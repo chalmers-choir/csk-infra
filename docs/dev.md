@@ -1,7 +1,8 @@
 # Dev
 
 One site per app where a pull request can be tried. In between, each site runs the same release as
-production. To deploy a pull request, comment `/deploy` as described in
+production. To deploy a pull request, the latest `main` or the latest stable release, comment on a pull
+request as described in
 [Shared dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md). The
 [addresses](architecture.md#environments) all start with `dev`.
 
@@ -10,7 +11,7 @@ Hub's and Bookie's emails go to [Mailpit](mailpit.md).
 
 ## How a deployment works
 
-1. The app's workflow builds images from the pull request and starts
+1. The app's workflow builds images from the pull request or `main`, or finds the release's, and starts
    [*Update shared dev*](https://github.com/chalmers-choir/csk-infra/actions/workflows/pin-dev.yml) here.
 2. That writes the new versions to the `dev` branch, together with the app's current `base/` file from
    `main`, and calls the app's webhook.
@@ -32,7 +33,8 @@ release needs a new required setting, [add it to dev](#change-its-settings) too.
 
 If it fails, production is not affected. The production pull request gets a comment with ❌.
 
-To deploy production's release by hand, run *Update shared dev* on `main` with only the app chosen.
+To put a release back by hand, comment `/deploy stable`. To deploy exactly the release that production has,
+run *Update shared dev* on `main` with only the app chosen.
 
 ## Demo data
 
@@ -69,7 +71,7 @@ Accounts you make yourself disappear when Hub starts over. So do sign-in clients
 
 | What failed | What to do |
 | --- | --- |
-| The app's *Deploy PR to shared dev* run, while building | Fix the pull request, or rerun it. If it is old, update its branch first |
+| The app's *Deploy to shared dev* run, while building | Fix the pull request, or rerun it. If it is old, update its branch first |
 | *Update shared dev*, at `Notify Portainer` | Rerun the failed job. If it fails again, the [webhook](#webhooks) is wrong |
 | *Update shared dev*, before that | Comment `/deploy` again. For a release, start a new run with only the app chosen |
 | *Update shared dev*, at `Check the release` | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
