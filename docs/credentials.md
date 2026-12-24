@@ -58,7 +58,7 @@ An app runs without these, with that feature turned off.
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-bookie` | Ticket emails wait in a queue | the choir's email account |
 | `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
 | `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | Visits aren't counted | the choir's PostHog project, under **Settings → Project** |
-| `POSTHOG_API_KEY`, with `POSTHOG_PROJECT_ID` | `chalmers-sangkor` | The website's admin has no statistics page | the choir's PostHog account, under **Settings → Personal API keys**. Give it only *Query: Read* |
+| `POSTHOG_API_KEY`, with `POSTHOG_PROJECT_ID` | `chalmers-sangkor` | The website's admin has no statistics page | the choir's PostHog, under **Settings → Organization → Service accounts**, so it doesn't belong to a person. Give it only *Query: Read* |
 
 Staging and dev must never have the live Mollie key, and must not send email to members.
 
