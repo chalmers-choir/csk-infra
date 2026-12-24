@@ -17,13 +17,27 @@ Note owners and expiry dates somewhere private, not here.
 | `POSTGRES_ADMIN_PASSWORD` | `postgres` | [Change it in PostgreSQL first](postgres.md#change-the-administrators-password) |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | `storage` | File storage restarts |
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
+| `MESSAGE_ENCRYPTION_KEYS` | `csk-hub` | **Never empty it.** [Put a new key before the old one](#hubs-message-key) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
+| `COOKIE_SECRET` | `csk-ops` | Everyone is signed out |
+| `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
+
+### Hub's message key
+
+`MESSAGE_ENCRYPTION_KEYS` encrypts the Messages between members. **If it is lost, they can never be read
+again**, not even from a database backup. Its encrypted copy in `secrets/` can be opened only with a
+maintainer's age key, so also keep production's value in a password manager. Don't keep it together with
+database backups.
+
+To rotate it, [change the value](environment.md#change-a-value) to a new key from `openssl rand -hex 32`, a
+comma, and then the old value. New Messages use the first key, and the old key still opens the older ones.
+Update the copy in the password manager too.
 
 ## Hub sign-in clients
 
-The other apps and Grafana sign in through Hub, each with its own client. Create them with
+The other apps, CSK Ops, Grafana and Mailpit sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -41,7 +55,9 @@ you changed.
 | Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen |
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
+| CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
 | Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
+| Mailpit, production only | `/oauth2/callback` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 
@@ -56,11 +72,13 @@ An app runs without these, with that feature turned off.
 | --- | --- | --- | --- |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-hub` | Invitations and notifications are only logged | the choir's email account |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-bookie` | Ticket emails wait in a queue | the choir's email account |
+| `SMTP_*` | `observability` | [Alerts](observability.md#alerts) show only in Grafana | the same account as `csk-hub` |
 | `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
 | `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | Visits aren't counted | the choir's PostHog project, under **Settings → Project** |
 | `POSTHOG_API_KEY`, with `POSTHOG_PROJECT_ID` | `chalmers-sangkor` | The website's admin has no statistics page | the choir's PostHog, under **Settings → Organization → Service accounts**, so it doesn't belong to a person. Give it only *Query: Read* |
 
-Staging and dev must never have the live Mollie key, and must not send email to members.
+Staging and dev must never have the live Mollie key, and must not send email to
+members. [Mailpit](mailpit.md) is for that.
 
 `TRUSTED_PROXIES` isn't secret, but comes from the server: the subnet of the network `traefik_proxy`,
 shown in Portainer under **Networks**. It is the same in every environment.

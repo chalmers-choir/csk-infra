@@ -14,6 +14,13 @@ services:
   api:
     environment:
       ENVIRONMENT: development
+      # Emails end up in Mailpit (docs/mailpit.md), whatever the stack's variables say.
+      EMAIL_MODE: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: CSK Bookie <bookie@dev-bookie.chalmerssangkor.se>
     image: ghcr.io/chalmers-choir/csk-bookie-api:0.0.6@sha256:01865e212bf92353983f40c422ad377aa6ddcf7d6d0d91aa5eb0174aaaffacca
     mem_limit: 512m
   web:

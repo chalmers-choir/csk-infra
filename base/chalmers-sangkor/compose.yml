@@ -99,10 +99,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    networks:
-      - default
-      - database
-      - traefik_proxy
+    # No network of its own, since the server has room for few. traefik_proxy also leads to the internet.
+    networks: [database, traefik_proxy]
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy

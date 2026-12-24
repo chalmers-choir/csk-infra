@@ -57,11 +57,18 @@ class TestCLI(unittest.TestCase):
             return [self.stack] if path == '/api/stacks' else self.stack
         self.fail('Unexpected host')
 
-    def test_observability_stack_is_production_only(self):
-        (self.root / 'infrastructure/observability').mkdir(parents=True)
-        (self.root / 'infrastructure/observability/stack.env.example').write_text('A=\n')
-        self.assertEqual(set(cli['templates']('production')), {'demo', 'observability'})
+    def test_stacks_that_serve_every_environment_are_production_only(self):
+        for name in ('observability', 'mailpit'):
+            (self.root / 'infrastructure' / name).mkdir(parents=True)
+            (self.root / 'infrastructure' / name / 'stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('production')), {'demo', 'observability', 'mailpit'})
         self.assertEqual(set(cli['templates']('staging')), {'demo-staging'})
+        self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
+
+    def test_csk_ops_is_not_on_dev(self):
+        (self.root / 'base/csk-ops').mkdir(parents=True)
+        (self.root / 'base/csk-ops/stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('staging')), {'demo-staging', 'csk-ops-staging'})
         self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
 
     def configure(self, keys):
