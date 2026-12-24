@@ -6,6 +6,7 @@ production. To deploy a pull request, comment `/deploy` as described in
 [addresses](architecture.md#environments) all start with `dev`.
 
 The sites are public and share a server with production. Deploy only code you trust, and use made-up data.
+Bookie's emails go to [Mailpit](mailpit.md).
 
 ## How a deployment works
 

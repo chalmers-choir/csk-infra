@@ -29,8 +29,8 @@ value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
 # CSK Ops shows dev too, but isn't there.
 [ "$environment" = dev ] || stacks="$stacks csk-ops"
-# One Grafana serves every environment. It signs in with production Hub.
-[ "$environment" != production ] || stacks="$stacks observability"
+# One Grafana and one Mailpit serve the other environments too. They sign in with production Hub.
+[ "$environment" != production ] || stacks="$stacks observability mailpit"
 for stack in $stacks; do
   [ -f "$(env_file "$stack")" ] || {
     echo "${RED}✖${RESET} $(env_file "$stack") is missing. Run scripts/secrets/generate-secrets.py${suffix:+ --$environment} first." >&2
@@ -67,6 +67,7 @@ client() {
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
   [ -n "$host" ] || host="$(value "$ENV_FILE" GRAFANA_HOST)"
+  [ -n "$host" ] || host="$(value "$ENV_FILE" MAILPIT_HOST)"
   if [[ "$environment" == dev && "$host" != "$("$root/scripts/release/check-deployment.py" dev "$stack" --print-host)" ]]; then
     warn "Unexpected dev hostname for $stack."; exit 1
   fi
@@ -128,7 +129,7 @@ client() {
 UPDATED_STACKS=()
 TOTAL_STAGES=6
 [ "$environment" = dev ] || TOTAL_STAGES=7
-[ "$environment" != production ] || TOTAL_STAGES=8
+[ "$environment" != production ] || TOTAL_STAGES=9
 
 banner "Hub sign-in clients ($environment)"
 
@@ -165,6 +166,8 @@ fi
 if [ "$environment" = production ]; then
   client observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
     /login/generic_oauth "Basic profile" "Website access control"
+  client mailpit "Mailpit" MAILPIT_HUB_ISSUER MAILPIT_HUB_CLIENT_ID MAILPIT_HUB_CLIENT_SECRET \
+    /oauth2/callback "Basic profile" "Website access control"
 fi
 
 stage "Encrypt, commit and deploy"

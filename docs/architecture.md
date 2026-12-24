@@ -15,8 +15,8 @@ browser ── HTTPS ──▶ Traefik ──▶ an app's web container ──�
 - **CSK Ops** has no database or files. Its production and staging stacks both show every environment, and it
   isn't on dev.
 - **We run the stacks.** A stack is a group of containers that Portainer starts from one folder here.
-  There is one for each app, and one each for PostgreSQL, file storage and
-  [logs](observability.md).
+  There is one for each app, and one each for PostgreSQL, file storage,
+  [logs](observability.md) and [test emails](mailpit.md).
 - **GitHub builds the images.** Each app's release publishes public images, so Portainer needs no
   registry login.
 
@@ -38,6 +38,7 @@ secrets. Staging and dev never hold copies of production's data.
 | CSK Ops | `ops` | `staging-ops` | none |
 | File storage | `s3` | `staging-s3` | `dev-s3` |
 | Logs | `grafana`, for every environment | | |
+| Test emails | | `mailpit`, for staging and dev | |
 
 The names are under `chalmerssangkor.se`. In DNS they point to `portainer.chs.se`.
 

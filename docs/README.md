@@ -13,6 +13,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 - See whether the apps work in [CSK Ops](https://ops.chalmerssangkor.se), their
   [traffic and errors](observability.md#dashboards) in Grafana, or [search the logs](observability.md#search)
 - [Choose who gets an email when something breaks](observability.md#add-or-remove-someone)
+- [Read the emails that staging and dev send](mailpit.md)
 - [Check or repair an app from its console](maintenance.md)
 - [Give someone access, or remove it](secrets-cli.md#add-or-remove-a-maintainer)
 
@@ -26,8 +27,8 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 
 - [Add a new app](add-an-application.md)
 - [Work with the database](postgres.md) or [file storage](storage.md)
-- [Set up production from nothing](setup.md), [staging](staging.md), [dev](dev.md) or
-  [log collection](observability.md#set-it-up)
+- [Set up production from nothing](setup.md), [staging](staging.md), [dev](dev.md),
+  [log collection](observability.md#set-it-up) or [test emails](mailpit.md#set-it-up)
 
 ## Look something up
 
