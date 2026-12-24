@@ -64,6 +64,13 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(set(cli['templates']('staging')), {'demo-staging'})
         self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
 
+    def test_dev_has_no_database_page(self):
+        (self.root / 'infrastructure/drizzle-gateway').mkdir(parents=True)
+        (self.root / 'infrastructure/drizzle-gateway/stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('production')), {'demo', 'drizzle-gateway'})
+        self.assertEqual(set(cli['templates']('staging')), {'demo-staging', 'drizzle-gateway-staging'})
+        self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
+
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
         config = json.loads(Path(__file__).resolve().parents[2].joinpath('.sops.yaml').read_text())

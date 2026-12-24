@@ -62,8 +62,8 @@ def parse_env(text, filename):
     return unique(pairs)
 
 
-# One of these serves every environment, so staging and dev have none of their own.
-PRODUCTION_ONLY = {'observability'}
+# Stacks that not every environment has. One observability stack serves them all, and dev has no database page.
+ONLY_IN = {'observability': ('production',), 'drizzle-gateway': ('production', 'staging')}
 
 
 def templates(environment, revision=None):
@@ -78,7 +78,7 @@ def templates(environment, revision=None):
         paths = [ROOT / name for name in listing.stdout.decode().split('\0')
                  if re.fullmatch(r'(base|infrastructure)/[^/]+/stack\.env\.example', name)]
     return unique((path.parent.name + suffix, path) for path in paths
-                  if environment == 'production' or path.parent.name not in PRODUCTION_ONLY)
+                  if environment in ONLY_IN.get(path.parent.name, (environment,)))
 
 
 def validate(values):

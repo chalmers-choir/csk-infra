@@ -1,0 +1,101 @@
+# Drizzle Gateway, a web page for looking into the databases. Stack for Portainer: Stacks → Add stack
+# → Git Repository, Compose path infrastructure/drizzle-gateway/compose.yml. Set the variables in
+# stack.env.example. See docs/database-browser.md. Staging runs a second stack from this same file,
+# named drizzle-gateway-staging. Dev has none.
+#
+# Only proxy is public. It lets nobody through to gateway before they have signed in with Hub.
+# gateway reaches the environment's PostgreSQL and nothing else, not even the internet. What it may
+# read or edit there is decided by the role csk_browser, which the postgres stack creates.
+
+# Sends the logs to the observability stack (docs/observability.md).
+x-logging: &logging
+  driver: fluentd
+  options:
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
+
+services:
+  proxy:
+    logging: *logging
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_UPSTREAMS: http://gateway:4983
+      OAUTH2_PROXY_REDIRECT_URL: https://${GATEWAY_HOST:?Set GATEWAY_HOST, e.g. db.chalmerssangkor.se}/oauth2/callback
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: CSK Hub
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${GATEWAY_HUB_ISSUER:?Set GATEWAY_HUB_ISSUER}
+      OAUTH2_PROXY_CLIENT_ID: ${GATEWAY_HUB_CLIENT_ID:?Set GATEWAY_HUB_CLIENT_ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${GATEWAY_HUB_CLIENT_SECRET:?Set GATEWAY_HUB_CLIENT_SECRET}
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # Straight to Hub, without a page that only has a button.
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_SCOPE: openid profile
+      # Hub's website access: Hub admins and Webmästeriet. Anyone else is refused.
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: https://chalmerssangkor.se/claims/website-roles
+      OAUTH2_PROXY_ALLOWED_GROUPS: admin
+      # The user's ID in Hub takes the place of the email address, which Hub isn't asked for.
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: sub
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_COOKIE_SECRET: ${GATEWAY_COOKIE_SECRET:?Set GATEWAY_COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_NAME: __Host-csk-gateway
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      # Hub is asked again after this, so someone who loses access is out by then.
+      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
+    networks:
+      - default
+      - gateway
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.${TRAEFIK_ROUTER:-drizzle-gateway}.rule=Host(`${GATEWAY_HOST:?Set GATEWAY_HOST}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:-drizzle-gateway}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:-drizzle-gateway}.tls.certresolver=letsencrypt
+      - traefik.http.services.${TRAEFIK_ROUTER:-drizzle-gateway}.loadbalancer.server.port=4180
+
+  gateway:
+    logging: *logging
+    image: ghcr.io/drizzle-team/gateway:1.8.0@sha256:aa4043b95d7668905415db777c20f7255eb80e469fc07d6c4a5a176eb6f572bb
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      PORT: "4983"
+      STORE_PATH: /app
+      # Asked for after Hub's sign-in. The apps' containers share the database network and can reach
+      # this one without passing proxy, so it needs a password of its own.
+      MASTERPASS: ${GATEWAY_PASSWORD:?Set GATEWAY_PASSWORD}
+      DATABASE_URL_HUB: postgres://csk_browser:${BROWSER_PASSWORD:?Set BROWSER_PASSWORD}@csk-postgres:5432/csk_hub
+      DATABASE_URL_BOOKIE: postgres://csk_browser:${BROWSER_PASSWORD}@csk-postgres:5432/csk_bookie
+      DATABASE_URL_KLOKKYLEN: postgres://csk_browser:${BROWSER_PASSWORD}@csk-postgres:5432/csk_klokkylen
+      DATABASE_URL_UTANTILL: postgres://csk_browser:${BROWSER_PASSWORD}@csk-postgres:5432/csk_utantill
+      DATABASE_URL_WEBSITE: postgres://csk_browser:${BROWSER_PASSWORD}@csk-postgres:5432/csk_sangkor
+    # Its settings and sessions, in memory. Gateway adds the databases above only when this is empty, so
+    # starting without it every time keeps them as they are here. Nothing people do is saved.
+    tmpfs:
+      - /app
+    networks:
+      - gateway
+      - database
+
+networks:
+  traefik_proxy:
+    external: true
+  # Between proxy and gateway. Internal: no way out to the internet.
+  gateway:
+    internal: true
+  # The environment's PostgreSQL (docs/setup.md). Also internal.
+  database:
+    external: true
+    name: ${DATABASE_NETWORK:-csk-database}

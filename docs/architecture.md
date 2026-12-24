@@ -13,8 +13,8 @@ browser ── HTTPS ──▶ Traefik ──▶ an app's web container ──�
 - **GUD runs the server**, with Docker, Portainer and Traefik. Traefik handles HTTPS and sends each
   hostname to the right container.
 - **We run the stacks.** A stack is a group of containers that Portainer starts from one folder here.
-  There is one for each app, and one each for PostgreSQL, file storage and
-  [logs](observability.md).
+  There is one for each app, and one each for PostgreSQL, file storage, [logs](observability.md) and the
+  [database page](database-browser.md).
 - **GitHub builds the images.** Each app's release publishes public images, so Portainer needs no
   registry login.
 
@@ -34,6 +34,7 @@ secrets. Staging and dev never hold copies of production's data.
 | Utantill | `utantill` | `staging-utantill` | `dev-utantill` |
 | Website | `chalmerssangkor.se` | `staging` | `dev` |
 | File storage | `s3` | `staging-s3` | `dev-s3` |
+| Database page | `db` | `staging-db` | |
 | Logs | `grafana`, for every environment | | |
 
 The names are under `chalmerssangkor.se`. In DNS they point to `portainer.chs.se`.
