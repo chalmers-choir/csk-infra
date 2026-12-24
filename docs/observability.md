@@ -264,5 +264,7 @@ signatures from presigned URLs, and passwords it recognises, but only as a safet
   same value in `.secrets/observability.env`.
 - **`GRAFANA_SECRET_KEY`** encrypts secrets saved in Grafana's own database. The stack saves none
   there, but don't change it once someone has added a data source or an alert contact by hand.
+- **CSK Ops** reads the apps' own checks straight from `loki`, on the network `csk-logs`. Loki has no password,
+  so anything on that network can read, add and delete all logs. Let nothing else join it.
 - **Port 24224** has no password, but listens only on the host itself, so anyone who can run
   programs on the host can add lines.
