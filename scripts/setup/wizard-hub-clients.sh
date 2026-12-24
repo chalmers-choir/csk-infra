@@ -5,6 +5,9 @@
 #
 #   scripts/setup/wizard-hub-clients.sh            production Hub, .secrets/<app>.env
 #   scripts/setup/wizard-hub-clients.sh --staging  staging Hub, .secrets/<app>-staging.env
+#   scripts/setup/wizard-hub-clients.sh --staging csk-ops   only the named apps
+#
+# Apps that already have a client are skipped. Name an app to check its client or replace it.
 #
 # Recover existing files or generate new ones first: this reads each app's PUBLIC_HOST from its file.
 
@@ -18,9 +21,10 @@ out="$root/.secrets"
 environment=production
 case "${1:-}" in
   "") ;;
-  --staging | --dev) environment="${1#--}" ;;
-  *) echo "Usage: $0 [--staging|--dev]" >&2; exit 2 ;;
+  --staging | --dev) environment="${1#--}"; shift ;;
+  -*) echo "Usage: $0 [--staging|--dev] [app...]" >&2; exit 2 ;;
 esac
+named=" $* "
 suffix=""
 [ "$environment" = production ] || suffix="-$environment"
 env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
@@ -31,6 +35,12 @@ stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
 [ "$environment" = dev ] || stacks="$stacks csk-ops"
 # One Grafana and one Mailpit serve the other environments too. They sign in with production Hub.
 [ "$environment" != production ] || stacks="$stacks observability mailpit"
+for stack in "$@"; do
+  [[ "$stack" != csk-hub && " $stacks " == *" $stack "* ]] || {
+    echo "${RED}✖${RESET} $stack has no Hub client in $environment. Choose from: ${stacks#csk-hub }" >&2
+    exit 2
+  }
+done
 for stack in $stacks; do
   [ -f "$(env_file "$stack")" ] || {
     echo "${RED}✖${RESET} $(env_file "$stack") is missing. Run scripts/secrets/generate-secrets.py${suffix:+ --$environment} first." >&2
@@ -55,6 +65,24 @@ copy() {
   note "(the callback is on your clipboard)"
 }
 
+# has_client STACK ISSUER_VAR ID_VAR SECRET_VAR: whether STACK's .secrets file has a client in this Hub.
+has_client() {
+  local file; file="$(env_file "$1")"
+  [ "$(value "$file" "$2")" = "$issuer" ] && [ -n "$(value "$file" "$3")" ] && [ -n "$(value "$file" "$4")" ]
+}
+
+# choose takes the same arguments as client, and decides if the app gets a stage.
+choose() {
+  if [ "$named" != "  " ]; then
+    [[ "$named" == *" $1 "* ]] || return 0
+  elif has_client "$1" "$3" "$4" "$5"; then
+    HAVE_CLIENT="${HAVE_CLIENT:+$HAVE_CLIENT, }$1"
+    return 0
+  fi
+  CHOSEN="$CHOSEN$1 "
+  TOTAL_STAGES=$((TOTAL_STAGES + 1))
+}
+
 # client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP [API_RESOURCE]
 #
 # One stage: shows what to enter in Hub's "Create client" form for STACK, then writes the issuer,
@@ -64,6 +92,7 @@ copy() {
 client() {
   local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8" api_resource="${9:-}"
   local host callback id secret
+  [[ "$CHOSEN" == *" $stack "* ]] || return 0
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
   [ -n "$host" ] || host="$(value "$ENV_FILE" GRAFANA_HOST)"
@@ -74,12 +103,10 @@ client() {
   callback="https://$host$callback_path"
 
   stage "$name ($stack$suffix)"
-  id="$(value "$ENV_FILE" "$id_var")"
-  secret="$(value "$ENV_FILE" "$secret_var")"
-  if [ -n "$id" ] && [ -n "$secret" ] && [ "$(value "$ENV_FILE" "$issuer_var")" = "$issuer" ]; then
+  if has_client "$stack" "$issuer_var" "$id_var" "$secret_var"; then
+    id="$(value "$ENV_FILE" "$id_var")"
     say "$name already has a client in $ENV_FILE."
-    open_url "$admin_url"
-    step "Find $name and compare its client ID with ${BOLD}$id${RESET}."
+    step "In Hub's OIDC clients page ($admin_url), find $name and compare its client ID with ${BOLD}$id${RESET}."
     step "Check that it is enabled and has redirect URL ${BOLD}$callback${RESET}."
     step "Open Edit client: sign-in should be on."
     if [ -n "$api_resource" ]; then step "API resources: only ${BOLD}$api_resource${RESET} should be ticked."
@@ -126,10 +153,38 @@ client() {
   pause
 }
 
+# each_client COMMAND runs COMMAND with the details of every app's client.
+each_client() {
+  "$1" utantill "Utantill" UTANTILL_HUB_ISSUER UTANTILL_HUB_CLIENT_ID UTANTILL_HUB_CLIENT_SECRET \
+    /api/auth/callback "" "Utantill access control"
+  "$1" klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
+    /api/auth/callback "Basic profile" "Klokkylen access control"
+  "$1" csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \
+    /api/staff/hub/callback "Basic profile" "Bookie access control" "Refresh the choir website"
+  "$1" chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
+    /api/admin/oidc/callback/ "Basic profile" "Website access control"
+  if [ "$environment" != dev ]; then
+    "$1" csk-ops "CSK Ops" HUB_ISSUER HUB_CLIENT_ID HUB_CLIENT_SECRET \
+      /api/auth/callback "Basic profile" "Website access control"
+  fi
+  if [ "$environment" = production ]; then
+    "$1" observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
+      /login/generic_oauth "Basic profile" "Website access control"
+    "$1" mailpit "Mailpit" MAILPIT_HUB_ISSUER MAILPIT_HUB_CLIENT_ID MAILPIT_HUB_CLIENT_SECRET \
+      /oauth2/callback "Basic profile" "Website access control"
+  fi
+}
+
 UPDATED_STACKS=()
-TOTAL_STAGES=6
-[ "$environment" = dev ] || TOTAL_STAGES=7
-[ "$environment" != production ] || TOTAL_STAGES=9
+HAVE_CLIENT=""
+CHOSEN=" "
+TOTAL_STAGES=2 # signing in and the last one. choose adds one for each app.
+each_client choose
+if [ "$CHOSEN" = " " ]; then
+  say "Every app already has a client in $environment Hub: $HAVE_CLIENT."
+  say "To check or replace one, name it: $0${suffix:+ --$environment} ${HAVE_CLIENT##*, }"
+  exit 0
+fi
 
 banner "Hub sign-in clients ($environment)"
 
@@ -148,27 +203,10 @@ if command -v curl >/dev/null 2>&1; then
 fi
 open_url "$admin_url"
 step "Sign in as a Hub Admin, so you see the OIDC clients page."
-step "If an app already has a client there, leave it: the wizard asks before replacing one."
+[ -z "$HAVE_CLIENT" ] || note "Skipping the apps that already have a client: $HAVE_CLIENT."
 pause "Signed in?"
 
-client utantill "Utantill" UTANTILL_HUB_ISSUER UTANTILL_HUB_CLIENT_ID UTANTILL_HUB_CLIENT_SECRET \
-  /api/auth/callback "" "Utantill access control"
-client klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
-  /api/auth/callback "Basic profile" "Klokkylen access control"
-client csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \
-  /api/staff/hub/callback "Basic profile" "Bookie access control" "Refresh the choir website"
-client chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
-  /api/admin/oidc/callback/ "Basic profile" "Website access control"
-if [ "$environment" != dev ]; then
-  client csk-ops "CSK Ops" HUB_ISSUER HUB_CLIENT_ID HUB_CLIENT_SECRET \
-    /api/auth/callback "Basic profile" "Website access control"
-fi
-if [ "$environment" = production ]; then
-  client observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
-    /login/generic_oauth "Basic profile" "Website access control"
-  client mailpit "Mailpit" MAILPIT_HUB_ISSUER MAILPIT_HUB_CLIENT_ID MAILPIT_HUB_CLIENT_SECRET \
-    /oauth2/callback "Basic profile" "Website access control"
-fi
+each_client client
 
 stage "Encrypt, commit and deploy"
 if (( ${#UPDATED_STACKS[@]} )); then

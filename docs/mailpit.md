@@ -52,8 +52,7 @@ networks of staging and dev must exist.
    ```
 
    It says `mailpit: written`, and `unchanged` for the others.
-3. **Create the Hub client.** For the apps that have one, answer no when it asks to replace it. For Mailpit, fill
-   in Hub's form as it says:
+3. **Create the Hub client.** The script skips the apps that have one. For Mailpit, fill in Hub's form as it says:
 
    ```bash
    scripts/setup/wizard-hub-clients.sh

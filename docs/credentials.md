@@ -45,8 +45,8 @@ scripts/setup/wizard-hub-clients.sh
 
 or with `--staging` or `--dev` for those Hubs. You need to be an admin in that Hub, and to have
 [restored the files](secrets-cli.md#restore-the-files). For one app at a time, the script shows what to
-fill in under **Admin → OIDC clients** and saves the ID and secret in `.secrets/`. It asks before it
-replaces a client. Afterwards, [encrypt, merge and send them](environment.md#change-a-value) for each app
+fill in under **Admin → OIDC clients** and saves the ID and secret in `.secrets/`. It skips apps
+that already have a client. Afterwards, [encrypt, merge and send them](environment.md#change-a-value) for each app
 you changed.
 
 | App | Callback | Can read | Access control |
@@ -61,7 +61,8 @@ you changed.
 
 Bookie also needs the API resource *Refresh the choir website*.
 
-To renew a client, let the script create a new one. The old secret works until you disable the old client
+To check or renew an app's client, name the app, such as `scripts/setup/wizard-hub-clients.sh --staging csk-ops`.
+The script asks before it replaces a client. The old secret works until you disable the old client
 in Hub.
 
 ## From outside
