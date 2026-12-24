@@ -65,6 +65,12 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(set(cli['templates']('staging')), {'demo-staging'})
         self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
 
+    def test_csk_ops_is_not_on_dev(self):
+        (self.root / 'base/csk-ops').mkdir(parents=True)
+        (self.root / 'base/csk-ops/stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('staging')), {'demo-staging', 'csk-ops-staging'})
+        self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
+
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
         config = json.loads(Path(__file__).resolve().parents[2].joinpath('.sops.yaml').read_text())

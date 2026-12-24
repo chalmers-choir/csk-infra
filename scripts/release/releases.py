@@ -41,6 +41,7 @@ APPS = {app.name: app for app in [
     App('klokkylen', 'klokkylen', True),
     App('utantill', 'utantill', False),
     App('chalmers-sangkor', '', False, 'drizzle'),
+    App('csk-ops', 'ops', False),  # no database, so no migrations either
 ]}
 
 

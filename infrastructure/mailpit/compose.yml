@@ -5,6 +5,10 @@
 # The apps' APIs send to mailpit:1025 on their environment's database network. Production isn't on
 # either network, so it can't send here. mailpit has no way out to the internet, so it can't pass an
 # email on. Only proxy is public, and lets nobody through before they have signed in.
+#
+# proxy and mailpit talk through a socket in a volume, so this stack creates no network. Docker on the
+# server has room for few (docs/troubleshooting.md). proxy can't pass on Mailpit's live updates that way,
+# so the page has to be reloaded to show new emails.
 
 # Sends the logs to the observability stack (docs/observability.md).
 x-logging: &logging
@@ -31,9 +35,9 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     environment:
-      # Listen for browsers only on the network shared with proxy. The apps' containers can send
-      # emails, but not read them.
-      MP_UI_BIND_ADDR: mailpit-inbox:8025
+      # The inbox is only on the socket that proxy opens, not on a network. The apps' containers can
+      # send emails, but not read them. 666, because proxy runs as another user.
+      MP_UI_BIND_ADDR: unix:/inbox/mailpit.sock:666
       # Emails are kept in the container, so they are also gone when it is replaced.
       MP_MAX_MESSAGES: "1000"
       MP_MAX_AGE: 7d
@@ -41,11 +45,18 @@ services:
       # There is no internet to look these up on.
       MP_DISABLE_VERSION_CHECK: "true"
       MP_SMTP_DISABLE_RDNS: "true"
+    # The image's own check can't use a socket.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1025 && test -S /inbox/mailpit.sock"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+    volumes:
+      - inbox:/inbox
     networks:
-      inbox:
-        aliases: [mailpit-inbox]
-      staging: {}
-      dev: {}
+      - staging
+      - dev
 
   # Turns the backup password into the file proxy reads, and exits.
   password:
@@ -72,7 +83,7 @@ services:
     mem_limit: 128m
     environment:
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
-      OAUTH2_PROXY_UPSTREAMS: http://mailpit-inbox:8025
+      OAUTH2_PROXY_UPSTREAMS: unix:///inbox/mailpit.sock
       OAUTH2_PROXY_REDIRECT_URL: https://${MAILPIT_HOST:?Set MAILPIT_HOST, e.g. mailpit.chalmerssangkor.se}/oauth2/callback
       OAUTH2_PROXY_PROVIDER: oidc
       OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: CSK Hub
@@ -107,14 +118,13 @@ services:
       OAUTH2_PROXY_FOOTER: "-"
     volumes:
       - login:/login:ro
+      - inbox:/inbox:ro
     depends_on:
       password:
         condition: service_completed_successfully
       mailpit:
         condition: service_healthy
     networks:
-      - default
-      - inbox
       - traefik_proxy
     labels:
       - traefik.enable=true
@@ -125,12 +135,10 @@ services:
       - traefik.http.services.mailpit.loadbalancer.server.port=4180
 
 networks:
+  # Also proxy's way out to Hub.
   traefik_proxy:
     external: true
-  # Between proxy and mailpit. Internal: no way out to the internet.
-  inbox:
-    internal: true
-  # Where the apps' APIs are (docs/staging.md, docs/dev.md). Both are also internal.
+  # Where the apps' APIs are (docs/staging.md, docs/dev.md). Both are internal: no way out to the internet.
   staging:
     external: true
     name: csk-staging-database
@@ -140,3 +148,4 @@ networks:
 
 volumes:
   login:
+  inbox:

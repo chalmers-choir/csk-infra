@@ -27,6 +27,8 @@ env_file() { printf '%s/%s%s.env' "$out" "$1" "$suffix"; }
 value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 
 stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
+# CSK Ops shows dev too, but isn't there.
+[ "$environment" = dev ] || stacks="$stacks csk-ops"
 # One Grafana and one Mailpit serve the other environments too. They sign in with production Hub.
 [ "$environment" != production ] || stacks="$stacks observability mailpit"
 for stack in $stacks; do
@@ -126,7 +128,8 @@ client() {
 
 UPDATED_STACKS=()
 TOTAL_STAGES=6
-[ "$environment" != production ] || TOTAL_STAGES=8
+[ "$environment" = dev ] || TOTAL_STAGES=7
+[ "$environment" != production ] || TOTAL_STAGES=9
 
 banner "Hub sign-in clients ($environment)"
 
@@ -156,6 +159,10 @@ client csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLI
   /api/staff/hub/callback "Basic profile" "Bookie access control" "Refresh the choir website"
 client chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
   /api/admin/oidc/callback/ "Basic profile" "Website access control"
+if [ "$environment" != dev ]; then
+  client csk-ops "CSK Ops" HUB_ISSUER HUB_CLIENT_ID HUB_CLIENT_SECRET \
+    /api/auth/callback "Basic profile" "Website access control"
+fi
 if [ "$environment" = production ]; then
   client observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
     /login/generic_oauth "Basic profile" "Website access control"

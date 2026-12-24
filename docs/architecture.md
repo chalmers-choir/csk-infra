@@ -12,6 +12,8 @@ browser ── HTTPS ──▶ Traefik ──▶ an app's web container ──�
 
 - **GUD runs the server**, with Docker, Portainer and Traefik. Traefik handles HTTPS and sends each
   hostname to the right container.
+- **CSK Ops** has no database or files. Its production and staging stacks both show every environment, and it
+  isn't on dev.
 - **We run the stacks.** A stack is a group of containers that Portainer starts from one folder here.
   There is one for each app, and one each for PostgreSQL, file storage,
   [logs](observability.md) and [test emails](mailpit.md).
@@ -33,6 +35,7 @@ secrets. Staging and dev never hold copies of production's data.
 | Klokkylen | `klokkylen` | `staging-klokkylen` | `dev-klokkylen` |
 | Utantill | `utantill` | `staging-utantill` | `dev-utantill` |
 | Website | `chalmerssangkor.se` | `staging` | `dev` |
+| CSK Ops | `ops` | `staging-ops` | none |
 | File storage | `s3` | `staging-s3` | `dev-s3` |
 | Logs | `grafana`, for every environment | | |
 | Test emails | | `mailpit`, for staging and dev | |
@@ -89,7 +92,7 @@ Production and staging have the same limits, so that staging shows if one is too
 
 | Container | Limit |
 | --- | --- |
-| An app's API | 512 MB |
+| An app's API, and CSK Ops | 512 MB |
 | Utantill | 1 GB, because importing a song unpacks up to 128 MB |
 | Website | 2 GB, because it resizes images |
 | `web`, which only serves files | 128 MB |

@@ -19,12 +19,13 @@ Note owners and expiry dates somewhere private, not here.
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
+| `COOKIE_SECRET` | `csk-ops` | Everyone is signed out |
 | `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ## Hub sign-in clients
 
-The other apps, Grafana and Mailpit sign in through Hub, each with its own client. Create them with
+The other apps, CSK Ops, Grafana and Mailpit sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -42,6 +43,7 @@ you changed.
 | Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen |
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
+| CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
 | Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
 | Mailpit, production only | `/oauth2/callback` | Basic profile | Website |
 
@@ -58,6 +60,7 @@ An app runs without these, with that feature turned off.
 | --- | --- | --- | --- |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-hub` | Invitations and notifications are only logged | the choir's email account |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-bookie` | Ticket emails wait in a queue | the choir's email account |
+| `SMTP_*` | `observability` | [Alerts](observability.md#alerts) show only in Grafana | the same account as `csk-hub` |
 | `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
 | `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | No statistics | the choir's PostHog project |
 

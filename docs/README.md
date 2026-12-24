@@ -10,7 +10,9 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 - [Deploy a release](releases.md), or [roll one back](releases.md#roll-back)
 - [Change a setting or a secret](environment.md)
 - [Try a pull request on dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md)
-- [See how the apps are doing](observability.md#dashboards), or [search the logs](observability.md#search)
+- See whether the apps work in [CSK Ops](https://ops.chalmerssangkor.se), their
+  [traffic and errors](observability.md#dashboards) in Grafana, or [search the logs](observability.md#search)
+- [Choose who gets an email when something breaks](observability.md#add-or-remove-someone)
 - [Read the emails that staging and dev send](mailpit.md)
 - [Check or repair an app from its console](maintenance.md)
 - [Give someone access, or remove it](secrets-cli.md#add-or-remove-a-maintainer)

@@ -14,6 +14,7 @@ Production can't reach it, and Mailpit can't reach the internet, so nothing is p
 1. Open the address and choose **Sign in with CSK Hub**. It is production's Hub. Hub admins and Webmästeriet
    get in, as in Grafana.
 2. Emails are marked **Staging** or **Dev**. Click the mark in the menu to see only those.
+3. **Reload the page to see new emails.** They don't appear by themselves.
 
 **When Hub is down**, sign in with the username `csk` and `MAILPIT_PASSWORD` from `.secrets/mailpit.env`.
 
@@ -73,7 +74,8 @@ networks of staging and dev must exist.
 
 - **Hub is asked again after a day**, so someone who loses access there is out by then. To sign everyone out at
   once, [rotate](environment.md#rotate-a-generated-secret) `MAILPIT_COOKIE_SECRET`.
-- **The apps can send to Mailpit but not read it.** It shows the inbox only on the network it shares with `proxy`.
+- **The apps can send to Mailpit but not read it.** It shows the inbox only to
+  `proxy`, through a socket in the volume `inbox` and not over a network.
 - **To update**, change the version and digest in [the Compose file](../infrastructure/mailpit/compose.yml).
   Read [oauth2-proxy's release notes](https://github.com/oauth2-proxy/oauth2-proxy/releases) for security fixes,
   since it is what keeps others out.
