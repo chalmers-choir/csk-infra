@@ -13,19 +13,26 @@ services:
       S3_BUCKET: csk-hub
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.0@sha256:136b0519a66b2cc79cc631cbed3bd5a1b39973dc64182ed80d7ae64b9efbd027
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.1@sha256:077060e405c503a2ba5c43a63bea6bbb115951c810e6ce560438275cf0f53acd
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: development
       # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
       CHOIR_WEBSITE_URL: https://dev.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.0@sha256:136b0519a66b2cc79cc631cbed3bd5a1b39973dc64182ed80d7ae64b9efbd027
+      # Emails end up in Mailpit (docs/mailpit.md), whatever the stack's variables say.
+      EMAIL_MODE: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: hub@dev-portal.chalmerssangkor.se
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.1@sha256:077060e405c503a2ba5c43a63bea6bbb115951c810e6ce560438275cf0f53acd
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.9.0@sha256:453d7f13039640b5cf0e672f9a74708e4b77b569a481147a97d7792a051f84f1
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.9.1@sha256:bafd5307953cb01d75c6af669d613a072807cd5df29e32c751a5400e0fe067f0
     mem_limit: 128m
 
 configs:
