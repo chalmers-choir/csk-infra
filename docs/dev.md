@@ -1,8 +1,7 @@
 # Dev
 
 One site per app where a pull request can be tried. In between, each site runs the same release as
-production. To deploy a pull request, the latest `main` or the latest stable release, comment on a pull
-request as described in
+production. To deploy a pull request, the latest `main` or the latest stable release, follow
 [Shared dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md). The
 [addresses](architecture.md#environments) all start with `dev`.
 
@@ -33,7 +32,7 @@ release needs a new required setting, [add it to dev](#change-its-settings) too.
 
 If it fails, production is not affected. The production pull request gets a comment with ❌.
 
-To put a release back by hand, comment `/deploy stable`. To deploy exactly the release that production has,
+To put the latest stable release back by hand, run the app's *Deploy to shared dev* with `stable`. To deploy exactly the release that production has,
 run *Update shared dev* on `main` with only the app chosen.
 
 ## Demo data
