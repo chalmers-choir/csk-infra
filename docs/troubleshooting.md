@@ -25,6 +25,7 @@ Start with what you see. If a new version broke something in production,
 | `Timed out waiting for stacks`, or `stacks … returned failure` | Open the pull request's checks and fix what failed. Then rerun it |
 | `Deployment freeze active` | Someone [froze deployments](deployment-policy.md#freeze-deployments). Ask why before you remove the freeze |
 | `Live pins differ from requested release` | Staging runs another version, usually a newer one. See [A fix while staging is ahead](deployment-policy.md#a-fix-while-staging-is-ahead) |
+| `Refusing the hotfix` | Production runs another version line than the fix. Release the fix for the line in production |
 | `Refusing production downgrade` | Production already runs a newer version. To go back, [roll back](releases.md#roll-back) |
 | Something else, or no run at all | [Start the deployment by hand](releases.md#start-a-deployment-by-hand) |
 

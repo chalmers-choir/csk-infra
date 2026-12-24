@@ -28,6 +28,10 @@ on:
       migrations:
         description: Whether the release adds database migrations (yes, no or unknown)
         default: unknown
+      hotfix:
+        description: A fix from a release/X.Y branch. A newer version on staging stays there, and dev is left alone
+        type: boolean
+        default: false
 
 concurrency:
   group: propose-${{ inputs.check_only && 'preflight' || inputs.app || 'preflight' }}
@@ -77,14 +81,17 @@ jobs:
           IMAGES: ${{ inputs.images }}
           RELEASE_URL: ${{ inputs.release_url }}
           MIGRATIONS: ${{ inputs.migrations }}
+          HOTFIX: ${{ inputs.hotfix }}
         run: |
           : "${VERSION:?Missing version}" "${IMAGES:?Missing images}" "${RELEASE_URL:?Missing release URL}"
+          flags=()
+          [[ "$HOTFIX" != true ]] || flags+=(--hotfix)
           scripts/release/deploy-release.py --app "$APP" --version "$VERSION" --release-url "$RELEASE_URL" \
-            --migrations "${MIGRATIONS:-unknown}" "$IMAGES"
+            --migrations "${MIGRATIONS:-unknown}" "${flags[@]}" "$IMAGES"
 
       # When production needs a manual merge, Check deployment does this instead.
       - name: Deploy the same release to dev
-        if: github.event_name == 'workflow_dispatch' && !inputs.check_only
+        if: github.event_name == 'workflow_dispatch' && !inputs.check_only && !inputs.hotfix
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
