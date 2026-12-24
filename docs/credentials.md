@@ -137,6 +137,10 @@ A Grafana token lets agents search the logs, production included, and nothing el
 in their Claude cloud environment, not here. See
 [how to create, renew and revoke it](observability.md#let-coding-agents-read-the-logs).
 
+The password of dev's [demo accounts](dev.md#accounts) lets them sign in there. It is saved here as
+`DEMO_PASSWORD`, and in their cloud environment. See
+[how to give an agent access, and change it](https://github.com/chalmers-choir/.github/blob/main/docs/agents-on-dev.md#give-an-agent-access).
+
 ## Your own
 
 | Credential | Where | Renew it |
