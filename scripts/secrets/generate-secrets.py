@@ -43,6 +43,7 @@ APPS = {
     'chalmers-sangkor': 'csk_sangkor',
 }
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
+       'MESSAGE_ENCRYPTION_KEYS',
        'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY',
        'COOKIE_SECRET'}
 # 32 characters, because oauth2-proxy uses the text itself as a 32-byte key.
