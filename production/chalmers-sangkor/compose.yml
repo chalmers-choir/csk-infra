@@ -9,10 +9,10 @@ services:
   migrate:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.4.0@sha256:ae3dca50efd4874857d785ecf5540241dfea57a47ac764910c85c92ae19680eb
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.4.1@sha256:74e8f06404e835281d007e67ed613a95d09584ec751b5c5ba8fe40532f28200d
     mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.4.0@sha256:ae3dca50efd4874857d785ecf5540241dfea57a47ac764910c85c92ae19680eb
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.4.1@sha256:74e8f06404e835281d007e67ed613a95d09584ec751b5c5ba8fe40532f28200d
     mem_limit: 2g
