@@ -21,6 +21,7 @@ Safe to run again, and those that change something ask first or show what they w
 | --- | --- | --- |
 | `csk secrets` | [Encrypts and restores](../docs/secrets-cli.md) the stacks' settings | `secrets/` or `.secrets/` |
 | `csk portainer` | [Sends settings to Portainer](../docs/environment.md#change-a-value). `plan` only compares | The stack, which restarts |
+| `csk check-sync` | [Compares every stack in Portainer with Git](../docs/environment.md#check-that-git-and-portainer-match), and says how to fix what differs | Nothing |
 | `secrets/generate-secrets.py` | Creates missing passwords and keys, for production, `--staging` or `--dev`. Keeps existing values, and leaves the previous file as `.bak` | `.secrets/` |
 | `setup/wizard-hub-clients.sh` | Guides you through [creating Hub clients](../docs/credentials.md#hub-sign-in-clients) | `.secrets/` |
 | `setup/wizard-infra-token.sh` | Creates or renews [`CSK_INFRA_TOKEN`](../docs/credentials.md#csk_infra_token) | Secrets in the apps' repositories |

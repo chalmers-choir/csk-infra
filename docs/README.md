@@ -8,7 +8,8 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 ## I want to
 
 - [Deploy a release](releases.md), or [roll one back](releases.md#roll-back)
-- [Change a setting or a secret](environment.md)
+- [Change a setting or a secret](environment.md), or
+  [check that Portainer has the same ones as Git](environment.md#check-that-git-and-portainer-match)
 - [Propose a change](getting-started.md#only-proposing-a-change) without access to the server
 - [Try a pull request on dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md)
 - See whether the apps work in [CSK Ops](https://ops.chalmerssangkor.se), their

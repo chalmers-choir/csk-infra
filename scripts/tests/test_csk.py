@@ -203,6 +203,61 @@ class TestCLI(unittest.TestCase):
         self.invoke(self.invoke()['digest'])
         self.assertEqual(len(self.writes), 1)
 
+    def check_sync(self, code, *args):
+        with patch.object(sys, 'argv', ['csk', 'check-sync', *args]), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as self.err:
+            try:
+                cli['main']()
+                self.assertEqual(code, 0)
+            except SystemExit as stop:
+                self.assertEqual(1 if isinstance(stop.code, str) else stop.code, code)
+        self.assertNotIn('original', out.getvalue())
+        self.assertNotIn('secret value', out.getvalue())
+        self.assertFalse(self.writes)
+        return out.getvalue()
+
+    def test_check_sync(self):
+        self.publish()
+        out = self.check_sync(2, 'staging')
+        self.assertIn('✖ demo-staging (last changed in Git: ', out)
+        self.assertIn('Different values: A\n', out)
+        self.assertIn('Only in Git: C\n', out)
+        self.assertIn('Only in Portainer: B\n', out)
+        self.assertIn('Only in Portainer, and unused: D\n', out)
+        self.assertIn('scripts/csk portainer plan staging demo-staging\n', out)
+
+        # Only what applies is explained.
+        self.stack['Env'] = [dict(name=k, value=v) for k, v in dict(A='secret value', C='x=y', D='original').items()]
+        out = self.check_sync(2, 'staging', 'demo')
+        self.assertNotIn('portainer plan', out)
+        self.assertNotIn('decide which side', out)
+        self.assertIn('remove the variable', out)
+
+        # An empty value is the same as none.
+        self.stack['Env'][2]['value'] = ''
+        self.assertIn('✓ demo-staging\n', self.check_sync(0, 'staging'))
+
+    def test_check_sync_goes_on_when_a_stack_cannot_be_compared(self):
+        self.publish()
+        out = self.check_sync(1)
+        self.assertIn('✖ demo: secrets/production/demo.enc.env is missing', out)
+        self.assertIn('Different values: A\n', out)
+        self.stack['Name'] = 'other'
+        self.assertIn('found 0', self.check_sync(1, 'staging'))
+
+    def test_check_sync_warns_about_an_old_checkout(self):
+        self.publish()
+        self.git('init', '-q', '--bare', 'remote.git')
+        self.git('remote', 'add', 'origin', str(self.root / 'remote.git'))
+        self.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+        self.check_sync(2, 'staging')
+        self.assertEqual(self.err.getvalue(), '')
+        self.env.write_text('A=changed\n')
+        self.publish()
+        self.check_sync(2, 'staging')
+        self.assertIn('may not be the latest main', self.err.getvalue())
+
     def test_stale(self):
         self.publish()
         plan = self.invoke()
