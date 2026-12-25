@@ -4,7 +4,7 @@ For example a password, an API key or an email server. You need to have done
 [Getting started](getting-started.md).
 
 A stack's settings are environment variables. Their names and meanings are in the stack's
-`stack.env.example`, and their values are encrypted in `secrets/`. Portainer keeps its own copy of the
+`stack.env.example`, [this list](variables.md) says which are required, and their values are encrypted in `secrets/`. Portainer keeps its own copy of the
 values, so a change is done in both places: first here, then sent to Portainer.
 
 ## Change a value
@@ -110,7 +110,8 @@ and its description says what to set. The release notes link to it. Here, do thi
 
 1. **Add the name.** In `base/<app>/compose.yml`, write `${NAME:?Set NAME}` if the app needs it, so that a
    missing value stops the deployment, or `${NAME:-default}` if it is optional. Add it to
-   `stack.env.example` with a comment that says where the value comes from.
+   `stack.env.example` with a comment that says where the value comes from, and to the
+   [list of required variables](variables.md#required) if it is one.
 2. **Add the values** for both staging and production. Run `scripts/secrets/generate-secrets.py`, and again with
    `--staging`. It adds the new names and lists those you must fill in. Encrypt them.
 3. **Open a pull request** with all of it. `scripts/validation/check-env.py` checks that the names match.

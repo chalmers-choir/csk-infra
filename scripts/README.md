@@ -35,7 +35,7 @@ CI runs these on every pull request.
 
 | Script | What it checks |
 | --- | --- |
-| `validation/check-env.py` | Each stack's `compose.yml` and `stack.env.example` name the same variables |
+| `validation/check-env.py` | Each stack's `compose.yml` and `stack.env.example` name the same variables, and the required ones are in [the list](../docs/variables.md) |
 | `validation/check-stacks.py` | Every Compose file is valid, alone and merged |
 | `secrets/check-secrets.py` | No readable secrets are added to Git |
 

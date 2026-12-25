@@ -33,7 +33,7 @@ For dev, also add it to `scripts/dev/dev_images.py`, `.github/workflows/pin-dev.
 `scripts/setup/wizard-portainer-stack.sh`, and
 [set up its workflow](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md#set-it-up-for-an-application).
 
-Run [the checks](emergency.md#checks) and the tests, `scripts/tests/test_*.py`.
+Run [the checks](getting-started.md#only-proposing-a-change) and the tests, `scripts/tests/test_*.py`.
 
 ## 3. Create its secrets
 

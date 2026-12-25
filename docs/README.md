@@ -9,6 +9,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 
 - [Deploy a release](releases.md), or [roll one back](releases.md#roll-back)
 - [Change a setting or a secret](environment.md)
+- [Propose a change](getting-started.md#only-proposing-a-change) without access to the server
 - [Try a pull request on dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md)
 - See whether the apps work in [CSK Ops](https://ops.chalmerssangkor.se), their
   [traffic and errors](observability.md#dashboards) in Grafana, or [search the logs](observability.md#search)
@@ -32,6 +33,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 
 ## Look something up
 
+- [Environment variables](variables.md): which are required, and how to get each one
 - [Credentials](credentials.md): every password, key and token, and how to renew it
 - [Encrypted secrets](secrets-cli.md): the `scripts/csk secrets` commands and their messages
 - [Deployment policy](deployment-policy.md): what deploys by itself, and what waits for a person
@@ -47,6 +49,7 @@ copying it:
 | Fact | Home |
 | --- | --- |
 | Which variables a stack has, and where each value comes from | its `stack.env.example` |
+| Which variables are required | its `compose.yml`, as `${NAME:?…}`. A check keeps [the list](variables.md) complete |
 | A stack's services and start order | its `compose.yml` |
 | Which version runs | `production/`, `staging/` and the `dev` branch |
 | A script's options | its `--help`, or the comment at the top |
