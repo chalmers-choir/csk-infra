@@ -9,15 +9,15 @@ services:
   migrate:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.1@sha256:69ef36bcb687198d7900e2db77dbc36fcaddf756de1a3a7ce6e764cdaea4fcf2
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.2@sha256:223323706e5d320599067d22ac9cd941cdc394ce29262ba02376e6a1f973c6b3
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.1@sha256:69ef36bcb687198d7900e2db77dbc36fcaddf756de1a3a7ce6e764cdaea4fcf2
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.2@sha256:223323706e5d320599067d22ac9cd941cdc394ce29262ba02376e6a1f973c6b3
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.4.1@sha256:24e2dcc552a1292ba885a91c5834324a44761c87fc884a4f3e8d44d33581e47d
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.4.2@sha256:d252f6d64bd88b16f0898caa89f805a78aba13e2733ecc3348a1b7d5cade9293
     mem_limit: 128m
