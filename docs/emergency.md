@@ -97,17 +97,8 @@ scripts/release/deploy-release.py --app csk-hub --version 0.5.0 --migrations no 
 
 ## Checks
 
-The checks CI runs on every PR are scripts too:
-
-```bash
-scripts/validation/check-env.py      # each stack.env.example lists exactly the variables its files read
-scripts/validation/check-stacks.py   # every Compose file valid on its own and merged, as Portainer reads them
-python3 scripts/secrets/check-secrets.py   # no plaintext secrets
-shellcheck scripts/*/*.sh
-pipx run ruff==0.16.9 check .   # mistakes in the Python scripts
-```
-
-CI also checks the workflows with [actionlint](https://github.com/rhysd/actionlint).
+The checks that CI runs on every pull request are scripts too. When Actions is down,
+[run them yourself](getting-started.md#only-proposing-a-change).
 
 ## If GitHub itself is down
 

@@ -12,6 +12,7 @@ and holds the guides for operating them. The apps' own code lives in their own r
 
 | I want to | Go to |
 | --- | --- |
+| Propose a change, without access to the server | [Only proposing a change?](docs/getting-started.md#only-proposing-a-change) |
 | Get access and set up my computer | [Getting started](docs/getting-started.md) |
 | Deploy a release, or roll one back | [Deploy a release](docs/releases.md) |
 | Change a setting or a secret | [Change a setting or secret](docs/environment.md) |

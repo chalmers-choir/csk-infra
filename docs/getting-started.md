@@ -2,6 +2,35 @@
 
 For a new maintainer. Afterwards you can read the logs, change settings and deploy.
 
+## Only proposing a change?
+
+To change a guide, a script or a Compose file, you need no access, keys or `.env`. Install Git, Python 3.9 or
+later, Docker with Compose, [ShellCheck](https://www.shellcheck.net) and [pipx](https://pipx.pypa.io). On
+macOS, that is Docker Desktop and
+
+```bash
+brew install git python shellcheck pipx
+```
+
+Clone the repository, or a fork if you can't push to it. Make your change on a branch and run the checks from
+the root. CI runs them too:
+
+```bash
+scripts/validation/check-env.py            # compose.yml and stack.env.example name the same variables
+scripts/validation/check-stacks.py         # every Compose file is valid
+python3 scripts/secrets/check-secrets.py   # no readable secrets
+shellcheck scripts/*/*.sh
+pipx run ruff==0.16.9 check .              # mistakes in the Python scripts
+```
+
+If you changed a script, also run [its tests](../scripts/README.md#changing-a-script). CI checks the workflows
+with [actionlint](https://github.com/rhysd/actionlint) as well.
+
+Then open a pull request. A maintainer merges it, because **merging deploys**. You can't change values in
+`secrets/` without a key, so write what should change in the pull request instead.
+
+The rest of this page is for maintainers.
+
 ## 1. Get access
 
 | Access | Ask | For |
@@ -27,7 +56,7 @@ gh repo clone chalmers-choir/csk-infra
 cd csk-infra
 ```
 
-Docker is only needed for [checking Compose files](emergency.md#checks) and
+Docker is only needed for [checking Compose files](#only-proposing-a-change) and
 [setting up dev](dev.md#set-up-dev).
 
 ## 3. Set up your key
@@ -45,8 +74,15 @@ Secrets are in this repository, encrypted for each maintainer's key. Follow
    ```
 
 2. In Portainer, open your account menu → **Access tokens** and create one.
-3. Fill in `.env`: Portainer's address in `PORTAINER_URL`, such as `https://portainer.example.org`, and
-   the token in `PORTAINER_API_KEY`.
+3. Paste the token as `PORTAINER_API_KEY` in `.env`.
+
+These are all the variables you need:
+
+| Variable | What it is | Where it comes from |
+| --- | --- | --- |
+| `PORTAINER_API_KEY` | Your access token | Step 2 |
+| `PORTAINER_URL` | Portainer's address | Filled in already |
+| `SOPS_AGE_KEY_FILE` | The path to the key from [step 3](#3-set-up-your-key) | Filled in already. Change it if your key is somewhere else |
 
 Load the file in each new terminal before you use `scripts/csk`:
 
