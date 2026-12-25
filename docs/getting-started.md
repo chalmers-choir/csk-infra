@@ -74,8 +74,15 @@ Secrets are in this repository, encrypted for each maintainer's key. Follow
    ```
 
 2. In Portainer, open your account menu → **Access tokens** and create one.
-3. Fill in `.env`: Portainer's address in `PORTAINER_URL`, such as `https://portainer.example.org`, and
-   the token in `PORTAINER_API_KEY`. The rest [is filled in already](variables.md#on-your-computer).
+3. Paste the token as `PORTAINER_API_KEY` in `.env`.
+
+These are all the variables you need:
+
+| Variable | What it is | Where it comes from |
+| --- | --- | --- |
+| `PORTAINER_API_KEY` | Your access token | Step 2 |
+| `PORTAINER_URL` | Portainer's address | Filled in already |
+| `SOPS_AGE_KEY_FILE` | The path to the key from [step 3](#3-set-up-your-key) | Filled in already. Change it if your key is somewhere else |
 
 Load the file in each new terminal before you use `scripts/csk`:
 

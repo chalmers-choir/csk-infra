@@ -33,7 +33,6 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 
 ## Look something up
 
-- [Environment variables](variables.md): which are required, and how to get each one
 - [Credentials](credentials.md): every password, key and token, and how to renew it
 - [Encrypted secrets](secrets-cli.md): the `scripts/csk secrets` commands and their messages
 - [Deployment policy](deployment-policy.md): what deploys by itself, and what waits for a person
@@ -49,7 +48,6 @@ copying it:
 | Fact | Home |
 | --- | --- |
 | Which variables a stack has, and where each value comes from | its `stack.env.example` |
-| Which variables are required | its `compose.yml`, as `${NAME:?…}`. A check keeps [the list](variables.md) complete |
 | A stack's services and start order | its `compose.yml` |
 | Which version runs | `production/`, `staging/` and the `dev` branch |
 | A script's options | its `--help`, or the comment at the top |
