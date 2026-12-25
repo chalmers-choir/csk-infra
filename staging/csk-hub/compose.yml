@@ -12,7 +12,7 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.1@sha256:077060e405c503a2ba5c43a63bea6bbb115951c810e6ce560438275cf0f53acd
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.2@sha256:581e923b5ccc8f92dfa3b763df8987ecf33e1f7369cea5507cee92418da48fb9
     mem_limit: 512m
   api:
     environment:
@@ -26,10 +26,10 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: hub@staging-portal.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.1@sha256:077060e405c503a2ba5c43a63bea6bbb115951c810e6ce560438275cf0f53acd
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.9.2@sha256:581e923b5ccc8f92dfa3b763df8987ecf33e1f7369cea5507cee92418da48fb9
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.9.1@sha256:bafd5307953cb01d75c6af669d613a072807cd5df29e32c751a5400e0fe067f0
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.9.2@sha256:1007e158b8a2194cfe92c4ad1211641184b57cf6a437110ca12d1b5fa50dbe23
     mem_limit: 128m
