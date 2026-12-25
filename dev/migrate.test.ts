@@ -51,12 +51,12 @@ const seedScript = `
   await sql.close();
 `;
 
-async function image(migrations: Record<string, string>, seed = "bun seed.ts") {
+async function image(migrations: Record<string, string>, seed = "bun seed.ts", migrate = "bun migrate.ts") {
   rmSync(join(app, "drizzle"), { recursive: true, force: true });
   for (const [name, text] of Object.entries(migrations)) await Bun.write(join(app, "drizzle", `${name}.sql`), text);
   await Bun.write(join(app, "migrate.ts"), migrateScript);
   await Bun.write(join(app, "seed.ts"), seedScript);
-  const scripts = { "db:migrate": "bun migrate.ts", ...(seed && { "db:seed:demo": seed }) };
+  const scripts = { "db:migrate": migrate, ...(seed && { "db:seed:demo": seed }) };
   await Bun.write(join(app, "package.json"), JSON.stringify({ scripts }));
 }
 
@@ -175,6 +175,12 @@ test("starts over once for each request", async () => {
   await query("insert into songs values ('mine')");
   expect(await deploy({ RESET_REQUEST: "123" })).toBe(true);
   expect(await songs()).toEqual(["demo", "mine"]);
+});
+
+test("gives BETTER_AUTH_SECRET to the demo data, but not to the migrations", async () => {
+  await image(first, "test -n \"$BETTER_AUTH_SECRET\" && bun seed.ts", "test -z \"$BETTER_AUTH_SECRET\" && bun migrate.ts");
+  expect(await deploy({ BETTER_AUTH_SECRET: "secret" })).toBe(true);
+  expect(await songs()).toEqual(["demo"]);
 });
 
 test("tries again after the demo data failed", async () => {
