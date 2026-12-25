@@ -31,7 +31,7 @@ def check_index():
         elif path == '.example.env':
             settings = [line for line in raw.splitlines() if line and not line.startswith(b'#')]
             if settings != [
-                b'PORTAINER_URL=',
+                b'PORTAINER_URL=https://portainer.chs.se',
                 b'PORTAINER_API_KEY=',
                 b'SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt"',
             ]:
