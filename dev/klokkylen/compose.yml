@@ -13,17 +13,17 @@ services:
       S3_BUCKET: klokkylen
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/klokkylen-api:0.3.4@sha256:84700cfd653f9fb98d74fb9a8bc279a565de16a1b1b65f081ab4cea6bef4b36c
+    image: ghcr.io/chalmers-choir/klokkylen-api:dev-37c9de6bc87dee6f9b0034ccd76c3925609ec00a-51702304857-1@sha256:bfda1cbf2c66c040d1a3e779c310878acb0b0c94cdbb36b7e60d52afecb0c64a
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/klokkylen-api:0.3.4@sha256:84700cfd653f9fb98d74fb9a8bc279a565de16a1b1b65f081ab4cea6bef4b36c
+    image: ghcr.io/chalmers-choir/klokkylen-api:dev-37c9de6bc87dee6f9b0034ccd76c3925609ec00a-51702304857-1@sha256:bfda1cbf2c66c040d1a3e779c310878acb0b0c94cdbb36b7e60d52afecb0c64a
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/klokkylen-web:0.3.4@sha256:53530be3ce73d5709f29c5875ddffab636915b1f225c63c269623d8a4bf60df8
+    image: ghcr.io/chalmers-choir/klokkylen-web:dev-37c9de6bc87dee6f9b0034ccd76c3925609ec00a-51702304857-1@sha256:d10ae94e7c73e79489a52a87069a471f818216691d83f1fc87bd1d2d94af789f
     mem_limit: 128m
 
 configs:
@@ -35,13 +35,17 @@ configs:
       import { S3Client, SQL } from "bun";
 
       const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
+      // Hub's demo data needs BETTER_AUTH_SECRET, but its db:migrate only runs without it: the API has that
+      // setting, and the job that migrates doesn't.
+      const { BETTER_AUTH_SECRET: _, ...migrationEnv } = process.env;
       if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
       const sql = new SQL(DATABASE_URL!, { max: 1 });
       const bucket = new S3Client();
 
-      function run(script: string) {
-        return Bun.spawnSync(["bun", "run", script], { stdio: ["ignore", "inherit", "inherit"] }).success;
+      function run(script: "db:migrate" | "db:seed:demo") {
+        const env = script === "db:migrate" ? migrationEnv : process.env;
+        return Bun.spawnSync(["bun", "run", script], { env, stdio: ["ignore", "inherit", "inherit"] }).success;
       }
 
       /** Whether the database has a migration that this version doesn't. */
