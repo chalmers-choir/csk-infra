@@ -10,7 +10,7 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.2@sha256:223323706e5d320599067d22ac9cd941cdc394ce29262ba02376e6a1f973c6b3
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.3@sha256:fd43db5a47d36eef5b6d50abf455ef836861dec6e9de9a40e9a53f8b96415d9b
     mem_limit: 512m
   api:
     environment:
@@ -22,10 +22,10 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: CSK Bookie <bookie@staging-bookie.chalmerssangkor.se>
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.2@sha256:223323706e5d320599067d22ac9cd941cdc394ce29262ba02376e6a1f973c6b3
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.4.3@sha256:fd43db5a47d36eef5b6d50abf455ef836861dec6e9de9a40e9a53f8b96415d9b
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.4.2@sha256:d252f6d64bd88b16f0898caa89f805a78aba13e2733ecc3348a1b7d5cade9293
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.4.3@sha256:05d56123c9a90ba84267415b775f11331db1d31a30ddd80935641eb8dc14923e
     mem_limit: 128m
