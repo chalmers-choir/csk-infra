@@ -7,13 +7,16 @@ services:
         target: /dev-migrate.ts
     environment:
       ENVIRONMENT: development
-      RESET_REQUEST: "51688998897"
+      RESET_REQUEST: "51692050617"
       # For the reset (dev/migrate.ts). This address only exists on dev's database network.
       S3_ENDPOINT: http://csk-dev-garage:3900
       S3_REGION: garage
       S3_BUCKET: csk-hub
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      # The demo data holds Messages, encrypted with the key that api reads them with.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
+      MESSAGE_ENCRYPTION_KEYS: ${MESSAGE_ENCRYPTION_KEYS}
     image: ghcr.io/chalmers-choir/csk-hub-api:0.9.1@sha256:077060e405c503a2ba5c43a63bea6bbb115951c810e6ce560438275cf0f53acd
     mem_limit: 512m
   api:
