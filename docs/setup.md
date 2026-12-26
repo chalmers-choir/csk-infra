@@ -99,7 +99,7 @@ Hub comes first, because the others sign in through it.
    ```
 
    The second command sends an activation link by email. With `EMAIL_MODE=log`, it prints the email in the
-   console instead. In staging, the email is in [Mailpit](mailpit.md).
+   console instead. Hub staging also uses its configured email mode and SMTP settings.
 4. **Check** that `https://portal.chalmerssangkor.se/api/health` answers `"status":"ok"` and that you can
    sign in.
 5. [Set up email](credentials.md#from-outside) before you invite anyone.
