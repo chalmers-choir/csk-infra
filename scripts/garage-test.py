@@ -48,6 +48,7 @@ api_bind_addr = "127.0.0.1:{api}"
                 sys.exit('Garage exited during startup')
             try:
                 node = call('node', 'id').split('@')[0].strip()
+                call('status')
                 break
             except RuntimeError:
                 time.sleep(.2)
