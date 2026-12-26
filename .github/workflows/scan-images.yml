@@ -1,0 +1,72 @@
+name: Scan app images
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-image-scans
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.pins.outputs.images }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Find production and staging release pins
+        id: pins
+        run: |
+          images="$(python3 scripts/release/image_scan.py inventory)"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+
+  scan:
+    needs: inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.inventory.outputs.images) }}
+    name: Scan ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Scan public GHCR image by digest
+        id: grype
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ matrix.image }}
+          output-format: json
+          output-file: scan-results.json
+          fail-build: false
+          only-fixed: false
+          cache-db: false
+      - name: Report findings
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+          IMAGE: ${{ matrix.image }}
+          LOCATIONS: ${{ matrix.locations }}
+        run: python3 scripts/release/image_scan.py report "$REPORT" "$IMAGE" "$LOCATIONS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save full vulnerability report
+        if: always() && steps.grype.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: grype-${{ matrix.artifact }}
+          path: ${{ steps.grype.outputs.json }}
+          if-no-files-found: error
+          retention-days: 30
+      - name: Identify scanner or registry failure
+        if: always() && steps.grype.outcome == 'failure'
+        run: echo 'Scan did not complete. Review the scanner logs; this is not a clean vulnerability report.' >> "$GITHUB_STEP_SUMMARY"
