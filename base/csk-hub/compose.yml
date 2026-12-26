@@ -63,7 +63,7 @@ x-wait-for-db: &wait-for-db
 services:
   redis:
     logging: *logging
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     mem_limit: 256m
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
