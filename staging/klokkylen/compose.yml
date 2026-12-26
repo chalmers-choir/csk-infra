@@ -9,15 +9,15 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/klokkylen-api:1.0.0@sha256:19680142df3eb17ec6b2027079110e8f71f0004971a30cc934e6c883c64e4004
+    image: ghcr.io/chalmers-choir/klokkylen-api:1.0.1@sha256:885ceeb1abeab8cfbcc79eabd51db8b5a54595a1679a70c0cea43c7d095e278f
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/klokkylen-api:1.0.0@sha256:19680142df3eb17ec6b2027079110e8f71f0004971a30cc934e6c883c64e4004
+    image: ghcr.io/chalmers-choir/klokkylen-api:1.0.1@sha256:885ceeb1abeab8cfbcc79eabd51db8b5a54595a1679a70c0cea43c7d095e278f
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/klokkylen-web:1.0.0@sha256:d1292483fa7a80d408a18a0016f5930784ffa7068389a44bc2d654e1ddcfa60d
+    image: ghcr.io/chalmers-choir/klokkylen-web:1.0.1@sha256:31f81a955b50bddfe7a85651b3d7a9e85e8c7dd9d3b63cd3dc83737d52832dfa
     mem_limit: 128m
