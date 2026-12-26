@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Check every stack's Compose files the way Portainer reads them. Needs docker compose.
 
-- Each infrastructure/ stack is valid on its own.
+- Each infrastructure/ stack is valid on its own; the shared DEV storage overlay is checked independently and merged.
 - Each app's base file is valid merged with each of its pins files, as Portainer deploys it, and on
   its own, because Portainer checks each file separately before merging them (docs/architecture.md).
 - Every app with files refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage.
 - Every app with a database has a migrate service that runs `bun run db:migrate`, the command every
   such image provides.
 """
+import json
 import re
 import subprocess
 import sys
@@ -57,6 +58,19 @@ def checks():
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
         folder = f'infrastructure/{path.parent.name}'
         yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
+    # Once DEV storage is Git-managed, Portainer also validates the overlay alone.
+    base, overlay = 'infrastructure/storage/compose.yml', 'dev/storage/compose.yml'
+    variables = placeholders('infrastructure/storage')
+    yield f'{overlay} on its own', invalid([overlay], variables)
+    yield f'{base} + {overlay}', invalid([base, overlay], variables)
+    base_result = compose([base], variables, '--format', 'json')
+    merged_result = compose([base, overlay], variables, '--format', 'json')
+    if base_result.returncode or merged_result.returncode:
+        yield 'DEV Garage image matches base', 'unable to render storage Compose files'
+    else:
+        base_image = json.loads(base_result.stdout)['services']['garage']['image']
+        merged_image = json.loads(merged_result.stdout)['services']['garage']['image']
+        yield 'DEV Garage image matches base', '' if base_image == merged_image else 'DEV overlay uses a different Garage image'
     for path in sorted((ROOT / 'base').glob('*/compose.yml')):
         folder = f'base/{path.parent.name}'
         file, variables = f'{folder}/compose.yml', placeholders(folder)
