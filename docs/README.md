@@ -8,6 +8,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 ## I want to
 
 - [Deploy a release](releases.md), or [roll one back](releases.md#roll-back)
+- [Review image vulnerability scans](releases.md#review-image-vulnerability-scans)
 - [Change a setting or a secret](environment.md), or
   [check that Portainer has the same ones as Git](environment.md#check-that-git-and-portainer-match)
 - [Propose a change](getting-started.md#only-proposing-a-change) without access to the server
