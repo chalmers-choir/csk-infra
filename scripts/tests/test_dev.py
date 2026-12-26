@@ -107,6 +107,21 @@ class SharedDev(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         update('storage-dev', old, payload(bad))
 
+    def test_cookie_secret_is_unique_and_separate(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/secrets/generate-secrets.py'))
+        check = tools['check_cookie']
+        seen = set()
+        for i, (app, (cookie_field, oidc_field)) in enumerate(tools['COOKIE_KEYS'].items()):
+            value = str(i) * 48
+            settings = {cookie_field: value, oidc_field: 'oidc-secret'}
+            check('dev', app, settings, seen)
+            with self.assertRaises(SystemExit):
+                check('staging', app, settings, seen)
+            for bad in ({cookie_field: 'short'}, {cookie_field: value, oidc_field: value},
+                        {cookie_field: value, 'KLOKKYLEN_HUB_TOKEN_KEY': value}):
+                with self.assertRaises(SystemExit):
+                    check('dev', app, bad, set())
+
     def test_storage_setup_removes_legacy_cors(self):
         source = (ROOT / 'infrastructure/storage/compose.yml').read_text()
         setup = textwrap.dedent(source.split('  setup:\n    content: |\n')[1].split('\nnetworks:')[0]).replace('$$', '$')

@@ -19,8 +19,8 @@ Note owners and expiry dates somewhere private, not here.
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
 | `MESSAGE_ENCRYPTION_KEYS` | `csk-hub` | **Never empty it.** [Put a new key before the old one](#hubs-message-key) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
-| `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
-| `COOKIE_SECRET` | `csk-ops` | Everyone is signed out |
+| `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
+| `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
 | `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
@@ -34,6 +34,16 @@ database backups.
 To rotate it, [change the value](environment.md#change-a-value) to a new key from `openssl rand -hex 32`, a
 comma, and then the old value. New Messages use the first key, and the old key still opens the older ones.
 Update the copy in the password manager too.
+
+## Application cookie keys
+
+The generator creates a distinct application cookie key per app and environment. Keep it separate
+from the OIDC client secret and any token-encryption key. Before deploying an application that
+adopts the shared sign-in package, generate the new settings, encrypt/commit them and use the
+[Portainer plan/apply procedure](environment.md#change-a-value). Review the plan: only the intended
+app's cookie key should be newly set. Existing Klokkylen and Ops keys are retained. Do not rotate the
+Hub client secret or copy a cookie key between environments. The app's existing version can run with
+the additional variable before the adoption release.
 
 ## Hub sign-in clients
 
