@@ -71,6 +71,19 @@ you changed.
 
 Bookie also needs the API resource *Refresh the choir website*.
 
+### Back-channel logout
+
+Leave Hub's `OIDC_BACKCHANNEL_LOGOUT_ORIGINS` empty until the four database-backed Login Clients have deployed tested receivers. Then, for each Hub environment, set it to a comma-separated list of those four apps' exact HTTPS origins (matching their existing registered redirect origins and environment-specific `PUBLIC_HOST`). Do not add arbitrary hosts or CSK Ops, Grafana or Mailpit. In Hub's client configuration register the corresponding HTTPS receiver URL:
+
+| Login Client | Back-channel logout path |
+| --- | --- |
+| Bookie | `/api/staff/hub/backchannel-logout` |
+| Klokkylen | `/api/auth/backchannel-logout` |
+| Utantill | `/api/auth/backchannel-logout` |
+| Website | `/api/admin/oidc/backchannel-logout/` |
+
+Test Hub sign-out and role-change revocation in DEV/staging before production registration. Role changes must leave the Hub session active. Ops has no per-session server state and does not receive back-channel logout.
+
 To check or renew an app's client, name the app, such as `scripts/setup/wizard-hub-clients.sh --staging csk-ops`.
 The script asks before it replaces a client. The old secret works until you disable the old client
 in Hub.
