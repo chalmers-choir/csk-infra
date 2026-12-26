@@ -376,6 +376,17 @@ def deployment_env(path, template, revision=None):
     return {key: value for key, value in desired.items() if key in allowed}, ignored, source
 
 
+def stack_git_layout(environment, template):
+    """Git branch and Compose paths for a stack; shared DEV follows main."""
+    application = template.parts[0] == 'base'
+    dev = environment == 'dev'
+    branch = 'dev' if dev and application else 'main'
+    extras = [f'{environment}/{template.name}/compose.yml'] if application else []
+    if dev and template == Path('infrastructure/storage'):
+        extras = ['dev/storage/compose.yml']
+    return branch, f'{template}/compose.yml', extras
+
+
 def portainer_sync(args, files):
     name = args.stack
     check(name in files, 'Use the exact stack name for this environment')
@@ -396,10 +407,8 @@ def portainer_sync(args, files):
     repo = git.get('URL') or git.get('Url') or git.get('url', '')
     ref = git.get('ReferenceName')
     template = files[name].parent.relative_to(ROOT)
-    extras = [f'{args.environment}/{template.name}/compose.yml'] if template.parts[0] == 'base' else []
+    branch, entry, extras = stack_git_layout(args.environment, template)
     dev = args.environment == 'dev'
-    standalone = dev and template.parts[0] == 'infrastructure'
-    branch = 'dev' if dev else 'main'
     check(stack['Name'] == name and stack['Id'] == sid and endpoint > 0
           and stack['Type'] == 2, 'Expected a Compose stack')
     check(stack['Status'] != STOPPED, 'This stack is stopped in Portainer. Start it there first.')
@@ -407,35 +416,27 @@ def portainer_sync(args, files):
     if stack['Status'] == FAILED:
         # Still go on, because new or restored values can be the fix.
         print('The last deployment of this stack failed. Portainer shows why.', file=sys.stderr)
-    compose = None
-    if standalone:
-        check(not git and not stack.get('AdditionalFiles'), 'Expected standalone dev stack')
-        compose = api(path + '/file')['StackFileContent']
-        check(compose, 'Missing dev Compose file')
-    else:
-        check(repo.rstrip('/').removesuffix('.git').lower() ==
-              'https://github.com/chalmers-choir/csk-infra'
-              and ref in (branch, 'refs/heads/' + branch)
-              and stack['EntryPoint'] == f'{template}/compose.yml'
-              and (stack.get('AdditionalFiles') or []) == extras,
-              f'Expected active csk-infra Compose stack on {branch} with matching paths')
+    if dev and template.parts[0] == 'infrastructure':
+        check(git, 'Shared DEV stack is still pasted. Follow docs/dev.md to migrate it to Git.')
+    check(repo.rstrip('/').removesuffix('.git').lower() ==
+          'https://github.com/chalmers-choir/csk-infra'
+          and ref in (branch, 'refs/heads/' + branch)
+          and stack['EntryPoint'] == entry
+          and (stack.get('AdditionalFiles') or []) == extras,
+          f'Expected active csk-infra Compose stack on {branch} with matching paths')
     old = remote_env(stack)
     merged, diff = merge(old, desired)
     plan = dict(host=host, stack=name, id=sid, endpoint=endpoint, source=source,
                 ignored_undeclared=ignored, **diff)
     plan['redeploy_dev' if dev else 'redeploy_main'] = merged != old
-    if not review(args, plan, [stack, desired, compose]):
+    if not review(args, plan, [stack, desired]):
         return
     if merged == old:
         print('No changes')
         return
-    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()]}
-    if standalone:
-        body['StackFileContent'] = compose
-        api(f'{path}?endpointId={endpoint}', method='PUT', body=body)
-    else:
-        body['RepositoryReferenceName'] = ref
-        api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
+    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()],
+            'RepositoryReferenceName': ref}
+    api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
     stack = settled(api, path)
     check(remote_env(stack) == merged, 'Redeploy sent but environment differs. Inspect stack.')
     check(stack['Status'] == ACTIVE, 'The new values are stored, but the deployment failed. Portainer shows why.')

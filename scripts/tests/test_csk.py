@@ -155,40 +155,41 @@ class TestCLI(unittest.TestCase):
             cli['main']()
             self.assertEqual(cli['remote_env'](self.stack)['A'], 'updated')
 
-    def test_dev_secret_update_keeps_compose_and_extra_values(self):
-        folder = self.root / 'infrastructure/postgres'
-        folder.mkdir(parents=True)
-        (folder / 'stack.env.example').write_text('A=\n')
-        (self.root / '.secrets/postgres-dev.env').write_text('A=updated\n')
-        self.stack.update(Name='postgres-dev', GitConfig=None, AdditionalFiles=[],
-                          Env=[dict(name='A', value='old'), dict(name='EXTRA', value='keep')])
-        compose = {'StackFileContent': 'services: {}'}
+    def test_shared_dev_settings_are_git_on_main(self):
+        for shared in ('postgres', 'storage'):
+            with self.subTest(shared=shared):
+                folder = self.root / 'infrastructure' / shared
+                folder.mkdir(parents=True)
+                (folder / 'stack.env.example').write_text('A=\n')
+                (self.root / f'.secrets/{shared}-dev.env').write_text('A=updated\n')
+                self.stack.update(Name=f'{shared}-dev', GitConfig=None,
+                                  EntryPoint=f'infrastructure/{shared}/compose.yml',
+                                  AdditionalFiles=['dev/storage/compose.yml'] if shared == 'storage' else [],
+                                  Env=[dict(name='A', value='old'), dict(name='EXTRA', value='keep')])
 
-        def api(path, method='GET', body=None):
-            if path == '/stacks':
-                return [self.stack]
-            if path == '/stacks/9/file':
-                return compose
-            if method == 'PUT':
-                self.assertEqual(path, '/stacks/9?endpointId=3')
-                self.assertEqual(body['StackFileContent'], compose['StackFileContent'])
-                self.stack['Env'] = body['Env']
-            return self.stack
+                def invoke(*flags):
+                    action = 'apply' if flags else 'plan'
+                    args = ['csk', 'portainer', action, 'dev', f'{shared}-dev', '--local', *flags]
+                    with patch.object(sys, 'argv', args), contextlib.redirect_stdout(io.StringIO()) as out:
+                        cli['main']()
+                    return out.getvalue()
 
-        def invoke(*flags):
-            action = 'apply' if flags else 'plan'
-            args = ['csk', 'portainer', action, 'dev', 'postgres-dev', '--local', *flags]
-            with patch.object(sys, 'argv', args), contextlib.redirect_stdout(io.StringIO()) as out:
-                cli['main']()
-            return out.getvalue()
-
-        with patch.dict(cli, portainer_client=lambda: ('test', api)):
-            digest = json.loads(invoke())['digest']
-            compose['StackFileContent'] += '\n'
-            with self.assertRaisesRegex(SystemExit, 'Plan changed'):
+                with self.assertRaisesRegex(SystemExit, 'still pasted'):
+                    invoke()
+                self.stack['GitConfig'] = dict(URL='https://github.com/chalmers-choir/csk-infra.git',
+                                               ReferenceName='refs/heads/dev')
+                with self.assertRaisesRegex(SystemExit, 'on main'):
+                    invoke()
+                self.stack['GitConfig']['ReferenceName'] = 'refs/heads/main'
+                digest = json.loads(invoke())['digest']
+                original = self.stack['AdditionalFiles']
+                self.stack['AdditionalFiles'] = ['wrong.yml']
+                with self.assertRaisesRegex(SystemExit, 'matching paths'):
+                    invoke('--approve', digest)
+                self.stack['AdditionalFiles'] = original
                 invoke('--approve', digest)
-            invoke('--approve', json.loads(invoke())['digest'])
-            self.assertEqual(cli['remote_env'](self.stack), {'A': 'updated', 'EXTRA': 'keep'})
+                self.assertEqual(cli['remote_env'](self.stack), {'A': 'updated', 'EXTRA': 'keep'})
+                self.assertEqual(self.writes[-1], ('PUT', '/api/stacks/9/git/redeploy?endpointId=3'))
 
     def test_end_to_end(self):
         self.publish()

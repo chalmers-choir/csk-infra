@@ -19,8 +19,10 @@ Hub's and Bookie's emails go to [Mailpit](mailpit.md).
 In the `migrate` container, [`dev/migrate.ts`](../dev/migrate.ts) runs the app's migrations and decides if
 the site needs to [start over](#demo-data).
 
-Nothing is merged between `dev` and `main`. The files in `dev/` on `main` are only used to set up an app
-the first time.
+Nothing is merged between `dev` and `main`. Application pins in `dev/` on `main` are used to set up an
+app the first time. The shared `postgres-dev` and `storage-dev` stacks instead poll `main` every five minutes:
+PostgreSQL uses `infrastructure/postgres/compose.yml`; Garage uses `infrastructure/storage/compose.yml` with
+`dev/storage/compose.yml` as its additional Compose file. Only the app stacks follow the `dev` branch.
 
 ### Releases
 
@@ -121,6 +123,29 @@ You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](ge
 
 If the script times out waiting for `provision` or `setup`, look at that container's log before you run it
 again.
+
+### Migrate existing pasted shared stacks to Git
+
+For an installation from before shared DEV followed Git, complete the following maintenance window once.
+All DEV apps will be unavailable while their shared services are down. Do not remove any volumes.
+
+1. Compare the running settings with Git (`scripts/csk check-sync dev`), and the current Compose text
+   with main. Preserve any intended settings in committed SOPS values first. Confirm the intended
+   Docker endpoint, the external database network and the existing DEV volume names.
+2. In Portainer, remove only `postgres-dev` and `storage-dev`. **Leave removal of volumes off.**
+   Keep `csk-dev-postgres-data`, `storage-dev_garage_meta` and `storage-dev_garage_data`.
+   Verify the old `storage-dev_default` network no longer exists; if it remains and is unused,
+   remove only that network.
+3. From updated main with `.env` loaded, run `scripts/setup/wizard-portainer-stack.sh --dev csk-hub`.
+   Review the plan before confirming: it must keep the existing app stacks and create only the two
+   missing shared stacks, reusing their volumes and database network. Do not replace the existing Hub webhook.
+4. Verify both shared stacks show Git/main and five-minute polling. Run `scripts/csk portainer plan dev postgres-dev`
+   and `scripts/csk portainer plan dev storage-dev`; expect no unexpected setting changes. Confirm memory
+   limits and logs in Grafana, then sign in and upload an image on DEV. The app webhook workflow is unchanged.
+
+The wizard refuses to modify an existing pasted shared stack in place. If creating a replacement fails,
+inspect its stored settings and container logs in Portainer before retrying. Do not delete volumes as a
+recovery step.
 
 ### Webhooks
 
