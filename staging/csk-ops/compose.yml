@@ -9,5 +9,5 @@ services:
   app:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-ops:0.3.0-rc.1@sha256:2abc7ace8378b3239169911ae3b4be3c4192a44c1969c07ccac539259aa1ed80
+    image: ghcr.io/chalmers-choir/csk-ops:0.3.0@sha256:326db562b724cfbb14d724de85b08d62c80c0cfd90f67f381eb4a711fb45864c
     mem_limit: 512m
