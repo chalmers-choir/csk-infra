@@ -20,7 +20,7 @@ In the `migrate` container, [`dev/migrate.ts`](../dev/migrate.ts) runs the app's
 the site needs to [start over](#demo-data).
 
 Nothing is merged between `dev` and `main`. Application pins in `dev/` on `main` are used to set up an
-app the first time. The shared `postgres-dev` and `storage-dev` stacks instead poll `main` every five minutes:
+app the first time. The shared `postgres-dev` and `storage-dev` stacks instead poll `main` every minute (existing five-minute polling is also accepted):
 PostgreSQL uses `infrastructure/postgres/compose.yml`; Garage uses `infrastructure/storage/compose.yml` with
 `dev/storage/compose.yml` as its additional Compose file. Only the app stacks follow the `dev` branch.
 
@@ -139,7 +139,7 @@ All DEV apps will be unavailable while their shared services are down. Do not re
 3. From updated main with `.env` loaded, run `scripts/setup/wizard-portainer-stack.sh --dev csk-hub`.
    Review the plan before confirming: it must keep the existing app stacks and create only the two
    missing shared stacks, reusing their volumes and database network. Do not replace the existing Hub webhook.
-4. Verify both shared stacks show Git/main and five-minute polling. Run `scripts/csk portainer plan dev postgres-dev`
+4. Verify both shared stacks show Git/main and one- or five-minute polling. Run `scripts/csk portainer plan dev postgres-dev`
    and `scripts/csk portainer plan dev storage-dev`; expect no unexpected setting changes. Confirm memory
    limits and logs in Grafana, then sign in and upload an image on DEV. The app webhook workflow is unchanged.
 
