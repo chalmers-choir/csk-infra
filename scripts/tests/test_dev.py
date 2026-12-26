@@ -117,9 +117,10 @@ class SharedDev(unittest.TestCase):
                 dev['verify_shared'](dict(GitConfig=None), payload)
             stack = dict(GitConfig=dict(URL=dev['URL'], ReferenceName='refs/heads/main'),
                          EntryPoint=entry, AdditionalFiles=extra, AutoUpdate=dict(Interval='5m'))
-            dev['verify_shared'](stack, payload)
+            for interval in ('1m', '1m0s', '5m', '5m0s'):
+                dev['verify_shared'](dict(stack, AutoUpdate=dict(Interval=interval)), payload)
             for wrong in [dict(EntryPoint='other.yml'), dict(AdditionalFiles=['wrong.yml']),
-                          dict(AutoUpdate=dict(Webhook='wrong')),
+                          dict(AutoUpdate=dict(Webhook='wrong')), dict(AutoUpdate=dict(Interval='10m')),
                           dict(GitConfig=dict(URL=dev['URL'], ReferenceName='refs/heads/dev'))]:
                 with self.assertRaises(SystemExit):
                     dev['verify_shared'](dict(stack, **wrong), payload)
@@ -305,7 +306,7 @@ class SharedDev(unittest.TestCase):
                     self.assertEqual(payload['RepositoryReferenceName'], 'refs/heads/main' if shared else 'refs/heads/dev')
                     self.assertNotIn('stackFileContent', payload)
                     if shared:
-                        self.assertEqual(payload['AutoUpdate']['Interval'], '5m')
+                        self.assertEqual(payload['AutoUpdate']['Interval'], '1m')
                         self.assertNotIn('Webhook', payload['AutoUpdate'])
                         self.assertEqual(payload['ComposeFile'], f'infrastructure/{name.removesuffix("-dev")}/compose.yml')
                         self.assertEqual(payload['AdditionalFiles'], ['dev/storage/compose.yml'] if name == 'storage-dev' else [])

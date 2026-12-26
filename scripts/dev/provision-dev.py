@@ -60,7 +60,7 @@ def prepare(subnet, apps):
         if app:
             payload['AutoUpdate']['Webhook'] = str(uuid.uuid4())
         else:
-            payload['AutoUpdate']['Interval'] = '5m'
+            payload['AutoUpdate']['Interval'] = '1m'
         stacks[name] = payload
         if name == 'postgres-dev':
             csk.check(values['POSTGRES_VOLUME'] == VOLUME and values['DATABASE_NETWORK'] == NETWORK,
@@ -198,8 +198,8 @@ def verify_shared(stack, payload):
               and git.get('ReferenceName') in (MAIN, 'main')
               and stack.get('EntryPoint') == payload['ComposeFile']
               and (stack.get('AdditionalFiles') or []) == payload['AdditionalFiles']
-              and (stack.get('AutoUpdate') or {}).get('Interval') in ('5m', '5m0s'),
-              f"Expected {payload['name']} GitOps stack on main with five-minute polling. Inspect it in Portainer.")
+              and (stack.get('AutoUpdate') or {}).get('Interval') in ('1m', '1m0s', '5m', '5m0s'),
+              f"Expected {payload['name']} GitOps stack on main with one- or five-minute polling. Inspect it in Portainer.")
 
 
 def provision(api, endpoint, stacks, revision, main_revision):
