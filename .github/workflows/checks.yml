@@ -37,6 +37,7 @@ jobs:
       - run: scripts/validation/check-env.py
       - run: scripts/validation/check-stacks.py
       - run: python3 scripts/secrets/check-secrets.py
+      - run: python3 scripts/tests/test_image_scan.py
 
       - uses: actions/cache@v5
         if: steps.scope.outputs.tools == 'true'
