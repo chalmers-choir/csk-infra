@@ -87,7 +87,7 @@ class SharedDev(unittest.TestCase):
         with self.assertRaises(SystemExit):
             update('postgres-dev', old, data)
 
-    def test_bucket_origin_upgrade(self):
+    def test_bucket_origin_retirement(self):
         update = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['shared_update']
 
         def payload(entry):
@@ -96,16 +96,61 @@ class SharedDev(unittest.TestCase):
         for name, app in APPS.items():
             with self.subTest(app=name):
                 entry = f'{name},key,secret'
-                old = dict(Env=payload(entry)['env'])
                 origin = 'https://' + app.host
-                desired = payload(entry + ',' + origin)
+                old = dict(Env=payload(entry + ',' + origin)['env'])
+                desired = payload(entry)
                 self.assertEqual(update('storage-dev', old, desired),
                                  dict(RepositoryReferenceName='refs/heads/main', Env=desired['env']))
                 self.assertIsNone(update('storage-dev', dict(Env=desired['env']), desired))
-                for bad in (f'{name},new,secret,{origin}', entry + ',https://other.example',
+                for bad in (f'{name},new,secret', entry + ',https://other.example',
                             entry + ',' + origin + ',https://other.example'):
                     with self.assertRaises(SystemExit):
                         update('storage-dev', old, payload(bad))
+
+    def test_storage_setup_removes_legacy_cors(self):
+        source = (ROOT / 'infrastructure/storage/compose.yml').read_text()
+        setup = textwrap.dedent(source.split('  setup:\n    content: |\n')[1].split('\nnetworks:')[0]).replace('$$', '$')
+        mock = """
+        import assert from "node:assert/strict";
+        const key = "GK" + "a".repeat(24);
+        const temporary = "GK" + "b".repeat(24);
+        const secret = "c".repeat(64);
+        process.env.GARAGE_ADMIN = "http://admin.invalid";
+        process.env.GARAGE_S3 = "http://s3.invalid";
+        process.env.GARAGE_ADMIN_TOKEN = "test";
+        process.env.STORAGE_BUCKETS = "test-bucket," + key + "," + secret + ",https://old.invalid";
+        const calls = [];
+        globalThis.fetch = async (raw, options) => {
+          const url = new URL(raw);
+          const path = url.pathname.split("/").at(-1);
+          const body = options.body ? JSON.parse(options.body) : undefined;
+          calls.push([path, options.method, body]);
+          const json = (data) => new Response(JSON.stringify(data));
+          if (url.host === "s3.invalid") {
+            assert.equal(options.method, "DELETE");
+            assert.equal(url.search, "?cors=");
+            assert.match(options.headers.authorization, new RegExp(temporary));
+            return new Response(null, {status: 204});
+          }
+          if (path === "GetClusterStatus") return json({nodes: [{role: {}}]});
+          if (path === "ListBuckets") return json([{id: "id", globalAliases: ["test-bucket"]}]);
+          if (path === "ListKeys") return json([{id: key}]);
+          if (path === "CreateKey") return json({accessKeyId: temporary, secretAccessKey: secret});
+          if (path === "AllowBucketKey" || path === "DeleteKey") return json({});
+          throw Error("Unexpected call: " + path);
+        };
+        """
+        verify = """
+        assert.deepEqual(calls.filter(([path]) => path === "AllowBucketKey").map((x) => x[2]), [
+          {bucketId: "id", accessKeyId: key, permissions: {read: true, write: true, owner: false}},
+          {bucketId: "id", accessKeyId: temporary, permissions: {read: false, write: false, owner: true}},
+        ]);
+        assert.equal(calls.at(-1)[0], "DeleteKey");
+        assert.equal(calls.filter(([path]) => path === "test-bucket").length, 1);
+        """
+        result = subprocess.run(['node', '--input-type=module'], input=mock + setup + verify,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_git_layout_and_conflict(self):
         dev = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))
@@ -328,7 +373,7 @@ class SharedDev(unittest.TestCase):
                                          '100000000')
                         origins = {parts[0]: parts[3:] for parts in
                                    (entry.split(',') for entry in values['STORAGE_BUCKETS'].split())}
-                        self.assertEqual(origins, {key: ['https://' + app.host] for key, app in APPS.items()})
+                        self.assertEqual(origins, {key: [] for key in APPS})
                         self.assertIn('csk-dev-garage', services['garage']['networks']['database']['aliases'])
                     if not shared:
                         endpoints = [service['environment']['S3_ENDPOINT'] for service in services.values()

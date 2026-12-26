@@ -232,8 +232,7 @@ def main():
         check_storage(name, app, values, seen)
         passwords = [values.get('POSTGRES_PASSWORD', ''), values.get('POSTGRES_APP_PASSWORD', '')]
         databases.append(','.join([database, passwords[0], *filter(None, passwords[1:])]))
-        buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', ''),
-                                 'https://' + values.get('PUBLIC_HOST', '')]))
+        buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', '')]))
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')

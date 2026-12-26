@@ -5,8 +5,7 @@ same protocol as Amazon S3. Each environment has its own.
 
 - Each app has **one bucket**, named after the app, and one key that opens only that bucket.
 - Follow the [application storage contract](https://github.com/chalmers-choir/.github/blob/main/docs/storage.md).
-  Use the application API even for public files. Keep the public S3 routers and per-origin CORS for
-  website uploads and Klokkylen until both have migrated and outstanding links expire.
+  Use the application API even for public files. Keep the public HTTPS S3 routers for the application servers; browser CORS is disabled.
 - The S3 router limits each request to 100 MB. Check application routers and framework limits
   separately. Multipart requests can make a larger object.
 - Use path-style requests to `S3_ENDPOINT` (HTTPS on the environment's S3 host), `S3_REGION=garage`,
@@ -34,14 +33,12 @@ Keep storage out of database health. Verify a replacement key before revoking th
 
 ## How buckets are created
 
-The variable `STORAGE_BUCKETS` in the `storage` stack lists every bucket, its key and its allowed address.
+The variable `STORAGE_BUCKETS` in the `storage` stack lists every bucket and its key.
 `scripts/secrets/generate-secrets.py` builds it from the apps' files, so never edit it by hand. Each time the stack is
-deployed, the `setup` container creates what is missing and updates the allowed addresses. It never removes
-anything.
+deployed, the `setup` container creates what is missing and removes obsolete CORS rules. It does not delete buckets, application keys or objects. Legacy trailing origins in existing encrypted/Portainer values are ignored; regenerate settings at the next routine sync.
 
 - A new app: [Add a new app](add-an-application.md).
-- A new address for an app: change its `PUBLIC_HOST`, run the script, and
-  [send](environment.md#change-a-value) `storage` as well as the app.
+- A new address for an app: change its `PUBLIC_HOST` and [send](environment.md#change-a-value) the app settings; storage does not depend on the browser hostname.
 
 ## If `setup` fails
 
@@ -55,7 +52,7 @@ the `garage` container isn't running.
 
 | What you see | Cause and solution |
 | --- | --- |
-| A CORS error in the browser's console | The app's address isn't the one the bucket allows. Check the app's `PUBLIC_HOST`, run the script and send `storage` |
+| A CORS error in the browser's console | The browser should call its own application API, never Garage directly. Check the deployed application version. |
 | 403 | The app's key isn't the one in `STORAGE_BUCKETS`. Send `storage`, then the app |
 | 413 | The file is larger than 100 MB |
 | The app says that storage is unavailable | The server may not reach its own public address. Test it as below |
@@ -105,7 +102,7 @@ container and copy the volumes `storage_garage_meta` and `storage_garage_data` *
 without the other.
 
 
-Before migrating Bookie, record a successful paired recovery in #70. Pause writers, cleanup
+Before migrating Bookie real production data, record a successful paired recovery in #70. Pause writers, cleanup
 and background jobs, drain in-flight changes, record the cutoff and take matching PostgreSQL
 snapshots and both stopped Garage volumes. Encrypt and copy off-host with the configuration
 and separately protected credential recovery material. Verify checksums before resuming.
