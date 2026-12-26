@@ -1,0 +1,62 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>chalmers-choir/.github:renovate-preset"],
+  "enabledManagers": ["docker-compose", "custom.regex"],
+  "packageRules": [
+    {
+      "description": "Only reviewed third-party infrastructure images are managed here.",
+      "matchManagers": ["docker-compose", "custom.regex"],
+      "enabled": false
+    },
+    {
+      "description": "Infrastructure services and the storage setup image.",
+      "matchManagers": ["docker-compose", "custom.regex"],
+      "matchPackageNames": [
+        "axllent/mailpit",
+        "quay.io/oauth2-proxy/oauth2-proxy",
+        "grafana/alloy",
+        "grafana/loki",
+        "grafana/grafana",
+        "postgres",
+        "redis",
+        "dxflrs/garage",
+        "node",
+        "caddy"
+      ],
+      "enabled": true
+    },
+    {
+      "description": "PostgreSQL major upgrades require a deliberate database migration.",
+      "matchManagers": ["docker-compose", "custom.regex"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Keep changes to the same tagged image immutable.",
+      "matchManagers": ["docker-compose", "custom.regex"],
+      "matchPackageNames": [
+        "postgres",
+        "redis",
+        "dxflrs/garage",
+        "caddy",
+        "axllent/mailpit"
+      ],
+      "pinDigests": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The mailpit image is declared once in a YAML scalar anchor, not a service image field.",
+      "managerFilePatterns": ["infrastructure/mailpit/compose.yml"],
+      "matchStrings": [
+        "x-mailpit-image:[ \\t]*&mailpit-image[ \\t]+axllent/mailpit:(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?"
+      ],
+      "depNameTemplate": "axllent/mailpit",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "autoReplaceStringTemplate": "x-mailpit-image: &mailpit-image axllent/mailpit:{{newValue}}{{#if newDigest}}@{{newDigest}}{{/if}}"
+    }
+  ]
+}
