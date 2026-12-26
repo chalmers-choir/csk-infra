@@ -53,6 +53,25 @@ def endpoint_problem(file, variables):
     return ''
 
 
+def hub_staging_smtp_problem():
+    """Staging Hub must honour its configured SMTP values rather than the Mailpit override."""
+    settings = {
+        'EMAIL_MODE': 'smtp',
+        'SMTP_HOST': 'smtp.example.test',
+        'SMTP_PORT': '587',
+        'SMTP_USER': 'sender@example.test',
+        'SMTP_PASSWORD': 'test-only-password',
+        'SMTP_FROM': 'sender@example.test',
+    }
+    variables = {**placeholders('base/csk-hub'), **settings}
+    result = compose(['base/csk-hub/compose.yml', 'staging/csk-hub/compose.yml'], variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Hub staging Compose files'
+    environment = json.loads(result.stdout)['services']['api']['environment']
+    expected = {key if key != 'SMTP_USER' else 'SMTP_USERNAME': value for key, value in settings.items()}
+    return '' if all(environment.get(key) == value for key, value in expected.items()) else 'does not honour SMTP settings'
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
@@ -83,6 +102,7 @@ def checks():
             if (ROOT / pins).is_file():
                 yield f'{pins} on its own', invalid([pins], variables)
                 yield f'{folder} + {pins}', invalid([file, pins], variables)
+    yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'
