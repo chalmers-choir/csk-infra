@@ -9,5 +9,5 @@ services:
   app:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-ops:0.2.2@sha256:1e0e10c13e4fb3d892e80ab906ce75d8fb55326cb088fd27cf07003c9000a9d6
+    image: ghcr.io/chalmers-choir/csk-ops:0.3.0@sha256:326db562b724cfbb14d724de85b08d62c80c0cfd90f67f381eb4a711fb45864c
     mem_limit: 512m
