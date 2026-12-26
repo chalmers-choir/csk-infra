@@ -82,3 +82,18 @@ scripts/release/check-deployment.py staging csk-hub
 ```
 
 It waits up to 20 minutes for the version in `staging/csk-hub/compose.yml`, then loads the front page.
+
+## Review image vulnerability scans
+
+[**Actions → Scan app images**](https://github.com/chalmers-choir/csk-infra/actions/workflows/scan-images.yml)
+runs each Monday and can be started manually on `main`. It scans the public GHCR image digests pinned in
+production and staging, including prereleases currently pinned in staging. An image shared by both environments
+or by multiple services is scanned once. It does not inspect the Portainer host, old images, or dev builds.
+
+The workflow uses Grype, reports package vulnerability matches by severity and keeps the full JSON reports as
+artifacts for 30 days. A high or critical finding (even one with no available fix) marks that image's scan as
+failed for review; scanner or registry failures also fail the job and are identified separately. Inspect the
+affected package and available fix in its artifact, then update the dependency or base image in the application
+and release normally. This is a reporting workflow, not a pull-request or deployment gate.
+
+It does not need Portainer or registry credentials and never deploys anything.
