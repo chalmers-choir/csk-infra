@@ -19,6 +19,7 @@ csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().parents[1] /
 REPO = 'chalmers-choir/csk-infra'
 URL = 'https://github.com/' + REPO
 BRANCH = 'refs/heads/dev'
+MAIN = 'refs/heads/main'
 NETWORK = 'csk-dev-database'
 VOLUME = 'csk-dev-postgres-data'
 S3_HOST = 'dev-s3.chalmerssangkor.se'
@@ -44,18 +45,23 @@ def prepare(subnet, apps):
         app = APPS.get(template.parent.name)
         values, ignored, _ = csk.deployment_env(csk.encrypted_path('dev', template), template, 'HEAD')
         csk.check(not ignored, f'Unexpected keys in {name}')
-        paths = [template.parent / 'compose.yml']
-        if name != 'postgres-dev':
-            paths.append(f'dev/{template.parent.name}/compose.yml')
+        branch, entry, extras = csk.stack_git_layout('dev', template.parent.relative_to(csk.ROOT))
+        paths = [entry, *extras]
         if 'TRUSTED_PROXIES' in values and not values['TRUSTED_PROXIES']:
             values['TRUSTED_PROXIES'] = subnet
         compose = render(paths, csk.committed)
         for key in re.findall(r'\$\{(\w+):\?', compose):
             csk.check(values.get(key), f'Missing {key} in {name}')
-        payload = dict(name=name, env=[dict(name=k, value=v) for k, v in values.items() if v])
+        payload = dict(name=name, env=[dict(name=k, value=v) for k, v in values.items() if v],
+                       RepositoryURL=URL, RepositoryReferenceName=f'refs/heads/{branch}',
+                       ComposeFile=entry, AdditionalFiles=extras,
+                       RepositoryAuthentication=False, TLSSkipVerify=False,
+                       AutoUpdate=dict(ForceUpdate=False, ForcePullImage=False))
+        if app:
+            payload['AutoUpdate']['Webhook'] = str(uuid.uuid4())
+        else:
+            payload['AutoUpdate']['Interval'] = '5m'
         stacks[name] = payload
-        if not app:
-            payload['stackFileContent'] = compose
         if name == 'postgres-dev':
             csk.check(values['POSTGRES_VOLUME'] == VOLUME and values['DATABASE_NETWORK'] == NETWORK,
                       'Unexpected dev database resources')
@@ -86,10 +92,6 @@ def prepare(subnet, apps):
                 csk.check(values.get(key) == value, f'Check {key} in {name}')
             database = f"{app.database},{values['POSTGRES_PASSWORD']},{values['POSTGRES_APP_PASSWORD']}"
             csk.check(database in databases and bucket in buckets, f'Check dev DB and storage credentials for {name}')
-            payload.update(RepositoryURL=URL, RepositoryReferenceName=BRANCH,
-                           ComposeFile=app.base, AdditionalFiles=[app.pins],
-                           RepositoryAuthentication=False, TLSSkipVerify=False,
-                           AutoUpdate=dict(Webhook=str(uuid.uuid4()), ForceUpdate=False, ForcePullImage=False))
     return stacks
 
 
@@ -184,11 +186,23 @@ def shared_update(name, current, payload):
     csk.check(changed <= allowed and old.get(aggregate) and
               set(old[aggregate].split()) <= entries,
               f'{name}: existing credentials differ. Review with scripts/csk portainer plan dev {name}.')
-    return dict(stackFileContent=payload['stackFileContent'],
-                env=[dict(name=k, value=v) for k, v in {**old, **desired}.items()])
+    return dict(RepositoryReferenceName=MAIN,
+                Env=[dict(name=k, value=v) for k, v in {**old, **desired}.items()])
 
 
-def provision(api, endpoint, stacks, revision):
+def verify_shared(stack, payload):
+    git = stack.get('GitConfig') or {}
+    if not git:
+        raise SystemExit(f"{payload['name']} is still a pasted stack. Follow docs/dev.md to migrate it to Git.")
+    csk.check(git.get('URL', '').rstrip('/').removesuffix('.git') == URL
+              and git.get('ReferenceName') in (MAIN, 'main')
+              and stack.get('EntryPoint') == payload['ComposeFile']
+              and (stack.get('AdditionalFiles') or []) == payload['AdditionalFiles']
+              and (stack.get('AutoUpdate') or {}).get('Interval') in ('5m', '5m0s'),
+              f"Expected {payload['name']} GitOps stack on main with five-minute polling. Inspect it in Portainer.")
+
+
+def provision(api, endpoint, stacks, revision, main_revision):
     docker = f'/endpoints/{endpoint}/docker'
     existing, hooks, updates = {}, {}, {}
     for stack in api('/stacks'):
@@ -198,12 +212,13 @@ def provision(api, endpoint, stacks, revision):
         app = APPS.get(name.removesuffix('-dev'))
         current = api(f"/stacks/{stack['Id']}")
         csk.check(name not in existing and current['Name'] == name
-                  and current['EndpointId'] == endpoint and current['Type'] == 2
-                  and (app or not current.get('GitConfig')), f'Conflicting stack {name}')
+                  and current['EndpointId'] == endpoint and current['Type'] == 2,
+                  f'Conflicting stack {name}')
         existing[name] = stack['Id']
         if app:
             hooks[app.name] = webhook(current, app)
         else:
+            verify_shared(current, stacks[name])
             update = shared_update(name, current, stacks[name])
             if update:
                 updates[name] = update
@@ -230,36 +245,42 @@ def provision(api, endpoint, stacks, revision):
     if not has_volume:
         api(docker + '/volumes/create', method='POST', body=dict(Name=VOLUME))
     checked = False
+    changed_shared = set(updates)
     for name, payload in stacks.items():
         app = APPS.get(name.removesuffix('-dev'))
         if name in updates:
             sid = existing[name]
             body = updates[name]
-            api(f'/stacks/{sid}?endpointId={endpoint}', method='PUT', body=body)
-            csk.check(csk.remote_env(api(f'/stacks/{sid}')) == csk.remote_env({'Env': body['env']}),
-                      f'Inspect {name} after update')
+            api(f'/stacks/{sid}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
+            actual = csk.settled(api, f'/stacks/{sid}')
+            verify_shared(actual, payload)
+            csk.check(csk.remote_env(actual) == csk.remote_env({'Env': body['Env']})
+                      and actual['Status'] == csk.ACTIVE, f'Inspect {name} after update')
         if name not in existing:
             if app and not checked:
                 wait_for_job(api, docker, 'postgres-dev', 'provision')
                 wait_for_job(api, docker, 'storage-dev', 'setup')
                 checked = True
-            mode = 'repository' if app else 'string'
-            result = api(f'/stacks/create/standalone/{mode}?endpointId={endpoint}', method='POST', body=payload)
+            result = api(f'/stacks/create/standalone/repository?endpointId={endpoint}', method='POST', body=payload)
             sid = int(result['Id'])
             actual = api(f'/stacks/{sid}')
             csk.check(actual['Name'] == name and actual['EndpointId'] == endpoint
-                      and actual['Type'] == 2 and (app or not actual.get('GitConfig'))
+                      and actual['Type'] == 2
                       and csk.remote_env(actual) == csk.remote_env({'Env': payload['env']}),
                       f'Inspect {name} in Portainer before retrying')
             if app:
                 hooks[app.name] = webhook(actual, app)
                 csk.check(actual['GitConfig'].get('ConfigHash') == revision
                           and hooks[app.name] == payload['AutoUpdate']['Webhook'], 'Verify dev revision and webhook')
+            else:
+                verify_shared(actual, payload)
+                csk.check(actual['GitConfig'].get('ConfigHash') == main_revision, 'Verify shared DEV main revision')
+                changed_shared.add(name)
             existing[name] = sid
         print(f"{name} stack ID {existing[name]}")
-    if updates and not checked:
+    if changed_shared and not checked:
         for project, service in [('postgres-dev', 'provision'), ('storage-dev', 'setup')]:
-            if project in updates:
+            if project in changed_shared:
                 wait_for_job(api, docker, project, service)
     return hooks
 
@@ -301,7 +322,8 @@ def main():
     csk.check(len(subnets) == 1, 'Expected one Traefik IPv4 subnet')
     stacks = prepare(subnets[0], apps)
     revision = ensure_branch(apps)
-    hooks = provision(api, endpoint, stacks, revision)
+    main_revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    hooks = provision(api, endpoint, stacks, revision, main_revision)
     configured = secret_names(REPO, '--env', 'dev')
     if configured is None:
         print(f'Cannot list secrets. Verify the dev environment in {REPO} and restrict it to main.')
