@@ -14,7 +14,8 @@ and keys. These are the ones to be careful with:
 | Stack | Setting |
 | --- | --- |
 | All apps | Hub clients are registered in staging's Hub, never in production's |
-| `csk-hub-staging`, `csk-bookie-staging` | Emails go to [Mailpit](mailpit.md). `EMAIL_MODE` and `SMTP_*` in Portainer are ignored |
+| `csk-hub-staging` | Uses the stack's `EMAIL_MODE` and `SMTP_*` settings. Set `EMAIL_MODE=smtp` with valid SMTP credentials to send real email. Test only with addresses you own. |
+| `csk-bookie-staging` | Emails go to [Mailpit](mailpit.md). `EMAIL_MODE` and `SMTP_*` in Portainer are ignored |
 | `csk-bookie-staging` | No `MOLLIE_LIVE_API_KEY`, only the test key |
 
 ## Set it up from nothing
