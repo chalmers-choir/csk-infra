@@ -81,6 +81,8 @@ services:
       BOOKIE_WEB_PROXY: bookie-web-proxy
       DATABASE_URL: postgres://csk_bookie_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@csk-postgres:5432/csk_bookie
       APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. bookie.chalmerssangkor.se}
+      # Keep the legacy provider until a verified, quiesced copy and explicit cutover.
+      IMAGE_STORAGE: ${IMAGE_STORAGE:-postgres}
       S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
       S3_REGION: garage
       S3_BUCKET: csk-bookie

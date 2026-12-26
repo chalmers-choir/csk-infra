@@ -112,7 +112,7 @@ configs:
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         const text = await response.text();
-        if (!response.ok) throw new Error(path + " → " + response.status + " " + text);
+        if (!response.ok) throw new Error(path + " → " + response.status);
         return text ? JSON.parse(text) : null;
       };
 
@@ -124,6 +124,11 @@ configs:
         for (const origin of origins) if (!/^https?:\/\/[^/]+$$/.test(origin)) throw new Error(bucket + ": not an origin: " + origin);
         return { bucket, keyId, secret, origins };
       });
+
+      for (const field of ["bucket", "keyId", "secret"]) {
+        if (new Set(entries.map(entry => entry[field])).size !== entries.length)
+          throw new Error("Duplicate storage " + field);
+      }
 
       // Wait for Garage.
       let status;
@@ -172,7 +177,7 @@ configs:
           const response = origins.length === 0
             ? await s3("DELETE", bucket, "", key)
             : await s3("PUT", bucket, "<CORSConfiguration>" + rules + "</CORSConfiguration>", key);
-          if (!response.ok && response.status !== 404) throw new Error("CORS for " + bucket + " → " + response.status + " " + await response.text());
+          if (!response.ok && response.status !== 404) throw new Error("CORS for " + bucket + " → " + response.status);
           if (origins.length) console.log("CORS for " + bucket + ": " + origins.join(" "));
         } finally {
           await admin("DeleteKey?id=" + key.accessKeyId, {});

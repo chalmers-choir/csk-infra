@@ -189,6 +189,20 @@ class Environment:
                 print(f'      {note}:', *keys)
 
 
+def check_storage(name, app, values, seen):
+    host = ('' if name == 'production' else name + '-') + 's3.' + DOMAIN
+    if app == 'storage':
+        if values.get('S3_HOST') != host:
+            sys.exit('Unexpected Garage host for ' + name)
+        return
+    key, secret = values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', '')
+    if (values.get('S3_ENDPOINT') != 'https://' + host or
+            not re.fullmatch(r'GK[0-9a-f]{24}', key) or not re.fullmatch(r'[0-9a-f]{64}', secret)
+            or key in seen or secret in seen):
+        sys.exit('Check storage endpoint and unique credentials for ' + app + ' in ' + name)
+    seen.update((key, secret))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group()
@@ -204,10 +218,18 @@ def main():
     print(f'Writing {OUT}/*{env.suffix}.env')
 
     # The apps first: DATABASES and STORAGE_BUCKETS are built from their files.
+    seen = set()
+    for other in ('dev', 'staging', 'production'):
+        if other != name:
+            suffix = '' if other == 'production' else '-' + other
+            for app in APPS:
+                prior = read_env(OUT / f'{app}{suffix}.env')
+                seen.update(prior.get(k) for k in ('S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'))
     databases, buckets = [], []
     for app, database in APPS.items():
         env.render(app, 'base')
         values = env.read(app)
+        check_storage(name, app, values, seen)
         passwords = [values.get('POSTGRES_PASSWORD', ''), values.get('POSTGRES_APP_PASSWORD', '')]
         databases.append(','.join([database, passwords[0], *filter(None, passwords[1:])]))
         buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', ''),
@@ -215,6 +237,7 @@ def main():
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
+    check_storage(name, 'storage', env.read('storage'), seen)
     if name != 'dev':  # it has no database or bucket, and no stack on dev
         env.render('csk-ops', 'base')
     if name == 'production':  # one of each serves the other environments too
