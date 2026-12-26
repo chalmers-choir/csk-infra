@@ -1,10 +1,11 @@
 # Test emails
 
-Staging and dev never send real email. [Mailpit](https://mailpit.axllent.org/) catches it instead, and shows
-it as an inbox at `https://mailpit.chalmerssangkor.se`. There is one, shared by staging and dev.
+Hub on dev and Bookie on staging and dev use [Mailpit](https://mailpit.axllent.org/) instead of sending
+real email. It shows test messages at `https://mailpit.chalmerssangkor.se`. There is one, shared by staging and dev.
+Hub on staging uses the SMTP settings in Portainer; when `EMAIL_MODE=smtp`, real mail is sent. Test with an address you own.
 
 ```text
-Hub and Bookie in staging or dev ─▶ mailpit ◀─ proxy (sign-in) ◀─ Traefik ◀─ browser
+Hub (dev) and Bookie (staging/dev) ─▶ mailpit ◀─ proxy (sign-in) ◀─ Traefik ◀─ browser
 ```
 
 Production can't reach it, and Mailpit can't reach the internet, so nothing is passed on.
@@ -23,7 +24,7 @@ or restarted.
 
 ## Send an app's email here
 
-In the app's files in `staging/` and `dev/`, set the `api` service's email server. The files win over the
+The overlays for Bookie staging/dev and Hub dev set the `api` service's email server. The files win over the
 variables in Portainer, so a real email account there is never used:
 
 ```yaml
