@@ -7,7 +7,7 @@
 # https://${S3_HOST}/<bucket>/<key>). Its admin API (3903) stays inside this stack.
 #
 # setup runs on every deploy and exits. It assigns the node's storage layout the first time, then
-# makes sure every bucket in STORAGE_BUCKETS exists, with its app's key and CORS origins. It never
+# makes sure every bucket in STORAGE_BUCKETS exists, with its app's key and no browser CORS rules. It never
 # deletes a bucket, key or object: removing an entry from STORAGE_BUCKETS changes nothing.
 
 # Sends the logs to the observability stack (docs/observability.md).
@@ -75,7 +75,7 @@ services:
       GARAGE_S3: http://garage:3900
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
       GARAGE_CAPACITY_GB: ${GARAGE_CAPACITY_GB:-100}
-      # Space-separated entries: <bucket>,<access key id>,<secret key>[,<CORS origin>...]
+      # Space-separated entries: <bucket>,<access key id>,<secret key> (legacy trailing origins are ignored)
       STORAGE_BUCKETS: ${STORAGE_BUCKETS:-}
     configs:
       - source: setup
@@ -117,12 +117,11 @@ configs:
       };
 
       const entries = (env.STORAGE_BUCKETS ?? "").split(/\s+/).filter(Boolean).map((entry) => {
-        const [bucket, keyId, secret, ...origins] = entry.split(",");
+        const [bucket, keyId, secret] = entry.split(","); // Ignore legacy origin fields in deployed settings.
         if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$$/.test(bucket ?? "")) throw new Error("Not a bucket name: " + bucket);
         if (!/^GK[0-9a-f]{24}$$/.test(keyId ?? "")) throw new Error(bucket + ": the key id must be GK followed by 24 hex digits");
         if (!/^[0-9a-f]{64}$$/.test(secret ?? "")) throw new Error(bucket + ": the secret must be 64 hex digits");
-        for (const origin of origins) if (!/^https?:\/\/[^/]+$$/.test(origin)) throw new Error(bucket + ": not an origin: " + origin);
-        return { bucket, keyId, secret, origins };
+        return { bucket, keyId, secret };
       });
 
       for (const field of ["bucket", "keyId", "secret"]) {
@@ -149,7 +148,7 @@ configs:
 
       const buckets = await admin("ListBuckets");
       const keys = await admin("ListKeys");
-      for (const { bucket, keyId, secret, origins } of entries) {
+      for (const { bucket, keyId, secret } of entries) {
         let id = buckets.find((b) => b.globalAliases.includes(bucket))?.id;
         if (!id) {
           id = (await admin("CreateBucket", { globalAlias: bucket })).id;
@@ -161,24 +160,18 @@ configs:
         }
         // The app may read and write its own bucket, nothing else, and may not reconfigure it.
         await admin("AllowBucketKey", { bucketId: id, accessKeyId: keyId, permissions: { read: true, write: true, owner: false } });
-        await putCors(bucket, id, origins);
+        await removeCors(bucket, id);
       }
       console.log("Storage ready: " + (entries.map((e) => e.bucket).join(", ") || "no buckets"));
 
-      // Browsers upload with presigned URLs, which needs CORS on the bucket. Garage sets CORS only
-      // through the S3 API with an owner key, so use a short-lived key and delete it afterwards.
-      async function putCors(bucket, bucketId, origins) {
-        const rules = origins.length === 0 ? "" : "<CORSRule>" + origins.map((o) => "<AllowedOrigin>" + o + "</AllowedOrigin>").join("") +
-          "<AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod>" +
-          "<AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule>";
+      // Clear any old browser CORS rules. Garage requires ownership for this S3 operation.
+      // Never grant ownership to the application key; discard the temporary setup key.
+      async function removeCors(bucket, bucketId) {
         const key = await admin("CreateKey", { name: "setup-" + bucket });
         try {
           await admin("AllowBucketKey", { bucketId, accessKeyId: key.accessKeyId, permissions: { read: false, write: false, owner: true } });
-          const response = origins.length === 0
-            ? await s3("DELETE", bucket, "", key)
-            : await s3("PUT", bucket, "<CORSConfiguration>" + rules + "</CORSConfiguration>", key);
-          if (!response.ok && response.status !== 404) throw new Error("CORS for " + bucket + " → " + response.status);
-          if (origins.length) console.log("CORS for " + bucket + ": " + origins.join(" "));
+          const response = await s3("DELETE", bucket, "", key);
+          if (!response.ok && response.status !== 404) throw new Error("Remove CORS for " + bucket + " → " + response.status);
         } finally {
           await admin("DeleteKey?id=" + key.accessKeyId, {});
         }

@@ -69,12 +69,11 @@ def prepare(subnet, apps):
         elif name == 'storage-dev':
             csk.check(values['S3_HOST'] == S3_HOST and values['TRAEFIK_ROUTER'] == name,
                       'Expected dev storage host and router')
-            buckets = values['STORAGE_BUCKETS'].split()
+            buckets = [','.join(entry.split(',')[:3]) for entry in values['STORAGE_BUCKETS'].split()]
         else:
             expected = {'PUBLIC_HOST': app.host, 'DATABASE_NETWORK': NETWORK, 'TRAEFIK_ROUTER': name,
                         'S3_ENDPOINT': 'https://' + S3_HOST}
             bucket = f"{app.name},{values['S3_ACCESS_KEY_ID']},{values['S3_SECRET_ACCESS_KEY']}"
-            bucket += ',https://' + app.host
             if app.name == 'chalmers-sangkor':
                 expected['BOOKIE_URL'] = 'https://' + APPS['csk-bookie'].host
             if app.name == 'csk-bookie':
@@ -176,15 +175,14 @@ def shared_update(name, current, payload):
     if name == 'storage-dev' and old.get('S3_HOST') == 'csk-dev-garage':
         allowed.add('S3_HOST')
     entries = set(desired[aggregate].split())
+    previous = set(old.get(aggregate, '').split())
     if name == 'storage-dev':
-        # Upgrade a legacy entry only when credentials match and the sole origin belongs to the app.
-        for entry in desired[aggregate].split():
-            fields = entry.split(',')
-            app = APPS.get(fields[0])
-            if app and len(fields) == 4 and fields[3] == 'https://' + app.host:
-                entries.add(','.join(fields[:3]))
-    csk.check(changed <= allowed and old.get(aggregate) and
-              set(old[aggregate].split()) <= entries,
+        # Compare the credential triples; existing settings may still carry legacy origins.
+        # New entries must not introduce browser origins or replace an existing key/secret.
+        csk.check(all(len(entry.split(',')) == 3 for entry in entries),
+                  'Regenerate the DEV storage settings without legacy CORS origins.')
+        previous = {','.join(entry.split(',')[:3]) for entry in previous}
+    csk.check(changed <= allowed and old.get(aggregate) and previous <= entries,
               f'{name}: existing credentials differ. Review with scripts/csk portainer plan dev {name}.')
     return dict(RepositoryReferenceName=MAIN,
                 Env=[dict(name=k, value=v) for k, v in {**old, **desired}.items()])
