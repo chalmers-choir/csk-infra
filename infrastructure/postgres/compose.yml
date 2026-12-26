@@ -31,7 +31,7 @@ x-logging: &logging
 services:
   postgres:
     logging: *logging
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     # Every app stops if PostgreSQL does, so this has a wide margin: it is there to protect the server,
     # not to save memory.
     mem_limit: 2g
@@ -58,7 +58,7 @@ services:
 
   provision:
     logging: *logging
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     mem_limit: 256m
     restart: "no"
     command: ["sh", "/provision.sh"]
