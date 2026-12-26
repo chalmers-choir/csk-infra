@@ -17,7 +17,7 @@ web images.
    Add `dev/<app>/compose.yml` if it should be on dev.
 3. **The database and bucket** come from the list `APPS` in `scripts/secrets/generate-secrets.py`. Add
    the app and its database `csk_<app>`. The script then creates the passwords and keys, and
-   adds them to PostgreSQL and file storage.
+   adds them to PostgreSQL and [file storage](storage.md#disposable-tests).
 
 ## 2. Tell the scripts about it
 

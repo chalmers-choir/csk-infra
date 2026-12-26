@@ -4,14 +4,33 @@ The stack `storage` runs [Garage](https://garagehq.deuxfleurs.fr/), which stores
 same protocol as Amazon S3. Each environment has its own.
 
 - Each app has **one bucket**, named after the app, and one key that opens only that bucket.
-- **Files are private.** The app checks who is asking, then sends the file or a short-lived link to it.
-- **Browsers upload straight to the storage**, with a short-lived link from the app. The bucket accepts this only
-  from the app's own address.
-- An upload can be at most **100 MB** per request. Larger ones get the answer 413. The apps set their own limits
-  below that.
+- Follow the [application storage contract](https://github.com/chalmers-choir/.github/blob/main/docs/storage.md).
+  Use the application API even for public files. Keep the public S3 routers and per-origin CORS for
+  website uploads and Klokkylen until both have migrated and outstanding links expire.
+- The S3 router limits each request to 100 MB. Check application routers and framework limits
+  separately. Multipart requests can make a larger object.
+- Use path-style requests to `S3_ENDPOINT` (HTTPS on the environment's S3 host), `S3_REGION=garage`,
+  `S3_BUCKET` equal to the app name and a unique `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+  Generate with the other environments present to catch reused credentials. Before rollout compare
+  each rendered binding with the intended Garage key and bucket grants. Verify read/write only,
+  no owner or unrelated grants. Setup is additive. Revoke stale permissions explicitly.
 
-The apps use `https://s3.chalmerssangkor.se` even though they run on the same server, because the links are
-signed for that name.
+## Disposable tests
+
+Put Garage 2.6.0 on PATH. From this checkout run
+`python3 scripts/garage-test.py bun run test:storage` with the consumer test command in place
+of the example. The wrapper starts a temporary loopback node, supplies the five settings and a
+second bucket and key under `OTHER_S3_` on the same endpoint, and removes the node on exit.
+Never load deployed dotenv files. Exercise both grants and denied reads and writes across them.
+
+## Rollout checks
+
+Compare the effective dev stack with main ([dev drift](https://github.com/chalmers-choir/csk-infra/issues/283)).
+In each environment check DNS, TLS and a signed list of at most one object from inside the app.
+This exercises public routing back to Garage. Confirm a foreign key is denied. Check Garage status,
+free space on both volumes and failed or aging cleanup jobs. Alert on unhealthy nodes, projected
+disk exhaustion or retries exceeding the retention budget. Use read-only `feature.checked` probes.
+Keep storage out of database health. Verify a replacement key before revoking the old one below.
 
 ## How buckets are created
 
@@ -84,3 +103,16 @@ Do this only for an app that is gone, and after a backup. Garage refuses while t
 [Issue 70](https://github.com/chalmers-choir/csk-infra/issues/70) tracks this. To make one by hand, stop the
 container and copy the volumes `storage_garage_meta` and `storage_garage_data` **together**. One is useless
 without the other.
+
+
+Before migrating Bookie, record a successful paired recovery in #70. Pause writers, cleanup
+and background jobs, drain in-flight changes, record the cutoff and take matching PostgreSQL
+snapshots and both stopped Garage volumes. Encrypt and copy off-host with the configuration
+and separately protected credential recovery material. Verify checksums before resuming.
+Record the measured recovery point, restore time and approved loss window. Keep object versions
+through the longest restorable database window, including point-in-time recovery and backup lag.
+
+Restore the pair onto an isolated network with outbound jobs disabled. Check grants, compare
+every live reference with object size and byte digest, inventory orphans and investigate missing
+bytes before reopening writes. Rehearse reverting to the previous matched pair and replaying
+verified writes forward. Never roll back one store alone. Keep the source intact until sign-off.
