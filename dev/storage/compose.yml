@@ -1,6 +1,9 @@
 # Inherit the shared public S3 routers. Keep the old internal alias during the dev rollout.
 services:
   garage:
+    # Portainer validates this file independently before merging it with infrastructure/storage.
+    # check-stacks.py requires this image to match the base.
+    image: dxflrs/garage:v2.6.0
     networks: !override
       default:
       traefik_proxy:
@@ -8,6 +11,8 @@ services:
         aliases: [csk-dev-garage]
 
 networks:
+  traefik_proxy:
+    external: true
   default:
     internal: true
   database:
