@@ -51,6 +51,27 @@ HEX16 = {'MAILPIT_PASSWORD', 'MAILPIT_COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
 
 
+# Runtime COOKIE_SECRET maps to these per-stack settings; keep existing Klokkylen key intact.
+COOKIE_KEYS = {
+    'csk-bookie': ('COOKIE_SECRET', 'BOOKIE_HUB_CLIENT_SECRET'),
+    'klokkylen': ('KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_CLIENT_SECRET'),
+    'utantill': ('COOKIE_SECRET', 'UTANTILL_HUB_CLIENT_SECRET'),
+    'chalmers-sangkor': ('COOKIE_SECRET', 'OIDC_CLIENT_SECRET'),
+    'csk-ops': ('COOKIE_SECRET', 'HUB_CLIENT_SECRET'),
+}
+
+
+def check_cookie(name, app, values, seen):
+    if app not in COOKIE_KEYS:
+        return
+    cookie_field, oidc_field = COOKIE_KEYS[app]
+    cookie = values.get(cookie_field, '')
+    if (len(cookie) < 32 or cookie in seen or cookie == values.get(oidc_field) or
+            cookie == values.get('KLOKKYLEN_HUB_TOKEN_KEY')):
+        sys.exit('Check separate, unique cookie secret for ' + app + ' in ' + name)
+    seen.add(cookie)
+
+
 def read_env(path):
     # Keep values exactly as written, quotes included.
     if not path.is_file():
@@ -219,17 +240,23 @@ def main():
 
     # The apps first: DATABASES and STORAGE_BUCKETS are built from their files.
     seen = set()
+    seen_cookies = set()
     for other in ('dev', 'staging', 'production'):
         if other != name:
             suffix = '' if other == 'production' else '-' + other
             for app in APPS:
                 prior = read_env(OUT / f'{app}{suffix}.env')
                 seen.update(prior.get(k) for k in ('S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'))
+            for app, (cookie_field, _) in COOKIE_KEYS.items():
+                prior = read_env(OUT / f'{app}{suffix}.env')
+                if prior.get(cookie_field):
+                    seen_cookies.add(prior[cookie_field])
     databases, buckets = [], []
     for app, database in APPS.items():
         env.render(app, 'base')
         values = env.read(app)
         check_storage(name, app, values, seen)
+        check_cookie(name, app, values, seen_cookies)
         passwords = [values.get('POSTGRES_PASSWORD', ''), values.get('POSTGRES_APP_PASSWORD', '')]
         databases.append(','.join([database, passwords[0], *filter(None, passwords[1:])]))
         buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', '')]))
@@ -239,6 +266,7 @@ def main():
     check_storage(name, 'storage', env.read('storage'), seen)
     if name != 'dev':  # it has no database or bucket, and no stack on dev
         env.render('csk-ops', 'base')
+        check_cookie(name, 'csk-ops', env.read('csk-ops'), seen_cookies)
     if name == 'production':  # one of each serves the other environments too
         env.render('observability', 'infrastructure')
         env.render('mailpit', 'infrastructure')
