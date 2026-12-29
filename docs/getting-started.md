@@ -37,7 +37,8 @@ The rest of this page is for maintainers.
 | --- | --- | --- |
 | Write access to this repository and the apps' | an owner of `chalmers-choir` on GitHub | merging deployments |
 | A Portainer account with administrator access | GUD, who runs the server | seeing containers, changing settings |
-| Admin or Webmästeriet in CSK Hub | a Hub admin | [searching the logs](observability.md#search) in Grafana, and [reading test emails](mailpit.md) |
+| Admin or Webmästeriet in CSK Hub | a Hub admin | [searching the logs](observability.md#search) in Grafana |
+| Member of `chalmers-choir/webmasters-active` | an owner of `chalmers-choir` | [reading test emails](mailpit.md) |
 | Your age key added to this repository | another maintainer, in step 3 | reading and changing secrets |
 
 Write access here is access to production, because merging deploys. Your age key opens the secrets of

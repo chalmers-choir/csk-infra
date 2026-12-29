@@ -33,8 +33,8 @@ value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
 # CSK Ops shows dev too, but isn't there.
 [ "$environment" = dev ] || stacks="$stacks csk-ops"
-# One Grafana and one Mailpit serve the other environments too. They sign in with production Hub.
-[ "$environment" != production ] || stacks="$stacks observability mailpit"
+# Grafana serves the other environments too. It signs in with production Hub.
+[ "$environment" != production ] || stacks="$stacks observability"
 for stack in "$@"; do
   [[ "$stack" != csk-hub && " $stacks " == *" $stack "* ]] || {
     echo "${RED}✖${RESET} $stack has no Hub client in $environment. Choose from: ${stacks#csk-hub }" >&2
@@ -96,7 +96,6 @@ client() {
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
   [ -n "$host" ] || host="$(value "$ENV_FILE" GRAFANA_HOST)"
-  [ -n "$host" ] || host="$(value "$ENV_FILE" MAILPIT_HOST)"
   if [[ "$environment" == dev && "$host" != "$("$root/scripts/release/check-deployment.py" dev "$stack" --print-host)" ]]; then
     warn "Unexpected dev hostname for $stack."; exit 1
   fi
@@ -170,8 +169,6 @@ each_client() {
   if [ "$environment" = production ]; then
     "$1" observability "Grafana" GRAFANA_HUB_ISSUER GRAFANA_HUB_CLIENT_ID GRAFANA_HUB_CLIENT_SECRET \
       /login/generic_oauth "Basic profile" "Website access control"
-    "$1" mailpit "Mailpit" MAILPIT_HUB_ISSUER MAILPIT_HUB_CLIENT_ID MAILPIT_HUB_CLIENT_SECRET \
-      /oauth2/callback "Basic profile" "Website access control"
   fi
 }
 

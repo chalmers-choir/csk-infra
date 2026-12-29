@@ -21,7 +21,7 @@ Note owners and expiry dates somewhere private, not here.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
 | `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
-| `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
+| `MAILPIT_COOKIE_SECRET` | `mailpit` | Everyone signs in with GitHub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ### Hub's message key
@@ -47,7 +47,7 @@ the additional variable before the adoption release.
 
 ## Hub sign-in clients
 
-The other apps, CSK Ops, Grafana and Mailpit sign in through Hub, each with its own client. Create them with
+The other apps, CSK Ops and Grafana sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -67,13 +67,14 @@ you changed.
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
 | CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
 | Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
-| Mailpit, production only | `/oauth2/callback` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 
 To check or renew an app's client, name the app, such as `scripts/setup/wizard-hub-clients.sh --staging csk-ops`.
 The script asks before it replaces a client. The old secret works until you disable the old client
 in Hub.
+
+Mailpit uses its [own GitHub OAuth App](mailpit.md#set-it-up), not Hub.
 
 ## From outside
 

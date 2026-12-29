@@ -86,6 +86,60 @@ def hub_staging_smtp_problem():
     return '' if all(environment.get(key) == value for key, value in expected.items()) else 'does not honour SMTP settings'
 
 
+def mailpit_oauth_problem():
+    """Use only GitHub OAuth for the private inbox socket, never the SMTP network or a password."""
+    folder = 'infrastructure/mailpit'
+    file = f'{folder}/compose.yml'
+    variables = {**placeholders(folder), 'MAILPIT_HOST': 'mailpit.example.test',
+                 'MAILPIT_COOKIE_SECRET': '0123456789abcdef0123456789abcdef'}
+    for required in ('MAILPIT_GITHUB_CLIENT_ID', 'MAILPIT_GITHUB_CLIENT_SECRET', 'MAILPIT_COOKIE_SECRET'):
+        for value in (None, ''):
+            missing = {key: current for key, current in variables.items() if key != required}
+            if value is not None:
+                missing[required] = value
+            if compose([file], missing).returncode == 0:
+                return f'accepts missing or empty {required}'
+    result = compose([file], variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Mailpit configuration'
+    services = json.loads(result.stdout)['services']
+    if set(services) != {'mailpit', 'proxy'}:
+        return 'unexpected inbox service'
+    inbox, proxy = services['mailpit'], services['proxy']
+    env = proxy['environment']
+    expected = {
+        'OAUTH2_PROXY_PROVIDER': 'github',
+        'OAUTH2_PROXY_GITHUB_ORG': 'chalmers-choir',
+        'OAUTH2_PROXY_GITHUB_TEAM': 'webmasters-active',
+        'OAUTH2_PROXY_SCOPE': 'user:email read:org',
+        'OAUTH2_PROXY_CODE_CHALLENGE_METHOD': 'S256',
+        'OAUTH2_PROXY_COOKIE_NAME': '__Host-csk-mailpit-github',
+        'OAUTH2_PROXY_COOKIE_SECURE': 'true',
+        'OAUTH2_PROXY_COOKIE_HTTPONLY': 'true',
+        'OAUTH2_PROXY_COOKIE_EXPIRE': '4h',
+        'OAUTH2_PROXY_COOKIE_REFRESH': '0s',
+        'OAUTH2_PROXY_UPSTREAMS': 'unix:///inbox/mailpit.sock',
+        'OAUTH2_PROXY_REDIRECT_URL': 'https://mailpit.example.test/oauth2/callback',
+    }
+    bypasses = ('OAUTH2_PROXY_HTPASSWD', 'OAUTH2_PROXY_GITHUB_USER', 'OAUTH2_PROXY_GITHUB_REPO',
+                'OAUTH2_PROXY_GITHUB_TOKEN', 'OAUTH2_PROXY_SKIP_AUTH', 'OAUTH2_PROXY_SKIP_JWT',
+                'OAUTH2_PROXY_TRUSTED_IP')
+    if any(env.get(key) != value for key, value in expected.items()) or any(
+            key.startswith(bypasses) for key in env):
+        return 'unsafe inbox OAuth settings'
+    if inbox.get('ports') or inbox.get('labels', {}).get('traefik.enable') == 'true':
+        return 'inbox is publicly routed'
+    if inbox['environment'].get('MP_UI_BIND_ADDR') != 'unix:/inbox/mailpit.sock:666':
+        return 'inbox UI is not bound to its private socket'
+    if set(inbox['networks']) != {'dev', 'staging'} or set(proxy['networks']) != {'traefik_proxy'}:
+        return 'inbox SMTP and public networks are no longer isolated'
+    # Validate the actual pinned proxy's flag parser, with disposable values and no network.
+    flags = [flag for key, value in env.items() for flag in ('--env', f'{key}={value}')]
+    check = subprocess.run(['docker', 'run', '--rm', '--network', 'none', *flags,
+                            proxy['image'], '--config-test'], capture_output=True, text=True)
+    return 'pinned OAuth2 Proxy rejected config: ' + check.stderr.strip() if check.returncode else ''
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
@@ -119,6 +173,7 @@ def checks():
     for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
         yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
+    yield 'Mailpit requires GitHub webmasters-active without bypass', mailpit_oauth_problem()
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'
