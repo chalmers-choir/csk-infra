@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,88 @@ import unittest
 from unittest.mock import patch
 
 cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk'))['main'].__globals__
+
+
+class TestOpsServiceClient(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name) / 'csk-ops-staging.env'
+        self.source = Path(__file__).resolve().parents[1] / 'setup/ops-service-client.py'
+        self.helper = runpy.run_path(str(self.source))
+        self.base = 'PUBLIC_HOST=staging-ops.chalmerssangkor.se\nHUB_CLIENT_ID=login-id\nHUB_CLIENT_SECRET=login-secret\nCOOKIE_SECRET=cookie-secret\n'
+        self.file.write_text(self.base + 'DIAGNOSTICS_CLIENTS=\n')
+
+    def test_preserves_other_target_and_settings(self):
+        update = self.helper['update']
+        update(self.file, 'development', 'dev-id', 'dev-secret')
+        update(self.file, 'staging', 'stage-id', 'stage-secret')
+        expected = {'development': {'clientId': 'dev-id', 'clientSecret': 'dev-secret'},
+                    'staging': {'clientId': 'stage-id', 'clientSecret': 'stage-secret'}}
+        self.assertEqual(self.helper['settings'](self.file, 'staging')[1], expected)
+        self.assertTrue(self.file.read_text().startswith(self.base))
+        before = self.file.read_bytes()
+        with self.assertRaises(SystemExit):
+            update(self.file, 'staging', 'new-id', 'new-secret')
+        self.assertEqual(self.file.read_bytes(), before)
+        update(self.file, 'staging', 'new-id', 'new-secret', replace=True)
+        expected['staging'] = {'clientId': 'new-id', 'clientSecret': 'new-secret'}
+        self.assertEqual(self.helper['settings'](self.file, 'staging')[1], expected)
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+
+    def test_rejects_missing_invalid_and_reused_pair(self):
+        update = self.helper['update']
+        update(self.file, 'development', 'dev-id', 'dev-secret')
+        before = self.file.read_bytes()
+        for target, client_id, secret in [('production', 'id', 'secret'), ('staging', '', 'secret'),
+                                          ('staging', 'id', ''), ('staging', 'login-id', 'new-secret'),
+                                          ('staging', 'new-id', 'cookie-secret'), ('staging', 'dev-id', 'new-secret'),
+                                          ('staging', 'new-id', 'dev-secret')]:
+            with self.assertRaises(SystemExit):
+                update(self.file, target, client_id, secret)
+            self.assertEqual(self.file.read_bytes(), before)
+
+    def test_wizard_routes_dev_to_staging_and_declines_replacement(self):
+        root = self.file.parent
+        scripts = root / 'scripts'
+        setup = scripts / 'setup'
+        setup.mkdir(parents=True)
+        for name in ('ops-service-client.py', 'wizard-library.sh', 'wizard-ops-service-client.sh'):
+            shutil.copy(self.source.parent / name, setup)
+        shutil.copy(self.source.parents[1] / 'csk', scripts)
+        secrets = root / '.secrets'
+        secrets.mkdir()
+        file = secrets / self.file.name
+        file.write_text(self.file.read_text())
+        bin_dir = root / 'bin'
+        bin_dir.mkdir()
+        for name in ('wslview', 'explorer.exe', 'xdg-open', 'open'):
+            stub = bin_dir / name
+            stub.write_text('#!/bin/sh\nexit 0\n')
+            stub.chmod(0o700)
+        command = ['bash', str(setup / 'wizard-ops-service-client.sh'), '--dev']
+        environment = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH']}
+        result = subprocess.run(command, input='\nfixture-id\nfixture-secret\n', env=environment,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('fixture-secret', result.stdout + result.stderr)
+        self.assertIn('dev-portal.chalmerssangkor.se/admin/oidc-clients', result.stdout)
+        self.assertIn('portainer plan staging csk-ops-staging', result.stdout)
+        self.assertEqual(self.helper['settings'](file, 'development')[1],
+                         {'development': {'clientId': 'fixture-id', 'clientSecret': 'fixture-secret'}})
+        before = file.read_bytes()
+        result = subprocess.run(command, input='\nn\n', env=environment, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(file.read_bytes(), before)
+
+    def test_refuses_invalid_json_without_echoing_secret(self):
+        self.file.write_text(self.base + 'DIAGNOSTICS_CLIENTS={broken-secret\n')
+        before = self.file.read_bytes()
+        result = subprocess.run([sys.executable, self.source, 'check', self.file, 'staging'],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('broken-secret', result.stdout + result.stderr)
+        self.assertEqual(self.file.read_bytes(), before)
 
 
 class TestCLI(unittest.TestCase):
