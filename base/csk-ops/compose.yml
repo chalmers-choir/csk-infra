@@ -41,6 +41,10 @@ services:
       OIDC_CLIENT_ID: ${HUB_CLIENT_ID:?Set HUB_CLIENT_ID}
       OIDC_CLIENT_SECRET: ${HUB_CLIENT_SECRET:?Set HUB_CLIENT_SECRET}
       COOKIE_SECRET: ${COOKIE_SECRET:?Set COOKIE_SECRET}
+      # Optional GitHub operator login; keep the Hub login for read-only status access.
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_OPERATOR_TEAM: ${GITHUB_OPERATOR_TEAM:-infrastructure-operators}
       LOKI_URL: http://loki:3100
     networks:
       - logs
