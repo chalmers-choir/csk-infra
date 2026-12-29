@@ -47,7 +47,7 @@ the additional variable before the adoption release.
 
 ## Hub sign-in clients
 
-The other apps, CSK Ops and Grafana sign in through Hub, each with its own client. Create them with
+The other apps and CSK Ops sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -66,7 +66,6 @@ you changed.
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
 | CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
-| Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 
@@ -74,7 +73,32 @@ To check or renew an app's client, name the app, such as `scripts/setup/wizard-h
 The script asks before it replaces a client. The old secret works until you disable the old client
 in Hub.
 
-Mailpit uses its [own GitHub OAuth App](mailpit.md#set-it-up), not Hub.
+## Infrastructure sign-in with GitHub
+
+Grafana and Mailpit sign-in are independent of CSK Hub. Only members of the
+`chalmers-choir/webmasters-active` team may sign in. Manage its membership in GitHub; mere
+organization membership is not enough.
+
+Create an **OAuth App**, owned by the organization, in [Developer settings](https://github.com/organizations/chalmers-choir/settings/applications):
+
+| Application | Homepage | Authorization callback URL |
+| --- | --- | --- |
+| CSK Grafana | `https://grafana.chalmerssangkor.se` | `https://grafana.chalmerssangkor.se/login/github` |
+
+Generate a client secret. Grafana requests only `user:email` and `read:org` to identify
+the user and verify membership; approve its access to the organization if its OAuth App
+restrictions require it. The approved team is `webmasters-active` (GitHub team ID
+`21242525`), fixed in the Compose file, not a secret or per-deployment setting.
+
+Put the client ID and client secret in the production observability stack file in `.secrets/`
+(see [stack.env.example](../infrastructure/observability/stack.env.example)).
+See [Grafana's GitHub provider](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/github/).
+
+To renew credentials, create a new secret for the OAuth App, update the observability stack's
+encrypted settings and Portainer using [Change a value](environment.md#change-a-value), test sign-in,
+then revoke the old secret. For ordinary operator access changes, change team membership.
+
+Mailpit uses its [own GitHub OAuth App](mailpit.md#set-it-up), not Grafana's client secret.
 
 ## From outside
 
@@ -96,6 +120,35 @@ members. [Mailpit](mailpit.md) is for that.
 shown in Portainer under **Networks**. It is the same in every environment.
 
 ## GitHub
+
+### CSK Ops GitHub operator login
+
+Hub sign-in remains available for authorized choir administrators to view status. To enable
+operator access, register a separate OAuth App for each environment under the
+[chalmers-choir organization OAuth App settings](https://github.com/organizations/chalmers-choir/settings/applications).
+Set the homepage and authorization callback as follows:
+
+| Environment | Homepage | Authorization callback |
+| --- | --- | --- |
+| Staging | `https://staging-ops.chalmerssangkor.se` | `https://staging-ops.chalmerssangkor.se/api/auth/github/callback` |
+| Production | `https://ops.chalmerssangkor.se` | `https://ops.chalmerssangkor.se/api/auth/github/callback` |
+
+Only active members of the existing `chalmers-choir/webmasters-active` team may sign in as operators.
+If the organization restricts OAuth App access, approve the OAuth Apps so Ops can check the
+signed-in user's active team membership.
+Ops requests the `read:org` scope; no repository write permissions are needed for login.
+
+In each environment's existing `csk-ops` settings file, add the OAuth App's client ID as
+`GITHUB_CLIENT_ID` and generated client secret as `GITHUB_CLIENT_SECRET`. The operator team is fixed by the
+application, not configured in Portainer.
+Use the [normal encrypted settings procedure](environment.md#change-a-value): save both new
+credentials together, review their names, encrypt and commit, then plan and apply to the matching
+Portainer stack before deploying the Ops release. Keep the existing Hub credentials and
+`COOKIE_SECRET` unchanged. Old image versions ignore the new settings, and leaving both GitHub
+credentials unset keeps Hub-only access.
+
+After the Ops release, verify a Hub administrator can still view status, a GitHub operator can
+sign in, and a GitHub account outside `chalmers-choir/webmasters-active` is denied.
 
 ### `CSK_INFRA_TOKEN`
 
