@@ -250,6 +250,24 @@ def ops_github_login_problem(tier):
     return ''
 
 
+def diagnostics_settings_problem(app, tier, key, receiving_service, value):
+    """Optional settings are empty when omitted and pass through only to their server."""
+    variables = placeholders(f'base/{app}')
+    variables.pop(key)
+    files = [f'base/{app}/compose.yml', f'{tier}/{app}/compose.yml']
+    for extra, expected in (({}, ''), ({key: ''}, ''), ({key: value}, value)):
+        result = compose(files, {**variables, **extra}, '--format', 'json')
+        if result.returncode:
+            return f'unable to render {app} Compose files'
+        services = json.loads(result.stdout)['services']
+        if services[receiving_service]['environment'].get(key) != expected:
+            return f'{key} was not passed through unchanged'
+        if any(key in service.get('environment', {}) for name, service in services.items()
+               if name != receiving_service):
+            return f'{key} is exposed to an unrelated container'
+    return ''
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
@@ -288,6 +306,11 @@ def checks():
     yield 'Grafana requires GitHub operator team and retains local login', grafana_github_problem()
     for tier in ('production', 'staging'):
         yield f'{tier}/csk-ops supports optional GitHub login', ops_github_login_problem(tier)
+        targets = ('development', 'staging') if tier == 'staging' else ('production',)
+        credentials = json.dumps({target: {'clientId': 'dummy-' + target, 'clientSecret': 'fake-' + target}
+                                  for target in targets}, separators=(',', ':'))
+        yield f'{tier}/csk-ops optional diagnostics credentials', diagnostics_settings_problem(
+            'csk-ops', tier, 'DIAGNOSTICS_CLIENTS', 'app', credentials)
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'
