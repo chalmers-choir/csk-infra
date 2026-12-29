@@ -172,6 +172,10 @@ def shared_update(name, current, payload):
     if not changed:
         return None
     allowed = {aggregate}
+    if name == 'postgres-dev' and desired.get('BROWSER_ENABLED') == 'false' and old.get('BROWSER_ENABLED', 'false') == 'false':
+        # A generated-but-disabled browser password must not block initial shared DEV setup.
+        # Enabling the role or rotating a running role still requires explicit plan/apply.
+        allowed.update(('BROWSER_ENABLED', 'BROWSER_PASSWORD'))
     if name == 'storage-dev' and old.get('S3_HOST') == 'csk-dev-garage':
         allowed.add('S3_HOST')
     entries = set(desired[aggregate].split())

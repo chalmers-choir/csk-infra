@@ -77,12 +77,13 @@ class DatabaseGrants(unittest.TestCase):
                 psql(db, db, f'CREATE TABLE {table} (value text); INSERT INTO {table} VALUES (\'synthetic\')')
 
         for network, role in [('csk-staging-database', 'csk_browser_staging'),
+                              ('csk-dev-database', 'csk_browser_dev'),
                               ('csk-database', 'csk_browser_readonly')]:
             configure('true', network)
             for db, tables in READ.items():
                 for table in tables:
                     psql(db, role, f'SELECT * FROM {table}')
-                    can_edit = role == 'csk_browser_staging' and table in EDIT
+                    can_edit = role != 'csk_browser_readonly' and table in EDIT
                     psql(db, role, f"SET default_transaction_read_only=off; INSERT INTO {table} VALUES ('test')", can_edit)
                     psql(db, role, f"SET default_transaction_read_only=off; UPDATE {table} SET value='test'", can_edit)
                     psql(db, role, f'SET default_transaction_read_only=off; DELETE FROM {table}', False)
@@ -90,18 +91,89 @@ class DatabaseGrants(unittest.TestCase):
                     psql(db, role, f'SELECT * FROM {table}', False)
                 psql(db, role, 'SET default_transaction_read_only=off; CREATE TABLE public.other (id int)', False)
             psql('csk_utantill', role, 'SELECT 1', False)
-            other = 'csk_browser_readonly' if role == 'csk_browser_staging' else 'csk_browser_staging'
-            psql('csk_hub', other, 'SELECT 1', False)
+            for other in {'csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev'} - {role}:
+                psql('csk_hub', other, 'SELECT 1', False)
             psql('csk_hub', 'csk_hub', 'CREATE TABLE IF NOT EXISTS public.future (id int)')
             psql('csk_hub', role, 'SELECT * FROM public.future', False)
             configure('true', network)
             psql('csk_hub', role, 'SELECT * FROM public.future', False)
+            if role == 'csk_browser_dev':
+                psql('csk_bookie', 'csk_bookie',
+                     "DROP SCHEMA public CASCADE; CREATE SCHEMA public; "
+                     "CREATE TABLE public.venues (value text); CREATE TABLE public.events (value text); "
+                     "CREATE TABLE public.performances (value text); "
+                     "CREATE TABLE public.auth_session (value text); "
+                     "SELECT drizzle.refresh_browser_grants('csk_browser_dev')")
+                psql('csk_bookie', role, "INSERT INTO public.venues VALUES ('synthetic')")
+                psql('csk_bookie', role, 'SELECT * FROM public.auth_session', False)
+                psql('csk_bookie', role, "SELECT drizzle.refresh_browser_grants('csk_browser_dev')", False)
+                configure('false', network)
+                psql('csk_bookie', 'csk_bookie', "SELECT drizzle.refresh_browser_grants('')")
+                psql('csk_bookie', role, 'SELECT 1', False)
+                # Restore the synthetic private tables for the next tier.
+                for table in PRIVATE:
+                    if table.startswith('public.') and table != 'public.auth_session':
+                        psql('csk_bookie', 'csk_bookie', f'CREATE TABLE {table} (value text)')
 
         configure('false', 'csk-database')
-        for role in ('csk_browser_readonly', 'csk_browser_staging'):
+        for role in ('csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev'):
             psql('csk_hub', role, 'SELECT 1', False)
         # The existing runtime role must still read the application's normal tables.
         psql('csk_bookie', 'csk_bookie_app', 'SELECT * FROM public.events')
+
+
+class NonProductionNetwork(unittest.TestCase):
+    def test_network_qualified_postgres_and_unavailable_dev(self):
+        prefix = 'gateway-network-' + uuid.uuid4().hex[:10]
+        stage, dev = prefix + '-stage', prefix + '-dev'
+        for network in (stage, dev):
+            docker('network', 'create', '--internal', network)
+            self.addCleanup(docker, 'network', 'rm', network, check=False)
+        database_image = image(POSTGRES, 'postgres:')
+        for network, database in ((stage, 'staging'), (dev, 'dev')):
+            name = prefix + '-' + database
+            docker('run', '--detach', '--name', name, '--network', network, '--network-alias', 'csk-postgres',
+                   '-e', f'POSTGRES_PASSWORD={PASSWORD}', '-e', f'POSTGRES_DB={database}', database_image)
+            self.addCleanup(docker, 'rm', '-f', name, check=False)
+            for _ in range(60):
+                if docker('exec', name, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', check=False).returncode == 0:
+                    break
+                time.sleep(1)
+            else:
+                self.fail('Disposable database did not start')
+        client = prefix + '-client'
+        docker('run', '--detach', '--name', client, '--network', stage, '--entrypoint', 'sleep', database_image, '600')
+        self.addCleanup(docker, 'rm', '-f', client, check=False)
+        docker('network', 'connect', dev, client)
+
+        def read(network, database):
+            result = docker('exec', '-e', f'PGPASSWORD={PASSWORD}', client, 'psql', '-X', '-tA',
+                            '-h', f'csk-postgres.{network}', '-U', 'postgres', '-d', database,
+                            '-c', 'SELECT current_database()')
+            self.assertEqual(result.stdout.strip(), database)
+
+        read(stage, 'staging')
+        read(dev, 'dev')
+        docker('stop', prefix + '-dev')
+        read(stage, 'staging')
+        # The staging Gateway must still serve its password page while DEV PostgreSQL is down.
+        gw = prefix + '-gateway'
+        docker('run', '--detach', '--name', gw, '--network', stage, '--tmpfs', '/app',
+               '-e', 'PORT=4983', '-e', 'STORE_PATH=/app',
+               '-e', f'MASTERPASS={PASSWORD}',
+               '-e', f'DATABASE_URL_STAGING_SAMPLE=postgres://postgres:{PASSWORD}@csk-postgres.{stage}:5432/staging',
+               '-e', f'DATABASE_URL_DEV_SAMPLE=postgres://postgres:disabled@csk-postgres.{dev}:5432/dev',
+               image(GATEWAY, 'drizzle-team/gateway'))
+        self.addCleanup(docker, 'rm', '-f', gw, check=False)
+        docker('network', 'connect', dev, gw)
+        for _ in range(60):
+            response = docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/', check=False)
+            if response.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            self.fail('Gateway unavailable with DEV PostgreSQL stopped: ' + docker('logs', gw, check=False).stdout)
+
 
 
 class GithubFixture(http.server.BaseHTTPRequestHandler):

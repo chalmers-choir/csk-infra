@@ -59,10 +59,21 @@ def create(args):
     additional = []
     if template.relative_to(csk.ROOT).parts[0] == 'base':
         additional.append(csk.ROOT / environment / template.parent.name / 'compose.yml')
+    if environment == 'staging' and template.parent.name == 'drizzle-gateway':
+        additional.append(template.parent / 'compose.staging.yml')
     if host:
-        key = 'PUBLIC_HOST' if additional else HOST_KEYS.get(template.parent.name, 'S3_HOST')
+        key = 'PUBLIC_HOST' if template.relative_to(csk.ROOT).parts[0] == 'base' else HOST_KEYS.get(template.parent.name, 'S3_HOST')
         csk.check(values.get(key) == host, f'{key} does not match {host}. Review DNS and stack settings.')
         print(f'Public hostname: {host}')
+    if template.parent.name == 'drizzle-gateway':
+        expected = {
+            'production': ('csk-database', 'csk_browser_readonly', 'PRODUCTION'),
+            'staging': ('csk-staging-database', 'csk_browser_staging', 'STAGING'),
+        }[environment]
+        csk.check(tuple(values.get(key) for key in ('DATABASE_NETWORK', 'GATEWAY_DATABASE_ROLE', 'GATEWAY_DATABASE_LABEL')) == expected,
+                  'Unexpected database network, role or label for Gateway.')
+        csk.check(environment == 'staging' or not values.get('DEV_BROWSER_PASSWORD'),
+                  'DEV browser credentials are only permitted in the staging Gateway.')
     required = set()
     for path in [compose, *additional]:
         required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?',

@@ -77,6 +77,9 @@ class TestCLI(unittest.TestCase):
         self.assertIn('drizzle-gateway', cli['templates']('production'))
         self.assertIn('drizzle-gateway-staging', cli['templates']('staging'))
         self.assertNotIn('drizzle-gateway-dev', cli['templates']('dev'))
+        self.assertEqual(cli['stack_git_layout']('staging', Path('infrastructure/drizzle-gateway'))[2],
+                         ['infrastructure/drizzle-gateway/compose.staging.yml'])
+        self.assertEqual(cli['stack_git_layout']('production', Path('infrastructure/drizzle-gateway'))[2], [])
 
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]

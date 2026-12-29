@@ -109,7 +109,8 @@ configs:
           case "$$BROWSER_DATABASE_NETWORK" in
             csk-database) browser_role=csk_browser_readonly ;;
             csk-staging-database) browser_role=csk_browser_staging ;;
-            *) fail "Database browser is supported only in production and staging" ;;
+            csk-dev-database) browser_role=csk_browser_dev ;;
+            *) fail "Unknown database network for database browser" ;;
           esac ;;
         *) fail "BROWSER_ENABLED must be true or false" ;;
       esac
@@ -126,15 +127,18 @@ configs:
 
       # Lock both roles first. Neither has a password or login until explicitly enabled.
       psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
-      SELECT format('CREATE ROLE %I', name) FROM (VALUES ('csk_browser_readonly'), ('csk_browser_staging')) roles(name)
+      SELECT format('CREATE ROLE %I', name) FROM (VALUES ('csk_browser_readonly'), ('csk_browser_staging'), ('csk_browser_dev')) roles(name)
         WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) \gexec
       ALTER ROLE csk_browser_readonly WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
       ALTER ROLE csk_browser_staging WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
+      ALTER ROLE csk_browser_dev WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
       ALTER ROLE csk_browser_readonly SET default_transaction_read_only = on;
       ALTER ROLE csk_browser_readonly SET statement_timeout = '30s';
       ALTER ROLE csk_browser_staging SET statement_timeout = '30s';
+      ALTER ROLE csk_browser_dev SET statement_timeout = '30s';
       ALTER ROLE csk_browser_readonly SET idle_in_transaction_session_timeout = '30s';
       ALTER ROLE csk_browser_staging SET idle_in_transaction_session_timeout = '30s';
+      ALTER ROLE csk_browser_dev SET idle_in_transaction_session_timeout = '30s';
       SQL
 
       for entry in $$DATABASES; do
@@ -177,37 +181,56 @@ configs:
         FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
       \endif
 
-      -- Default deny: remove previous grants before applying the reviewed allowlist.
-      REVOKE ALL ON DATABASE :"db" FROM csk_browser_readonly, csk_browser_staging;
-      SELECT format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging', nspname)
-        FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%' \gexec
-
-      -- Review table contents before adding entries. Only two reference tables may be changed in staging.
-      -- Never grant access by naming convention or to all/new tables: auth, messages, members,
-      -- tickets/payment records, scores and recordings, storage metadata and audit data stay private.
-      WITH allowed(database_name, schema_name, table_name, staging_edit) AS (
-        VALUES
-          ('csk_hub', 'public', 'group', false),
-          ('csk_hub', 'public', 'choir', false),
-          ('csk_hub', 'public', 'section', false),
-          ('csk_hub', 'public', 'absence_reason', false),
-          ('csk_bookie', 'public', 'events', false),
-          ('csk_bookie', 'public', 'performances', false),
-          ('csk_bookie', 'public', 'venues', true),
-          ('csk_klokkylen', 'klokkylen', 'products', false),
-          ('csk_klokkylen', 'klokkylen', 'product_barcodes', false),
-          ('csk_klokkylen', 'klokkylen', 'product_tags', false),
-          ('csk_klokkylen', 'klokkylen', 'tags', true),
-          ('csk_sangkor', 'public', 'bookie_feed_snapshot', false)
-      )
-      SELECT format('GRANT CONNECT ON DATABASE %I TO %I; GRANT USAGE ON SCHEMA %I TO %I; GRANT %s ON TABLE %I.%I TO %I',
-                    current_database(), :'browser_role', a.schema_name, :'browser_role',
-                    CASE WHEN :'browser_role' = 'csk_browser_staging' AND a.staging_edit
-                         THEN 'SELECT, INSERT, UPDATE' ELSE 'SELECT' END,
-                    a.schema_name, a.table_name, :'browser_role')
-        FROM allowed a JOIN pg_namespace n ON n.nspname = a.schema_name
-        JOIN pg_class t ON t.relnamespace = n.oid AND t.relname = a.table_name
-        WHERE a.database_name = current_database() AND t.relkind = 'r' AND :'browser_role' <> '' \gexec
+      -- Shared by provision and DEV's migration runner, which recreates schemas on a reset.
+      -- SECURITY INVOKER: only the database owner/provision can exercise their existing grant rights.
+      -- The function never enables a LOGIN role or sets a password.
+      CREATE OR REPLACE FUNCTION drizzle.refresh_browser_grants(browser_role text) RETURNS void
+      LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$function$$
+      DECLARE
+        item record;
+      BEGIN
+        IF browser_role NOT IN ('', 'csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev') THEN
+          RAISE EXCEPTION 'Unknown database browser role';
+        END IF;
+        EXECUTE format('REVOKE ALL ON DATABASE %I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev', current_database());
+        FOR item IN SELECT nspname FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%'
+        LOOP
+          EXECUTE format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev', item.nspname);
+        END LOOP;
+        IF browser_role = '' THEN RETURN; END IF;
+        -- Positive allowlist only. No new tables, auth, members/messages, payments, scores/recordings,
+        -- storage metadata or audit data. Staging and DEV can insert/update two reference tables.
+        FOR item IN
+          WITH allowed(database_name, schema_name, table_name, nonprod_edit) AS (
+            VALUES
+              ('csk_hub', 'public', 'group', false),
+              ('csk_hub', 'public', 'choir', false),
+              ('csk_hub', 'public', 'section', false),
+              ('csk_hub', 'public', 'absence_reason', false),
+              ('csk_bookie', 'public', 'events', false),
+              ('csk_bookie', 'public', 'performances', false),
+              ('csk_bookie', 'public', 'venues', true),
+              ('csk_klokkylen', 'klokkylen', 'products', false),
+              ('csk_klokkylen', 'klokkylen', 'product_barcodes', false),
+              ('csk_klokkylen', 'klokkylen', 'product_tags', false),
+              ('csk_klokkylen', 'klokkylen', 'tags', true),
+              ('csk_sangkor', 'public', 'bookie_feed_snapshot', false)
+          )
+          SELECT a.* FROM allowed a JOIN pg_namespace n ON n.nspname = a.schema_name
+          JOIN pg_class t ON t.relnamespace = n.oid AND t.relname = a.table_name
+          WHERE a.database_name = current_database() AND t.relkind = 'r'
+        LOOP
+          EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I; GRANT USAGE ON SCHEMA %I TO %I; GRANT %s ON TABLE %I.%I TO %I',
+                         current_database(), browser_role, item.schema_name, browser_role,
+                         CASE WHEN browser_role IN ('csk_browser_staging', 'csk_browser_dev') AND item.nonprod_edit
+                              THEN 'SELECT, INSERT, UPDATE' ELSE 'SELECT' END,
+                         item.schema_name, item.table_name, browser_role);
+        END LOOP;
+      END;
+      $$function$$;
+      ALTER FUNCTION drizzle.refresh_browser_grants(text) OWNER TO :"db";
+      REVOKE ALL ON FUNCTION drizzle.refresh_browser_grants(text) FROM PUBLIC;
+      SELECT drizzle.refresh_browser_grants(:'browser_role');
       SQL
         if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi
       done

@@ -14,7 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def problems(folder):
     # $$ is a literal dollar for the container's own shell.
-    read = set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', (folder / 'compose.yml').read_text().replace('$$', '')))
+    files = [folder / 'compose.yml']
+    if folder == ROOT / 'infrastructure/drizzle-gateway':
+        files.append(folder / 'compose.staging.yml')
+    read = set(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', '\n'.join(file.read_text() for file in files).replace('$$', '')))
     if folder.parent.name in ('production', 'staging') and (ROOT / 'base' / folder.name).is_dir():
         if read:
             yield f'a pins file over base/{folder.name} reads variables; move them to base/{folder.name}/compose.yml'

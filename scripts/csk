@@ -384,6 +384,8 @@ def stack_git_layout(environment, template):
     extras = [f'{environment}/{template.name}/compose.yml'] if application else []
     if dev and template == Path('infrastructure/storage'):
         extras = ['dev/storage/compose.yml']
+    if environment == 'staging' and template == Path('infrastructure/drizzle-gateway'):
+        extras = ['infrastructure/drizzle-gateway/compose.staging.yml']
     return branch, f'{template}/compose.yml', extras
 
 
