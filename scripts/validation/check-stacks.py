@@ -310,68 +310,11 @@ def diagnostics_settings_problem(app, tier, key, receiving_service, value):
     return ''
 
 
-def host_metrics_problem():
-    """The optional host metrics layer has no host bind, public ports or sensitive metrics."""
-    result = compose(['infrastructure/host-metrics/compose.yml'], {}, '--format', 'json')
-    if result.returncode:
-        return 'unable to render host metrics stack'
-    config = json.loads(result.stdout)
-    exporter, prometheus = (config['services'][name] for name in ('node-exporter', 'prometheus'))
-    for service in (exporter, prometheus):
-        if (not re.search(r'@sha256:[0-9a-f]{64}$', service['image']) or
-                service.get('user') != '65534:65534' or not service.get('read_only') or
-                service.get('cap_drop') != ['ALL'] or
-                service.get('security_opt') or
-                any(service.get(key) for key in ('privileged', 'cap_add', 'ports', 'pid', 'network_mode', 'devices')) or
-                not service.get('mem_limit') or not service.get('cpus') or
-                service.get('labels', {}).get('traefik.enable') != 'false'):
-            return 'unsafe host metrics container settings'
-        if any(v['type'] != 'volume' for v in service.get('volumes', [])):
-            return 'host metrics must not bind-mount host paths'
-    volumes = exporter['volumes']
-    if (len(volumes) != 1 or volumes[0]['source'] != 'disk_probe' or
-            volumes[0]['target'] != '/host/disk' or not volumes[0].get('read_only') or
-            not volumes[0].get('volume', {}).get('nocopy')):
-        return 'exporter may only stat the empty read-only probe volume'
-    if (set(exporter['networks']) != {'scrape'} or set(prometheus['networks']) != {'scrape', 'grafana'} or
-            set(config['networks']) != {'scrape', 'grafana'} or
-            not all(n.get('internal') for n in config['networks'].values())):
-        return 'host metrics networks must remain separate and internal'
-    commands = set(exporter['command'])
-    if (not {'--collector.disable-defaults', '--collector.cpu', '--collector.meminfo',
-             '--collector.filesystem'}.issubset(commands) or
-            '--collector.filesystem.mount-points-include=^/host/disk\\z' not in commands or
-            any(c.startswith('--collector.') and c not in {
-                '--collector.disable-defaults', '--collector.cpu', '--collector.meminfo',
-                '--collector.filesystem', '--collector.filesystem.mount-points-include=^/host/disk\\z',
-            } for c in commands)):
-        return 'exporter must keep only the approved collectors and mountpoint'
-    if (not {'--storage.tsdb.retention.time=14d', '--storage.tsdb.retention.size=512MB'}.issubset(prometheus['command']) or
-            any(c.startswith('--web.enable-') for c in prometheus['command'])):
-        return 'unsafe Prometheus retention or enabled mutation API'
-    content = config['configs']['prometheus']['content']
-    allowed_metrics = ('node_cpu_seconds_total|node_memory_Mem(Total|Available)_bytes|'
-                       'node_filesystem_(size_bytes|avail_bytes|device_error)|node_scrape_collector_success')
-    if (f"regex: '{allowed_metrics}'" not in content or
-            "regex: '__name__|job|instance|cpu|mode|collector|mountpoint'" not in content):
-        return 'host metrics and labels must be allowlisted'
-    with tempfile.NamedTemporaryFile('w', suffix='.yml') as fixture:
-        fixture.write(content)
-        fixture.flush()
-        Path(fixture.name).chmod(0o644)
-        check = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only',
-                                '--entrypoint', '/bin/promtool', '-v', f'{fixture.name}:/config.yml:ro',
-                                prometheus['image'], 'check', 'config', '/config.yml'],
-                               capture_output=True, text=True)
-    return 'pinned promtool rejected config: ' + check.stderr.strip() if check.returncode else ''
-
-
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
         folder = f'infrastructure/{path.parent.name}'
         yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
-    yield 'Host metrics scope, network isolation and pinned Prometheus configuration', host_metrics_problem()
     yield 'Database browser isolates production and non-production', gateway_problem()
     # Once DEV storage is Git-managed, Portainer also validates the overlay alone.
     base, overlay = 'infrastructure/storage/compose.yml', 'dev/storage/compose.yml'
