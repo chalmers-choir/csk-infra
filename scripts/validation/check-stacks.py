@@ -92,7 +92,6 @@ def ops_github_login_problem(tier):
     github = {
         'GITHUB_CLIENT_ID': 'dummy-github-client',
         'GITHUB_CLIENT_SECRET': 'dummy-github-secret',
-        'GITHUB_OPERATOR_TEAM': 'custom-operators',
     }
     hub = {
         'OIDC_ISSUER': variables['HUB_ISSUER'],
@@ -101,8 +100,7 @@ def ops_github_login_problem(tier):
         'COOKIE_SECRET': variables['COOKIE_SECRET'],
     }
     without = {key: value for key, value in variables.items() if key not in github}
-    defaults = {'GITHUB_CLIENT_ID': '', 'GITHUB_CLIENT_SECRET': '',
-                'GITHUB_OPERATOR_TEAM': 'infrastructure-operators'}
+    defaults = {'GITHUB_CLIENT_ID': '', 'GITHUB_CLIENT_SECRET': ''}
     files = ['base/csk-ops/compose.yml', f'{tier}/csk-ops/compose.yml']
     for extra, expected in (({}, defaults),
                             ({key: '' for key in github}, defaults),

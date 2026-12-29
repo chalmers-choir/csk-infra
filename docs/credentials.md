@@ -108,14 +108,14 @@ Set the homepage and authorization callback as follows:
 | Staging | `https://staging-ops.chalmerssangkor.se` | `https://staging-ops.chalmerssangkor.se/api/auth/github/callback` |
 | Production | `https://ops.chalmerssangkor.se` | `https://ops.chalmerssangkor.se/api/auth/github/callback` |
 
-Create the `infrastructure-operators` team in the organization and give membership only to
-the people who should have operator access. If an organization restricts OAuth App access, approve
-the OAuth Apps for the organization so Ops can check the signed-in user's active team membership.
+Only active members of the existing `chalmers-choir/webmasters-active` team may sign in as operators.
+If the organization restricts OAuth App access, approve the OAuth Apps so Ops can check the
+signed-in user's active team membership.
 Ops requests the `read:org` scope; no repository write permissions are needed for login.
 
 In each environment's existing `csk-ops` settings file, add the OAuth App's client ID as
-`GITHUB_CLIENT_ID` and generated client secret as `GITHUB_CLIENT_SECRET`. Use
-`GITHUB_OPERATOR_TEAM` only if the team's slug differs from `infrastructure-operators`.
+`GITHUB_CLIENT_ID` and generated client secret as `GITHUB_CLIENT_SECRET`. The operator team is fixed by the
+application, not configured in Portainer.
 Use the [normal encrypted settings procedure](environment.md#change-a-value): save both new
 credentials together, review their names, encrypt and commit, then plan and apply to the matching
 Portainer stack before deploying the Ops release. Keep the existing Hub credentials and
@@ -123,7 +123,7 @@ Portainer stack before deploying the Ops release. Keep the existing Hub credenti
 credentials unset keeps Hub-only access.
 
 After the Ops release, verify a Hub administrator can still view status, a GitHub operator can
-sign in, and a GitHub account outside the operator team is denied.
+sign in, and a GitHub account outside `chalmers-choir/webmasters-active` is denied.
 
 ### `CSK_INFRA_TOKEN`
 
