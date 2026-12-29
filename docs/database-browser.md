@@ -54,35 +54,80 @@ migrations. If a table is absent, no grant is made.
 
 ## Set it up
 
-Use staging first. You need authorization from a maintainer to set up the OAuth apps and access.
-Do not use the old Hub client wizard.
+Use staging first. Leave the production stack absent/stopped and the production database role disabled
+until staging acceptance and a separate maintainer approval. Do not use the Hub client wizard.
 
-1. Ask the DNS administrator to point `staging-db.chalmerssangkor.se` and
-   `db.chalmerssangkor.se` at `portainer.chs.se`.
-2. Confirm the GitHub organization requires 2FA and review members of `webmasters-active`.
-   Create two organization-owned GitHub OAuth apps, one for each address. Set the corresponding
-   homepage URL and authorization callback URL (the address plus `/oauth2/callback`). Approve
-   organization access if GitHub requires it. The proxy requests only `user:email read:org`.
-3. [Restore the secrets](secrets-cli.md#restore-the-files) and run
-   `scripts/secrets/generate-secrets.py --staging` on a new branch. Fill in the staged Gateway's
-   `GATEWAY_GITHUB_CLIENT_ID` and `GATEWAY_GITHUB_CLIENT_SECRET`. Leave the new browser credentials
-   unique to this environment. Confirm the role is `csk_browser_staging`.
-4. In the matching postgres settings, set `BROWSER_ENABLED=true` once approved. The generator copies
-   the browser password from the Gateway's settings into that file. It defaults to disabled and
-   cannot enable Gateway on dev. [Encrypt and merge the settings](environment.md#change-a-value).
-5. [Plan and apply](environment.md#change-a-value) only the postgres-staging settings. Check that
-   provision exits successfully. PostgreSQL itself does not need to restart.
-6. Run `scripts/setup/wizard-portainer-stack.sh`, select staging then `drizzle-gateway-staging`.
-   The wizard disables Git polling for this stack. Confirm no automatic updates or container restart
-   policy can start it while stopped.
-7. In a private browser, verify that unauthenticated requests see the proxy, a GitHub account
+1. **DNS:** ask the DNS administrator to add `staging-db.chalmerssangkor.se → CNAME portainer.chs.se`.
+2. In the organization's [developer settings](https://github.com/organizations/chalmers-choir/settings/applications),
+   create an organization-owned **OAuth App**:
+
+   | | Value |
+   | --- | --- |
+   | Application name | CSK Drizzle Gateway (Staging) |
+   | Homepage URL | `https://staging-db.chalmerssangkor.se` |
+   | Authorization callback URL | `https://staging-db.chalmerssangkor.se/oauth2/callback` |
+
+   Generate a new client secret. The proxy requests only `user:email read:org`; approve access to the
+   organization if necessary, and confirm organization 2FA and membership of `webmasters-active`.
+   Do not reuse Grafana or Mailpit's OAuth credentials.
+3. After this code is merged, restore the current staging settings and generate the new ones on a branch:
+
+   ```bash
+   git switch main && git pull
+   git switch -c drizzle-gateway-staging-settings
+   scripts/csk secrets decrypt staging
+   scripts/secrets/generate-secrets.py --staging
+   ```
+
+   In `.secrets/drizzle-gateway-staging.env`, enter the OAuth client ID and secret as
+   `GATEWAY_GITHUB_CLIENT_ID` and `GATEWAY_GITHUB_CLIENT_SECRET`. The generator fills
+   `BROWSER_PASSWORD`, `GATEWAY_PASSWORD` and `GATEWAY_COOKIE_SECRET`, plus the staging hostname,
+   router, network and role. Confirm `GATEWAY_DATABASE_ROLE=csk_browser_staging` and
+   `DATABASE_NETWORK=csk-staging-database`. The password must match the generated
+   `BROWSER_PASSWORD` in `.secrets/postgres-staging.env`; set `BROWSER_ENABLED=true` there.
+   Never print or commit a plaintext credential. Encrypt only those two stack files:
+
+   ```bash
+   scripts/csk secrets encrypt staging drizzle-gateway
+   scripts/csk secrets encrypt staging postgres
+   git add secrets/staging/drizzle-gateway.enc.env secrets/staging/postgres.enc.env
+   python3 scripts/secrets/check-secrets.py
+   git commit -m "Configure staging database page"
+   git push -u origin HEAD
+   gh pr create --fill
+   ```
+
+   Review and merge that settings PR, not any unrelated regeneration.
+4. Send the approved settings to staging PostgreSQL. First review the plan separately:
+
+   ```bash
+   git switch main && git pull
+   set -a && source .env && set +a
+   scripts/csk portainer plan staging postgres-staging
+   ```
+
+   Expect only `BROWSER_ENABLED` and `BROWSER_PASSWORD`. Apply using the plan's displayed digest:
+
+   ```bash
+   scripts/csk portainer apply staging postgres-staging --approve <digest>
+   ```
+
+   Check that `provision` exits successfully. PostgreSQL itself does not need to restart.
+5. Run `scripts/setup/wizard-portainer-stack.sh` and select **staging**, then **drizzle-gateway-staging**.
+   The wizard uses the approved encrypted settings, private staging database network and public
+   Traefik route. Confirm Git polling is disabled and no automatic restart can start it while stopped.
+6. In a private browser, verify that unauthenticated requests see the proxy, a GitHub account
    outside the team is denied, and a team member can sign in and then enter the Gateway password.
-   With synthetic staging data, check an allowed read, insert/update in a reference table,
-   and rejection of a delete, auth-table read and structural change. Do not test against live
-   personal records. Stop the stack.
-8. Repeat for production using `scripts/secrets/generate-secrets.py`, `postgres` and
-   `drizzle-gateway`, and verify the role is `csk_browser_readonly`. Check production read-only
-   privileges without modifying actual records.
+   With a synthetic test venue or tag, check a permitted read and insert/update, and rejection of
+   delete, an auth-table read and schema change. Remove the test data through the application's
+   normal interface. Do not test against personal records. Stop the stack and confirm the hostname
+   no longer serves the database page.
+7. **Only after staging acceptance and explicit approval:** create the separate **CSK Drizzle Gateway (Production)**
+   OAuth App, with homepage `https://db.chalmerssangkor.se` and callback
+   `https://db.chalmerssangkor.se/oauth2/callback`. Add the production DNS record, generate and encrypt
+   production settings separately, confirm `csk_browser_readonly` and the production network,
+   and repeat the setup for `postgres` and `drizzle-gateway`. Verify SELECT-only privileges without
+   editing any actual records. Stop the production page when finished.
 
 To disable database access as well as the page, stop the stack and set `BROWSER_ENABLED=false` in
 the matching postgres settings. Plan/apply and verify provision completed. To rotate a password,

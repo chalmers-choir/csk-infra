@@ -86,6 +86,129 @@ def hub_staging_smtp_problem():
     return '' if all(environment.get(key) == value for key, value in expected.items()) else 'does not honour SMTP settings'
 
 
+def mailpit_oauth_problem():
+    """Use only GitHub OAuth for the private inbox socket, never the SMTP network or a password."""
+    folder = 'infrastructure/mailpit'
+    file = f'{folder}/compose.yml'
+    variables = {**placeholders(folder), 'MAILPIT_HOST': 'mailpit.example.test',
+                 'MAILPIT_COOKIE_SECRET': '0123456789abcdef0123456789abcdef'}
+    for required in ('MAILPIT_GITHUB_CLIENT_ID', 'MAILPIT_GITHUB_CLIENT_SECRET', 'MAILPIT_COOKIE_SECRET'):
+        for value in (None, ''):
+            missing = {key: current for key, current in variables.items() if key != required}
+            if value is not None:
+                missing[required] = value
+            if compose([file], missing).returncode == 0:
+                return f'accepts missing or empty {required}'
+    result = compose([file], variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Mailpit configuration'
+    services = json.loads(result.stdout)['services']
+    if set(services) != {'mailpit', 'proxy'}:
+        return 'unexpected inbox service'
+    inbox, proxy = services['mailpit'], services['proxy']
+    env = proxy['environment']
+    expected = {
+        'OAUTH2_PROXY_PROVIDER': 'github',
+        'OAUTH2_PROXY_GITHUB_ORG': 'chalmers-choir',
+        'OAUTH2_PROXY_GITHUB_TEAM': 'webmasters-active',
+        'OAUTH2_PROXY_SCOPE': 'user:email read:org',
+        'OAUTH2_PROXY_CODE_CHALLENGE_METHOD': 'S256',
+        'OAUTH2_PROXY_COOKIE_NAME': '__Host-csk-mailpit-github',
+        'OAUTH2_PROXY_COOKIE_SECURE': 'true',
+        'OAUTH2_PROXY_COOKIE_HTTPONLY': 'true',
+        'OAUTH2_PROXY_COOKIE_EXPIRE': '4h',
+        'OAUTH2_PROXY_COOKIE_REFRESH': '0s',
+        'OAUTH2_PROXY_UPSTREAMS': 'unix:///inbox/mailpit.sock',
+        'OAUTH2_PROXY_REDIRECT_URL': 'https://mailpit.example.test/oauth2/callback',
+    }
+    bypasses = ('OAUTH2_PROXY_HTPASSWD', 'OAUTH2_PROXY_GITHUB_USER', 'OAUTH2_PROXY_GITHUB_REPO',
+                'OAUTH2_PROXY_GITHUB_TOKEN', 'OAUTH2_PROXY_SKIP_AUTH', 'OAUTH2_PROXY_SKIP_JWT',
+                'OAUTH2_PROXY_TRUSTED_IP')
+    if any(env.get(key) != value for key, value in expected.items()) or any(
+            key.startswith(bypasses) for key in env):
+        return 'unsafe inbox OAuth settings'
+    if inbox.get('ports') or inbox.get('labels', {}).get('traefik.enable') == 'true':
+        return 'inbox is publicly routed'
+    if inbox['environment'].get('MP_UI_BIND_ADDR') != 'unix:/inbox/mailpit.sock:666':
+        return 'inbox UI is not bound to its private socket'
+    if set(inbox['networks']) != {'dev', 'staging'} or set(proxy['networks']) != {'traefik_proxy'}:
+        return 'inbox SMTP and public networks are no longer isolated'
+    # Validate the actual pinned proxy's flag parser, with disposable values and no network.
+    flags = [flag for key, value in env.items() for flag in ('--env', f'{key}={value}')]
+    check = subprocess.run(['docker', 'run', '--rm', '--network', 'none', *flags,
+                            proxy['image'], '--config-test'], capture_output=True, text=True)
+    return 'pinned OAuth2 Proxy rejected config: ' + check.stderr.strip() if check.returncode else ''
+
+
+def grafana_github_problem():
+    """Native GitHub OAuth permits only the operator team and keeps the local login form."""
+    folder = 'infrastructure/observability'
+    file = f'{folder}/compose.yml'
+    variables = placeholders(folder)
+    for required in ('GRAFANA_GITHUB_CLIENT_ID', 'GRAFANA_GITHUB_CLIENT_SECRET'):
+        for value in (None, ''):
+            missing = {key: current for key, current in variables.items() if key != required}
+            if value is not None:
+                missing[required] = value
+            if compose([file], missing).returncode == 0:
+                return f'accepts missing or empty {required}'
+    result = compose([file], variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Grafana configuration'
+    grafana = json.loads(result.stdout)['services']['grafana']
+    env = grafana['environment']
+    expected = {
+        'GF_AUTH_GITHUB_ENABLED': 'true',
+        'GF_AUTH_GITHUB_AUTO_LOGIN': 'false',
+        'GF_AUTH_GITHUB_ALLOWED_ORGANIZATIONS': 'chalmers-choir',
+        'GF_AUTH_GITHUB_TEAM_IDS': '21242525',
+        'GF_AUTH_GITHUB_ROLE_ATTRIBUTE_PATH': "contains(groups || `[]`, '@chalmers-choir/webmasters-active') && 'Editor'",
+        'GF_AUTH_GITHUB_ROLE_ATTRIBUTE_STRICT': 'true',
+        'GF_AUTH_GITHUB_SKIP_ORG_ROLE_SYNC': 'false',
+        'GF_AUTH_GITHUB_ALLOW_ASSIGN_GRAFANA_ADMIN': 'false',
+        'GF_AUTH_GENERIC_OAUTH_ENABLED': 'false',
+        'GF_AUTH_ANONYMOUS_ENABLED': 'false',
+        'GF_AUTH_DISABLE_LOGIN': 'false',
+        'GF_AUTH_DISABLE_LOGIN_FORM': 'false',
+        'GF_AUTH_LOGIN_COOKIE_NAME': 'grafana_github_session',
+        'GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP': 'false',
+        'GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION': '4h',
+    }
+    if any(env.get(key) != value for key, value in expected.items()):
+        return 'unsafe Grafana GitHub OAuth or local login settings'
+    if env.get('GF_SECURITY_ADMIN_USER') != 'csk' or not env.get('GF_SECURITY_ADMIN_PASSWORD'):
+        return 'local emergency account missing'
+    return ''
+
+
+def ops_github_login_problem(tier):
+    """Ops must retain Hub login when opting into GitHub operator login."""
+    variables = placeholders('base/csk-ops')
+    github = {
+        'GITHUB_CLIENT_ID': 'dummy-github-client',
+        'GITHUB_CLIENT_SECRET': 'dummy-github-secret',
+    }
+    hub = {
+        'OIDC_ISSUER': variables['HUB_ISSUER'],
+        'OIDC_CLIENT_ID': variables['HUB_CLIENT_ID'],
+        'OIDC_CLIENT_SECRET': variables['HUB_CLIENT_SECRET'],
+        'COOKIE_SECRET': variables['COOKIE_SECRET'],
+    }
+    without = {key: value for key, value in variables.items() if key not in github}
+    defaults = {'GITHUB_CLIENT_ID': '', 'GITHUB_CLIENT_SECRET': ''}
+    files = ['base/csk-ops/compose.yml', f'{tier}/csk-ops/compose.yml']
+    for extra, expected in (({}, defaults),
+                            ({key: '' for key in github}, defaults),
+                            (github, github)):
+        result = compose(files, {**without, **extra}, '--format', 'json')
+        if result.returncode:
+            return 'unable to render Ops Compose files'
+        environment = json.loads(result.stdout)['services']['app']['environment']
+        if not all(environment.get(key) == value for key, value in {**hub, **expected}.items()):
+            return 'GitHub operator or existing Hub sign-in configuration differs'
+    return ''
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
@@ -119,6 +242,10 @@ def checks():
     for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
         yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
+    yield 'Mailpit requires GitHub webmasters-active without bypass', mailpit_oauth_problem()
+    yield 'Grafana requires GitHub operator team and retains local login', grafana_github_problem()
+    for tier in ('production', 'staging'):
+        yield f'{tier}/csk-ops supports optional GitHub login', ops_github_login_problem(tier)
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'

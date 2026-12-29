@@ -20,17 +20,17 @@ their URLs can be presigned.
 
 ## Set it up
 
-1. If `.secrets/` isn't current on your machine, run `scripts/csk secrets decrypt production`.
-   Then run `scripts/secrets/generate-secrets.py`, which generates the passwords, and
-   `scripts/setup/wizard-hub-clients.sh`, which creates Grafana's client in production Hub. Without a
-   client, only the local account works. Encrypt the result with
-   `scripts/csk secrets encrypt production observability`, review, commit and merge
+1. Restore production's secrets and create the [GitHub credentials](credentials.md#infrastructure-sign-in-with-github).
+   For a new installation, run `scripts/secrets/generate-secrets.py` to generate the local administrator
+   password and encryption key. Encrypt the result, review, commit and merge
    ([secrets-cli.md](secrets-cli.md)).
 2. On the host, check that port 24224 on 127.0.0.1 is free, and how much disk and memory is.
    The containers may use up to 2 GB of memory together.
 3. **DNS:** a CNAME `grafana.chalmerssangkor.se → portainer.chs.se`.
 4. Create the stack with `scripts/setup/wizard-portainer-stack.sh`: production, then `observability`.
-5. **Check:** the three containers are running, and you can sign in to Grafana with Hub. Under
+5. **Check:** the three containers are running. Open Grafana and sign in with GitHub as a member of
+   `webmasters-active`. A GitHub organization member outside the team must be denied. Also sign in with
+   the local account from a fresh browser: the login form must remain available. Under
    **Connections → Data sources → Loki** with the local account, **Test** succeeds.
    Then search for `{stack=~".+"}` in **Explore**.
 
@@ -83,7 +83,7 @@ the route to the four queries that filter these out.
 
 ## Let coding agents read the logs
 
-Agents can't sign in with Hub. They use a Grafana service account with the role **Viewer**, which can
+Agents don't sign in as infrastructure operators. They use a Grafana service account with the role **Viewer**, which can
 search logs but not change them, and gives no access to Portainer.
 
 **Its token reads every environment, production included.** The free Grafana can't limit it to some of
@@ -91,7 +91,7 @@ the logs. Decide before real members use the apps whether agents should keep it.
 
 To create or renew the token:
 
-1. Sign in to Grafana with the [local account](#who-can-read-and-write). Hub sign-in isn't enough.
+1. Sign in to Grafana with the [local account](#who-can-read-and-write). GitHub sign-in isn't enough.
 2. Open **Administration → Users and access → Service accounts → agents**. The first time, create it with
    **Add service account**: the name `agents` and the role **Viewer**.
 3. Select **Add service account token**, then **Set expiration date**, at most three months ahead, and
@@ -249,14 +249,14 @@ signatures from presigned URLs, and passwords it recognises, but only as a safet
   from the few seconds `alloy` takes to start can also be lost.
 - **`loki` alone:** `alloy` keeps trying and holds about 10 MB in memory. After that, Docker holds
   the lines as above.
-- **Hub:** sign in to Grafana with the local account.
+- **GitHub:** sign in to Grafana with the local account.
 - **Grafana is missing lines:** read `alloy`'s and `loki`'s own logs in Portainer. They stay in
   Docker.
 
 ## Who can read and write
 
-- **Hub sign-in** lets in Hub admins and Webmästeriet, the same people as the website's admin
-  pages. Access is checked at sign-in, which lasts at most a day.
+- **GitHub sign-in** lets in only members of `chalmers-choir/webmasters-active`, as Editors. Access is checked on sign-in, which lasts at most four hours
+  (one hour of inactivity). The local account alone is the server administrator.
 - **The local account** is `csk`, with `GRAFANA_ADMIN_PASSWORD`. Grafana reads that variable only
   the first time it starts. To change the password, run
   `grafana cli admin reset-admin-password <new password>` in the container's console, and save the
