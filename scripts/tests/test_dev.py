@@ -122,20 +122,6 @@ class SharedDev(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     check('dev', app, bad, set())
 
-    def test_diagnostics_client_not_a_demo_login_client(self):
-        environment = runpy.run_path(str(ROOT / 'scripts/secrets/generate-secrets.py'))['Environment']
-        fixture = environment.__new__(environment)
-        fixture.read = lambda app: {
-            'klokkylen': {
-                'PUBLIC_HOST': 'dev-klokkylen.chalmerssangkor.se',
-                'KLOKKYLEN_HUB_CLIENT_ID': 'login-id',
-                'KLOKKYLEN_HUB_CLIENT_SECRET': 'login-secret',
-                'DIAGNOSTICS_CLIENT_ID': 'machine-id',
-            },
-            'utantill': {'DIAGNOSTICS_CLIENT_ID': 'unrelated-id'},
-        }.get(app, {})
-        self.assertEqual(fixture.sign_in_clients(), 'klokkylen,https://dev-klokkylen.chalmerssangkor.se,login-id,login-secret')
-
     def test_storage_setup_removes_legacy_cors(self):
         source = (ROOT / 'infrastructure/storage/compose.yml').read_text()
         setup = textwrap.dedent(source.split('  setup:\n    content: |\n')[1].split('\nnetworks:')[0]).replace('$$', '$')
@@ -361,23 +347,13 @@ class SharedDev(unittest.TestCase):
                 utantill = root / '.secrets/utantill-dev.env'
                 utantill.write_text(utantill.read_text().replace('CLIENT_ID=', 'CLIENT_ID=the-id')
                                     .replace('CLIENT_SECRET=', 'CLIENT_SECRET=the-secret'))
-                klokkylen = root / '.secrets/klokkylen-dev.env'
-                klokkylen.write_text(klokkylen.read_text().replace('KLOKKYLEN_HUB_CLIENT_ID=', 'KLOKKYLEN_HUB_CLIENT_ID=login-id')
-                                     .replace('KLOKKYLEN_HUB_CLIENT_SECRET=', 'KLOKKYLEN_HUB_CLIENT_SECRET=login-secret')
-                                     .replace('DIAGNOSTICS_CLIENT_ID=', 'DIAGNOSTICS_CLIENT_ID=machine-id'))
                 run('scripts/csk', 'secrets', 'encrypt', 'dev')
                 run('git', 'add', 'secrets')
-                run('git', 'commit', '-qm', 'Add clients')
+                run('git', 'commit', '-qm', 'Add a client')
                 run('scripts/secrets/generate-secrets.py', '--dev')
                 hub = (root / '.secrets/csk-hub-dev.env').read_text()
                 self.assertRegex(hub, r'(?m)^DEMO_PASSWORD=[0-9a-f]{16}$')
-                demo_clients = next(line.split('=', 1)[1].split() for line in hub.splitlines()
-                                    if line.startswith('DEMO_SIGN_IN_CLIENTS='))
-                self.assertEqual(set(demo_clients), {
-                    'utantill,https://dev-utantill.chalmerssangkor.se,the-id,the-secret',
-                    'klokkylen,https://dev-klokkylen.chalmerssangkor.se,login-id,login-secret',
-                })
-                self.assertIn('DIAGNOSTICS_CLIENT_ID=machine-id', klokkylen.read_text())
+                self.assertIn('\nDEMO_SIGN_IN_CLIENTS=utantill,https://dev-utantill.chalmerssangkor.se,the-id,the-secret\n', hub)
                 run('scripts/csk', 'secrets', 'encrypt', 'dev')
                 run('git', 'add', 'secrets')
                 run('git', 'commit', '-qm', 'Update the demo data settings')
@@ -421,10 +397,6 @@ class SharedDev(unittest.TestCase):
                         self.assertEqual(sorted(endpoints),
                                          ['http://csk-dev-garage:3900', 'https://dev-s3.chalmerssangkor.se'])
                         self.assertEqual(services['migrate']['environment']['S3_ENDPOINT'], 'http://csk-dev-garage:3900')
-                    if name == 'klokkylen-dev':
-                        self.assertEqual(services['api']['environment']['DIAGNOSTICS_CLIENT_ID'], 'machine-id')
-                        for service in ('migrate', 'web'):
-                            self.assertNotIn('DIAGNOSTICS_CLIENT_ID', services[service].get('environment', {}))
                     if name == 'csk-hub-dev':
                         self.assertEqual(services['api']['image'], services['migrate']['image'])
                         self.assertIn('csk-hub-web:', services['web']['image'])

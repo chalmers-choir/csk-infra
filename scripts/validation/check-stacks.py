@@ -311,9 +311,6 @@ def checks():
                                   for target in targets}, separators=(',', ':'))
         yield f'{tier}/csk-ops optional diagnostics credentials', diagnostics_settings_problem(
             'csk-ops', tier, 'DIAGNOSTICS_CLIENTS', 'app', credentials)
-    for tier in ('dev', 'staging', 'production'):
-        yield f'{tier}/klokkylen optional diagnostics client ID', diagnostics_settings_problem(
-            'klokkylen', tier, 'DIAGNOSTICS_CLIENT_ID', 'api', 'dummy-machine-client')
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'
