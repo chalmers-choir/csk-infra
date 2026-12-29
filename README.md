@@ -12,6 +12,7 @@ and holds the guides for operating them. The apps' own code lives in their own r
 
 | I want to | Go to |
 | --- | --- |
+| Propose a change, without access to the server | [Only proposing a change?](docs/getting-started.md#only-proposing-a-change) |
 | Get access and set up my computer | [Getting started](docs/getting-started.md) |
 | Deploy a release, or roll one back | [Deploy a release](docs/releases.md) |
 | Change a setting or a secret | [Change a setting or secret](docs/environment.md) |
@@ -26,7 +27,7 @@ base/<app>/            each app's stack: services, networks and variables, for e
 production/<app>/      the versions production runs, and memory limits
 staging/<app>/         the versions staging runs, and memory limits
 dev/<app>/             the first versions for dev. The `dev` branch has the current ones
-infrastructure/<name>/ shared stacks: PostgreSQL, file storage, logs and the database page
+infrastructure/<name>/ shared stacks: PostgreSQL, file storage, logs and test emails
 secrets/<environment>/ every stack's settings, encrypted
 scripts/               the commands the guides use
 docs/                  the guides

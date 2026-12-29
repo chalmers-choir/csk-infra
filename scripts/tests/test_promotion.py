@@ -67,7 +67,7 @@ esac
             git(app,'tag','v0.0.1')
             example.write_text('PORT=80\n')
 
-            def deploy(version, fail='', migrations='no', check='success', sha=None):
+            def deploy(version, fail='', migrations='no', check='success', sha=None, flags=(), enabled='utantill'):
                 if not git(app,'tag','-l','v'+version):
                     (app/'VERSION').write_text(version)
                     save(app)
@@ -76,9 +76,9 @@ esac
                 image = 'ghcr.io/chalmers-choir/utantill:'+version+'@sha256:'+'b'*64
                 release = json.dumps(dict(draft=False, html_url=url, body='- `'+image+'`'))
                 return subprocess.run(['scripts/release/deploy-release.py','--app','utantill','--version',version,
-                    '--release-url',url,'--migrations',migrations,image], cwd=infra, capture_output=True,
+                    '--release-url',url,'--migrations',migrations,*flags,image], cwd=infra, capture_output=True,
                     env=dict(env, RELEASE_SHA=sha or git(app,'rev-parse','v'+version), FAIL_STAGE=fail,
-                             CHECK=check, RELEASE_JSON=release))
+                             CHECK=check, RELEASE_JSON=release, ENABLED_APPS=enabled))
 
             def verify(stage, version):
                 self.assertIn(':'+version+'@', git(tmp/'remote','show','main:'+stage+'/utantill/compose.yml'))
@@ -155,6 +155,38 @@ esac
             git(infra, 'switch', '-q', '--detach', 'origin/main')
             self.assertEqual(resume().stdout, b'')
             verify('production', '0.1.0')
+
+            # A beta with migrations and new settings is on staging when production needs a fix.
+            deploy('0.2.0-beta.1')
+            git(tmp/'remote', 'branch', '-f', 'main', 'deploy-staging/utantill-0.2.0-beta.1')
+            git(app, 'switch', '-qc', 'release/0.1', 'v0.1.0')
+            ordinary = deploy('0.1.5')
+            self.assertNotEqual(ordinary.returncode, 0)
+            self.assertIn(b'Live pins differ', ordinary.stderr)
+            verify('production', '0.1.0')
+
+            hotfix = ['--hotfix']
+            result = deploy('0.1.5', flags=hotfix, enabled='')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b'Staging keeps 0.2.0-beta.1', result.stdout)
+            self.assertNotIn(b'Manual merge required', result.stdout)
+            verify('production', '0.1.0')
+            self.assertIn(b'migration status: yes', deploy('0.1.5', migrations='yes', flags=hotfix).stdout)
+            verify('production', '0.1.0')
+            self.assertNotEqual(deploy('0.1.5', check='failure', flags=hotfix).returncode, 0)
+            verify('production', '0.1.0')
+            # A failing beta on staging doesn't stop the fix.
+            result = deploy('0.1.5', fail='staging', flags=hotfix)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            verify('production', '0.1.5')
+            verify('staging', '0.2.0-beta.1')
+            self.assertIn('CSK-Hotfix: true', git(tmp/'remote', 'log', '-1', '--format=%B', 'main'))
+            self.assertEqual(deploy('0.1.5', flags=hotfix).returncode, 0)
+            self.assertIn(b'Refusing production downgrade', deploy('0.1.4', flags=hotfix).stderr)
+            deploy('0.3.0-beta.1')
+            git(tmp/'remote', 'branch', '-f', 'main', 'deploy-staging/utantill-0.3.0-beta.1')
+            self.assertIn(b'is not a fix for', deploy('0.2.1', flags=hotfix).stderr)
+            verify('production', '0.1.5')
 
 
 if __name__ == '__main__':

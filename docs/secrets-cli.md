@@ -127,6 +127,7 @@ Each takes an environment and then a stack, both optional: `scripts/csk secrets 
 | `scripts/csk secrets verify` | Checks that you have every committed value. `generate-secrets.py` runs it first |
 | `python3 scripts/secrets/check-secrets.py` | Looks for readable secrets among the files you have added to Git |
 | `scripts/csk portainer plan`, `apply` | [Send the values to Portainer](environment.md#change-a-value) |
+| `scripts/csk check-sync` | [Compares every stack in Portainer with Git](environment.md#check-that-git-and-portainer-match) |
 
 `check-secrets.py` recognizes setting files and private keys, but not a password pasted into some other
 file. If a secret is ever pushed, rotate it. Removing the commit isn't enough.

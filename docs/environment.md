@@ -66,6 +66,26 @@ Good to know about `plan` and `apply`:
 - In an emergency, add `--local` to both to send `.secrets/` directly. Encrypt and commit it afterwards,
   or the next person will undo it.
 
+## Check that Git and Portainer match
+
+They differ if a merged change was never sent, or if someone changed a value in Portainer. Nothing warns
+about it, so check now and then, and before a big release:
+
+```bash
+git switch main && git pull
+set -a && source .env && set +a
+scripts/csk check-sync
+```
+
+It changes nothing and shows only names, never values. Add an environment, and then a stack, to check less:
+`scripts/csk check-sync production csk-hub`.
+
+Each stack that differs is listed with its variables, followed by what to do about them. The apps run with
+Portainer's values, so if an app works, find out why Git differs before you send Git's value. Be extra
+careful with `MESSAGE_ENCRYPTION_KEYS` and the other [generated secrets](credentials.md#generated-secrets).
+
+It exits with 0 if everything matches, 2 if something differs, and 1 if it couldn't compare every stack.
+
 ## Rotate a generated secret
 
 For database passwords, file storage keys and the other secrets that

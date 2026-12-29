@@ -4,13 +4,17 @@
 import { S3Client, SQL } from "bun";
 
 const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
+// Hub's demo data needs BETTER_AUTH_SECRET, but its db:migrate only runs without it: the API has that
+// setting, and the job that migrates doesn't.
+const { BETTER_AUTH_SECRET: _, ...migrationEnv } = process.env;
 if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
 const sql = new SQL(DATABASE_URL!, { max: 1 });
 const bucket = new S3Client();
 
-function run(script: string) {
-  return Bun.spawnSync(["bun", "run", script], { stdio: ["ignore", "inherit", "inherit"] }).success;
+function run(script: "db:migrate" | "db:seed:demo") {
+  const env = script === "db:migrate" ? migrationEnv : process.env;
+  return Bun.spawnSync(["bun", "run", script], { env, stdio: ["ignore", "inherit", "inherit"] }).success;
 }
 
 /** Whether the database has a migration that this version doesn't. */

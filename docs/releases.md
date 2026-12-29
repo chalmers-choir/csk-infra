@@ -20,6 +20,12 @@ A test release, such as `0.8.0-rc.1`, stops after staging.
 
 If a step doesn't happen, see [Troubleshooting](troubleshooting.md).
 
+### Hotfixes
+
+A [hotfix](https://github.com/chalmers-choir/.github/blob/main/docs/hotfixes.md) goes the same way, except
+when staging runs a newer version. Then staging keeps it, steps 2 and 3 are skipped, and the production
+pull request says that the version hasn't been tried on staging. Hotfixes are never deployed to dev.
+
 ## Merge a deployment that waits
 
 The pull request says why it waits. Do this for staging first, and again for production:
@@ -59,7 +65,8 @@ or in *Propose deployment* here. Rerunning is safe.
 Otherwise, choose **Run workflow** on *Propose deployment*. The images are listed in the release notes.
 Leave `sha` empty and answer `migrations` truthfully. The bot then opens the production pull request
 directly after staging merges, without checking staging first, so do that yourself. If staging had to
-wait for you, run the workflow again after merging it to get the production pull request.
+wait for you, run the workflow again after merging it to get the production pull request. Tick `hotfix`
+only for a release from a branch such as `release/0.8`.
 
 You can also edit the versions in `staging/<app>/compose.yml` or `production/<app>/compose.yml` in a
 pull request of your own. Use the same release for every image. This is the only way to move staging to

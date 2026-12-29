@@ -17,7 +17,7 @@ web images.
    Add `dev/<app>/compose.yml` if it should be on dev.
 3. **The database and bucket** come from the list `APPS` in `scripts/secrets/generate-secrets.py`. Add
    the app and its database `csk_<app>`. The script then creates the passwords and keys, and
-   adds them to PostgreSQL and file storage.
+   adds them to PostgreSQL and [file storage](storage.md#disposable-tests).
 
 ## 2. Tell the scripts about it
 
@@ -26,14 +26,14 @@ web images.
 | `scripts/secrets/generate-secrets.py` | Its addresses in staging and dev, in `preview_default`. Any new kind of generated secret, in `fill` |
 | `scripts/release/releases.py` | A line in `APPS`: its subdomain, whether it has a separate web image, and its folder with migrations if it isn't `apps/api/drizzle` |
 | `scripts/setup/wizard-infra-token.sh` | Its repository, in both lists |
-| `scripts/setup/wizard-hub-clients.sh` | Its Hub client, in `stacks` and as a `client` line, and one more in `TOTAL_STAGES` |
+| `scripts/setup/wizard-hub-clients.sh` | Its Hub client, in `stacks` and as a line in `each_client` |
 | `.github/workflows/propose-deployment.yml`, `check-deployment.yml` | Its name, in the list of apps |
 
 For dev, also add it to `scripts/dev/dev_images.py`, `.github/workflows/pin-dev.yml` and the list of files in
 `scripts/setup/wizard-portainer-stack.sh`, and
 [set up its workflow](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md#set-it-up-for-an-application).
 
-Run [the checks](emergency.md#checks) and the tests, `scripts/tests/test_*.py`.
+Run [the checks](getting-started.md#only-proposing-a-change) and the tests, `scripts/tests/test_*.py`.
 
 ## 3. Create its secrets
 
@@ -64,5 +64,4 @@ Then do the same for production.
 
 Follow [Release setup](https://github.com/chalmers-choir/.github/blob/main/docs/release-setup.md#an-application)
 from the step about the token. Add the app to [the addresses](architecture.md#environments) here, and to
-[Grafana's dashboard](observability.md#dashboards), and its database to the
-[database page](database-browser.md#maintain-it).
+[Grafana's dashboard and alerts](observability.md#dashboards).

@@ -1,15 +1,16 @@
 # Dev
 
 One site per app where a pull request can be tried. In between, each site runs the same release as
-production. To deploy a pull request, comment `/deploy` as described in
+production. To deploy a pull request, the latest `main` or the latest stable release, follow
 [Shared dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md). The
 [addresses](architecture.md#environments) all start with `dev`.
 
 The sites are public and share a server with production. Deploy only code you trust, and use made-up data.
+Hub's and Bookie's emails go to [Mailpit](mailpit.md).
 
 ## How a deployment works
 
-1. The app's workflow builds images from the pull request and starts
+1. The app's workflow builds images from the pull request or `main`, or finds the release's, and starts
    [*Update shared dev*](https://github.com/chalmers-choir/csk-infra/actions/workflows/pin-dev.yml) here.
 2. That writes the new versions to the `dev` branch, together with the app's current `base/` file from
    `main`, and calls the app's webhook.
@@ -18,8 +19,10 @@ The sites are public and share a server with production. Deploy only code you tr
 In the `migrate` container, [`dev/migrate.ts`](../dev/migrate.ts) runs the app's migrations and decides if
 the site needs to [start over](#demo-data).
 
-Nothing is merged between `dev` and `main`. The files in `dev/` on `main` are only used to set up an app
-the first time.
+Nothing is merged between `dev` and `main`. Application pins in `dev/` on `main` are used to set up an
+app the first time. The shared `postgres-dev` and `storage-dev` stacks instead poll `main` every minute (existing five-minute polling is also accepted):
+PostgreSQL uses `infrastructure/postgres/compose.yml`; Garage uses `infrastructure/storage/compose.yml` with
+`dev/storage/compose.yml` as its additional Compose file. Only the app stacks follow the `dev` branch.
 
 ### Releases
 
@@ -27,9 +30,12 @@ When a release has been deployed and checked in production, *Update shared dev* 
 replaces any pull request that was on the site. Comment `/deploy` again to put the pull request back. If a
 release needs a new required setting, [add it to dev](#change-its-settings) too.
 
+[Hotfixes](releases.md#hotfixes) are not deployed here.
+
 If it fails, production is not affected. The production pull request gets a comment with ❌.
 
-To deploy production's release by hand, run *Update shared dev* on `main` with only the app chosen.
+To put the latest stable release back by hand, run the app's *Deploy to shared dev* with `stable`. To deploy exactly the release that production has,
+run *Update shared dev* on `main` with only the app chosen.
 
 ## Demo data
 
@@ -66,7 +72,7 @@ Accounts you make yourself disappear when Hub starts over. So do sign-in clients
 
 | What failed | What to do |
 | --- | --- |
-| The app's *Deploy PR to shared dev* run, while building | Fix the pull request, or rerun it. If it is old, update its branch first |
+| The app's *Deploy to shared dev* run, while building | Fix the pull request, or rerun it. If it is old, update its branch first |
 | *Update shared dev*, at `Notify Portainer` | Rerun the failed job. If it fails again, the [webhook](#webhooks) is wrong |
 | *Update shared dev*, before that | Comment `/deploy` again. For a release, start a new run with only the app chosen |
 | *Update shared dev*, at `Check the release` | Look at the stack `<app>-dev` in Portainer. See [The app doesn't start](troubleshooting.md#the-app-doesnt-start) |
@@ -117,6 +123,29 @@ You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](ge
 
 If the script times out waiting for `provision` or `setup`, look at that container's log before you run it
 again.
+
+### Migrate existing pasted shared stacks to Git
+
+For an installation from before shared DEV followed Git, complete the following maintenance window once.
+All DEV apps will be unavailable while their shared services are down. Do not remove any volumes.
+
+1. Compare the running settings with Git (`scripts/csk check-sync dev`), and the current Compose text
+   with main. Preserve any intended settings in committed SOPS values first. Confirm the intended
+   Docker endpoint, the external database network and the existing DEV volume names.
+2. In Portainer, remove only `postgres-dev` and `storage-dev`. **Leave removal of volumes off.**
+   Keep `csk-dev-postgres-data`, `storage-dev_garage_meta` and `storage-dev_garage_data`.
+   Verify the old `storage-dev_default` network no longer exists; if it remains and is unused,
+   remove only that network.
+3. From updated main with `.env` loaded, run `scripts/setup/wizard-portainer-stack.sh --dev csk-hub`.
+   Review the plan before confirming: it must keep the existing app stacks and create only the two
+   missing shared stacks, reusing their volumes and database network. Do not replace the existing Hub webhook.
+4. Verify both shared stacks show Git/main and one- or five-minute polling. Run `scripts/csk portainer plan dev postgres-dev`
+   and `scripts/csk portainer plan dev storage-dev`; expect no unexpected setting changes. Confirm memory
+   limits and logs in Grafana, then sign in and upload an image on DEV. The app webhook workflow is unchanged.
+
+The wizard refuses to modify an existing pasted shared stack in place. If creating a replacement fails,
+inspect its stored settings and container logs in Portainer before retrying. Do not delete volumes as a
+recovery step.
 
 ### Webhooks
 

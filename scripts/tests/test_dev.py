@@ -79,32 +79,152 @@ class SharedDev(unittest.TestCase):
     def test_additive_upgrade(self):
         update = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['shared_update']
         old = dict(Env=[dict(name='DATABASES', value='hub,old'), dict(name='EXTRA', value='keep')])
-        data = dict(stackFileContent='db', env=[dict(name='DATABASES', value='hub,old next,new')])
+        data = dict(env=[dict(name='DATABASES', value='hub,old next,new')])
         result = update('postgres-dev', old, data)
-        self.assertIn(dict(name='EXTRA', value='keep'), result['env'])
-        self.assertIsNone(update('postgres-dev', dict(Env=result['env']), data))
+        self.assertIn(dict(name='EXTRA', value='keep'), result['Env'])
+        self.assertIsNone(update('postgres-dev', dict(Env=result['Env']), data))
         data['env'][0]['value'] = 'hub,changed next,new'
         with self.assertRaises(SystemExit):
             update('postgres-dev', old, data)
 
-    def test_bucket_origin_upgrade(self):
+    def test_bucket_origin_retirement(self):
         update = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['shared_update']
 
         def payload(entry):
-            return dict(stackFileContent='new routes', env=[dict(name='STORAGE_BUCKETS', value=entry)])
+            return dict(env=[dict(name='STORAGE_BUCKETS', value=entry)])
 
         for name, app in APPS.items():
             with self.subTest(app=name):
                 entry = f'{name},key,secret'
-                old = dict(Env=payload(entry)['env'])
                 origin = 'https://' + app.host
-                desired = payload(entry + ',' + origin)
-                self.assertEqual(update('storage-dev', old, desired), desired)
+                old = dict(Env=payload(entry + ',' + origin)['env'])
+                desired = payload(entry)
+                self.assertEqual(update('storage-dev', old, desired),
+                                 dict(RepositoryReferenceName='refs/heads/main', Env=desired['env']))
                 self.assertIsNone(update('storage-dev', dict(Env=desired['env']), desired))
-                for bad in (f'{name},new,secret,{origin}', entry + ',https://other.example',
+                for bad in (f'{name},new,secret', entry + ',https://other.example',
                             entry + ',' + origin + ',https://other.example'):
                     with self.assertRaises(SystemExit):
                         update('storage-dev', old, payload(bad))
+
+    def test_cookie_secret_is_unique_and_separate(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/secrets/generate-secrets.py'))
+        check = tools['check_cookie']
+        seen = set()
+        for i, (app, (cookie_field, oidc_field)) in enumerate(tools['COOKIE_KEYS'].items()):
+            value = str(i) * 48
+            settings = {cookie_field: value, oidc_field: 'oidc-secret'}
+            check('dev', app, settings, seen)
+            with self.assertRaises(SystemExit):
+                check('staging', app, settings, seen)
+            for bad in ({cookie_field: 'short'}, {cookie_field: value, oidc_field: value},
+                        {cookie_field: value, 'KLOKKYLEN_HUB_TOKEN_KEY': value}):
+                with self.assertRaises(SystemExit):
+                    check('dev', app, bad, set())
+
+    def test_storage_setup_removes_legacy_cors(self):
+        source = (ROOT / 'infrastructure/storage/compose.yml').read_text()
+        setup = textwrap.dedent(source.split('  setup:\n    content: |\n')[1].split('\nnetworks:')[0]).replace('$$', '$')
+        mock = """
+        import assert from "node:assert/strict";
+        const key = "GK" + "a".repeat(24);
+        const temporary = "GK" + "b".repeat(24);
+        const secret = "c".repeat(64);
+        process.env.GARAGE_ADMIN = "http://admin.invalid";
+        process.env.GARAGE_S3 = "http://s3.invalid";
+        process.env.GARAGE_ADMIN_TOKEN = "test";
+        process.env.STORAGE_BUCKETS = "test-bucket," + key + "," + secret + ",https://old.invalid";
+        const calls = [];
+        globalThis.fetch = async (raw, options) => {
+          const url = new URL(raw);
+          const path = url.pathname.split("/").at(-1);
+          const body = options.body ? JSON.parse(options.body) : undefined;
+          calls.push([path, options.method, body]);
+          const json = (data) => new Response(JSON.stringify(data));
+          if (url.host === "s3.invalid") {
+            assert.equal(options.method, "DELETE");
+            assert.equal(url.search, "?cors=");
+            assert.match(options.headers.authorization, new RegExp(temporary));
+            return new Response(null, {status: 204});
+          }
+          if (path === "GetClusterStatus") return json({nodes: [{role: {}}]});
+          if (path === "ListBuckets") return json([{id: "id", globalAliases: ["test-bucket"]}]);
+          if (path === "ListKeys") return json([{id: key}]);
+          if (path === "CreateKey") return json({accessKeyId: temporary, secretAccessKey: secret});
+          if (path === "AllowBucketKey" || path === "DeleteKey") return json({});
+          throw Error("Unexpected call: " + path);
+        };
+        """
+        verify = """
+        assert.deepEqual(calls.filter(([path]) => path === "AllowBucketKey").map((x) => x[2]), [
+          {bucketId: "id", accessKeyId: key, permissions: {read: true, write: true, owner: false}},
+          {bucketId: "id", accessKeyId: temporary, permissions: {read: false, write: false, owner: true}},
+        ]);
+        assert.equal(calls.at(-1)[0], "DeleteKey");
+        assert.equal(calls.filter(([path]) => path === "test-bucket").length, 1);
+        """
+        result = subprocess.run(['node', '--input-type=module'], input=mock + setup + verify,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_shared_git_layout_and_conflict(self):
+        dev = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))
+        for name, extra in [('postgres-dev', []), ('storage-dev', ['dev/storage/compose.yml'])]:
+            entry = f'infrastructure/{name.removesuffix("-dev")}/compose.yml'
+            self.assertEqual(dev['csk'].stack_git_layout('dev', Path(entry).parent), ('main', entry, extra))
+            payload = dict(name=name, ComposeFile=entry, AdditionalFiles=extra)
+            with self.assertRaisesRegex(SystemExit, 'still a pasted stack'):
+                dev['verify_shared'](dict(GitConfig=None), payload)
+            stack = dict(GitConfig=dict(URL=dev['URL'], ReferenceName='refs/heads/main'),
+                         EntryPoint=entry, AdditionalFiles=extra, AutoUpdate=dict(Interval='5m'))
+            for interval in ('1m', '1m0s', '5m', '5m0s'):
+                dev['verify_shared'](dict(stack, AutoUpdate=dict(Interval=interval)), payload)
+            for wrong in [dict(EntryPoint='other.yml'), dict(AdditionalFiles=['wrong.yml']),
+                          dict(AutoUpdate=dict(Webhook='wrong')), dict(AutoUpdate=dict(Interval='10m')),
+                          dict(GitConfig=dict(URL=dev['URL'], ReferenceName='refs/heads/dev'))]:
+                with self.assertRaises(SystemExit):
+                    dev['verify_shared'](dict(stack, **wrong), payload)
+
+    def test_shared_git_redeploy_preserves_existing_values(self):
+        dev = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))
+        payload = dict(name='postgres-dev', ComposeFile='infrastructure/postgres/compose.yml',
+                       AdditionalFiles=[], env=[dict(name='DATABASES', value='hub,old next,new')])
+        current = dict(Name='postgres-dev', Id=9, EndpointId=1, Type=2, Status=1,
+                       GitConfig=dict(URL=dev['URL'], ReferenceName='refs/heads/main'),
+                       EntryPoint=payload['ComposeFile'], AdditionalFiles=[],
+                       AutoUpdate=dict(Interval='5m'),
+                       Env=[dict(name='DATABASES', value='hub,old'), dict(name='EXTRA', value='keep')])
+        writes = []
+
+        def api(path, method='GET', body=None):
+            if method == 'PUT':
+                self.assertEqual(path, '/stacks/9/git/redeploy?endpointId=1')
+                self.assertEqual(body['RepositoryReferenceName'], 'refs/heads/main')
+                self.assertNotIn('StackFileContent', body)
+                writes.append(path)
+                current['Env'] = body['Env']
+            if path == '/stacks':
+                return [current]
+            if path == '/stacks/9' or method == 'PUT':
+                return current
+            if path.endswith('/networks'):
+                return [dict(Name=dev['NETWORK'], Internal=True, Driver='bridge')]
+            if path.endswith('/volumes'):
+                return dict(Volumes=[dict(Name=dev['VOLUME'], Driver='local')])
+            self.fail('Unexpected request: ' + path)
+
+        with patch('builtins.input', return_value='yes'), patch.dict(
+                dev['provision'].__globals__, wait_for_job=Mock()) as state:
+            dev['provision'](api, 1, {'postgres-dev': payload}, 'dev-revision', 'main-revision')
+            state['wait_for_job'].assert_called_once_with(api, '/endpoints/1/docker', 'postgres-dev', 'provision')
+            self.assertEqual(dev['csk'].remote_env(current), dict(DATABASES='hub,old next,new', EXTRA='keep'))
+            dev['provision'](api, 1, {'postgres-dev': payload}, 'dev-revision', 'main-revision')
+            self.assertEqual(len(writes), 1)
+
+        current['GitConfig'] = None
+        with self.assertRaisesRegex(SystemExit, 'still a pasted stack'):
+            dev['provision'](api, 1, {'postgres-dev': payload}, 'dev-revision', 'main-revision')
+        self.assertEqual(len(writes), 1)
 
     def test_token_status(self):
         check = runpy.run_path(str(ROOT / 'scripts/dev/provision-dev.py'))['token_status']
@@ -242,12 +362,16 @@ class SharedDev(unittest.TestCase):
                 self.assertEqual(set(stacks), {'postgres-dev', 'storage-dev'} | {key + '-dev' for key in APPS})
                 for name, payload in stacks.items():
                     values = {v['name']: v['value'] for v in payload['env']}
-                    content = payload.get('stackFileContent')
-                    if 'RepositoryURL' in payload:
-                        self.assertEqual(payload['RepositoryReferenceName'], 'refs/heads/dev')
-                        self.assertNotIn('stackFileContent', payload)
-                        content = dev['render']([payload['ComposeFile'], *payload['AdditionalFiles']],
-                                                dev['csk'].committed)
+                    shared = name in ('postgres-dev', 'storage-dev')
+                    self.assertEqual(payload['RepositoryReferenceName'], 'refs/heads/main' if shared else 'refs/heads/dev')
+                    self.assertNotIn('stackFileContent', payload)
+                    if shared:
+                        self.assertEqual(payload['AutoUpdate']['Interval'], '1m')
+                        self.assertNotIn('Webhook', payload['AutoUpdate'])
+                        self.assertEqual(payload['ComposeFile'], f'infrastructure/{name.removesuffix("-dev")}/compose.yml')
+                        self.assertEqual(payload['AdditionalFiles'], ['dev/storage/compose.yml'] if name == 'storage-dev' else [])
+                    content = dev['render']([payload['ComposeFile'], *payload['AdditionalFiles']],
+                                            dev['csk'].committed)
                     model = json.loads(run('docker', 'compose', '-p', name, '-f', '-', 'config',
                                            '--format', 'json', input=content.encode(),
                                            env={**os.environ, **values}))
@@ -264,9 +388,9 @@ class SharedDev(unittest.TestCase):
                                          '100000000')
                         origins = {parts[0]: parts[3:] for parts in
                                    (entry.split(',') for entry in values['STORAGE_BUCKETS'].split())}
-                        self.assertEqual(origins, {key: ['https://' + app.host] for key, app in APPS.items()})
+                        self.assertEqual(origins, {key: [] for key in APPS})
                         self.assertIn('csk-dev-garage', services['garage']['networks']['database']['aliases'])
-                    if 'RepositoryURL' in payload:
+                    if not shared:
                         endpoints = [service['environment']['S3_ENDPOINT'] for service in services.values()
                                      if 'S3_ENDPOINT' in service.get('environment', {})]
                         # Only the reset uses the address that doesn't exist outside dev's network.
@@ -283,15 +407,13 @@ class SharedDev(unittest.TestCase):
                 def api(path, method='GET', body=None):
                     if method == 'POST':
                         writes.append(path)
-                        if 'stackFileContent' in body:
-                            created[f'/stacks/{len(writes)}'] = dict(Name=body['name'], Env=body['env'],
-                                                                   Type=2, EndpointId=1)
                         if 'RepositoryURL' in body:
                             self.assertIn('/repository?', path)
                             created[f'/stacks/{len(writes)}'] = dict(
                                 Name=body['name'], Env=body['env'], Type=2, EndpointId=1,
                                 GitConfig=dict(URL=body['RepositoryURL'], ReferenceName=body['RepositoryReferenceName'],
-                                               ConfigHash='revision'), EntryPoint=body['ComposeFile'],
+                                               ConfigHash='main-revision' if body['RepositoryReferenceName'] == 'refs/heads/main'
+                                               else 'revision'), EntryPoint=body['ComposeFile'],
                                 AdditionalFiles=body['AdditionalFiles'], AutoUpdate=body['AutoUpdate'])
                         return {'Id': len(writes)}
                     if '/containers/json?' in path:
@@ -305,10 +427,11 @@ class SharedDev(unittest.TestCase):
                 with patch('builtins.input', return_value='yes'):
                     with patch.dict(dev['provision'].__globals__, wait_for_job=Mock(side_effect=SystemExit('failed'))):
                         with self.assertRaisesRegex(SystemExit, 'failed'):
-                            dev['provision'](api, 1, stacks, 'revision')
-                        self.assertFalse(any('/repository?' in path for path in writes))
+                            dev['provision'](api, 1, stacks, 'revision', 'main-revision')
+                        self.assertEqual(sum('/repository?' in path for path in writes), 2)
+                        self.assertFalse(any('/string?' in path for path in writes))
                     writes.clear()
-                    hook = dev['provision'](api, 1, stacks, 'revision')
+                    hook = dev['provision'](api, 1, stacks, 'revision', 'main-revision')
                     self.assertEqual(hook, {a: stacks[a + '-dev']['AutoUpdate']['Webhook'] for a in APPS})
                 self.assertEqual(len(writes), 9)
                 # Existing GitOps stacks keep their own webhook and environment.
@@ -321,7 +444,7 @@ class SharedDev(unittest.TestCase):
                         return dict(Volumes=[dict(Name=dev['VOLUME'], Driver='local')])
                     return api(path, **kwargs)
                 with patch('builtins.input', return_value='yes'):
-                    self.assertEqual(hook, dev['provision'](rerun, 1, stacks, 'revision'))
+                    self.assertEqual(hook, dev['provision'](rerun, 1, stacks, 'revision', 'main-revision'))
                 self.assertEqual(len(writes), 9)
 
 

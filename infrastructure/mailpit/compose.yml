@@ -1,0 +1,151 @@
+# Mailpit, the inbox that staging's and dev's emails end up in instead of being sent. Stack for
+# Portainer: Stacks → Add stack → Git Repository, Compose path infrastructure/mailpit/compose.yml. Set
+# the variables in stack.env.example. See docs/mailpit.md. There is one, for staging and dev together.
+#
+# The apps' APIs send to mailpit:1025 on their environment's database network. Production isn't on
+# either network, so it can't send here. mailpit has no way out to the internet, so it can't pass an
+# email on. Only proxy is public, and lets nobody through before they have signed in.
+#
+# proxy and mailpit talk through a socket in a volume, so this stack creates no network. Docker on the
+# server has room for few (docs/troubleshooting.md). proxy can't pass on Mailpit's live updates that way,
+# so the page has to be reloaded to show new emails.
+
+# Sends the logs to the observability stack (docs/observability.md).
+x-logging: &logging
+  driver: fluentd
+  options:
+    fluentd-address: 127.0.0.1:24224
+    # Start and keep running when the observability stack is down.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    fluentd-sub-second-precision: "true"
+    mode: non-blocking
+    max-buffer-size: 4m
+    labels: com.docker.compose.project,com.docker.compose.service
+    # Docker's own copy, for Portainer's Logs view: at most 5 × 10 MB per container.
+    cache-max-size: 10m
+    cache-max-file: "5"
+
+x-mailpit-image: &mailpit-image axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+
+services:
+  mailpit:
+    logging: *logging
+    image: *mailpit-image
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      # The inbox is only on the socket that proxy opens, not on a network. The apps' containers can
+      # send emails, but not read them. 666, because proxy runs as another user.
+      MP_UI_BIND_ADDR: unix:/inbox/mailpit.sock:666
+      # Emails are kept in the container, so they are also gone when it is replaced.
+      MP_MAX_MESSAGES: "1000"
+      MP_MAX_AGE: 7d
+      MP_TAG: Staging=from:staging- Dev=from:dev-
+      # There is no internet to look these up on.
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_SMTP_DISABLE_RDNS: "true"
+    # The image's own check can't use a socket.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1025 && test -S /inbox/mailpit.sock"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+    volumes:
+      - inbox:/inbox
+    networks:
+      - staging
+      - dev
+
+  # Turns the backup password into the file proxy reads, and exits.
+  password:
+    logging: *logging
+    image: *mailpit-image
+    restart: "no"
+    mem_limit: 64m
+    network_mode: none
+    environment:
+      MAILPIT_PASSWORD: ${MAILPIT_PASSWORD:?Set MAILPIT_PASSWORD}
+    entrypoint:
+      - sh
+      - -euc
+      - >-
+        hash=$$(printf %s "$$MAILPIT_PASSWORD" | sha1sum | cut -c1-40 | xxd -r -p | base64);
+        echo "csk:{SHA}$$hash" > /login/htpasswd
+    volumes:
+      - login:/login
+
+  proxy:
+    logging: *logging
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_UPSTREAMS: unix:///inbox/mailpit.sock
+      OAUTH2_PROXY_REDIRECT_URL: https://${MAILPIT_HOST:?Set MAILPIT_HOST, e.g. mailpit.chalmerssangkor.se}/oauth2/callback
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: CSK Hub
+      OAUTH2_PROXY_CLIENT_ID: ${MAILPIT_HUB_CLIENT_ID:?Set MAILPIT_HUB_CLIENT_ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${MAILPIT_HUB_CLIENT_SECRET:?Set MAILPIT_HUB_CLIENT_SECRET}
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # Hub's addresses and signature, written out. If proxy asked Hub for them, it couldn't start
+      # while Hub is down, not even for the backup sign-in.
+      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${MAILPIT_HUB_ISSUER:?Set MAILPIT_HUB_ISSUER}
+      OAUTH2_PROXY_LOGIN_URL: ${MAILPIT_HUB_ISSUER}/oauth2/authorize
+      OAUTH2_PROXY_REDEEM_URL: ${MAILPIT_HUB_ISSUER}/oauth2/token
+      OAUTH2_PROXY_PROFILE_URL: ${MAILPIT_HUB_ISSUER}/oauth2/userinfo
+      OAUTH2_PROXY_OIDC_JWKS_URL: ${MAILPIT_HUB_ISSUER}/jwks
+      OAUTH2_PROXY_OIDC_ENABLED_SIGNING_ALGS: EdDSA
+      OAUTH2_PROXY_SCOPE: openid profile
+      # Hub's website access: Hub admins and Webmästeriet. Anyone else is refused.
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: https://chalmerssangkor.se/claims/website-roles
+      OAUTH2_PROXY_ALLOWED_GROUPS: admin
+      # The user's ID in Hub takes the place of the email address, which Hub isn't asked for.
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: sub
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      # The backup sign-in, for when Hub is down: the user csk, with MAILPIT_PASSWORD.
+      OAUTH2_PROXY_HTPASSWD_FILE: /login/htpasswd
+      OAUTH2_PROXY_HTPASSWD_USER_GROUPS: admin
+      OAUTH2_PROXY_COOKIE_SECRET: ${MAILPIT_COOKIE_SECRET:?Set MAILPIT_COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_NAME: __Host-csk-mailpit
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      # Hub is asked again after this, so someone who loses access is out by then.
+      OAUTH2_PROXY_COOKIE_EXPIRE: 24h
+      OAUTH2_PROXY_CUSTOM_SIGN_IN_LOGO: "-"
+      OAUTH2_PROXY_FOOTER: "-"
+    volumes:
+      - login:/login:ro
+      - inbox:/inbox:ro
+    depends_on:
+      password:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    networks:
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.mailpit.rule=Host(`${MAILPIT_HOST:?Set MAILPIT_HOST}`)
+      - traefik.http.routers.mailpit.entrypoints=websecure
+      - traefik.http.routers.mailpit.tls.certresolver=letsencrypt
+      - traefik.http.services.mailpit.loadbalancer.server.port=4180
+
+networks:
+  # Also proxy's way out to Hub.
+  traefik_proxy:
+    external: true
+  # Where the apps' APIs are (docs/staging.md, docs/dev.md). Both are internal: no way out to the internet.
+  staging:
+    external: true
+    name: csk-staging-database
+  dev:
+    external: true
+    name: csk-dev-database
+
+volumes:
+  login:
+  inbox:

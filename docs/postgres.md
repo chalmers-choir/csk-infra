@@ -31,10 +31,10 @@ removes anything.
 
 ## Look inside
 
-The [database page](database-browser.md) shows the tables in your browser. It has a role of its own,
-`csk_browser`, which can only read in production.
+The optional [database page](database-browser.md) uses its own restricted roles, never an app or administrator
+account. It is disabled until a maintainer explicitly sets it up.
 
-For what it can't do, open the console of the `postgres` container in Portainer, with `/bin/sh`:
+Open the console of the `postgres` container in Portainer, with `/bin/sh`:
 
 ```bash
 psql -U postgres -d csk_hub

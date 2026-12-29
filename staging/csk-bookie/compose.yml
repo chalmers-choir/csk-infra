@@ -1,5 +1,5 @@
 # CSK Bookie: staging's image pins and limits, merged over base/csk-bookie/compose.yml (the
-# Portainer stack's additional path), and its email mode. Everything else is in the base file. See
+# Portainer stack's additional path), and its email server. Everything else is in the base file. See
 # docs/staging.md.
 #
 # Updated to each release newer than the one here; staging never moves back. Services that share an
@@ -10,17 +10,23 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.3@sha256:a5b75017a91900c5b374b1ff44f28a4dc91648184826576afe1ae906d6485b77
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.5.0@sha256:f37baf760cf2a819b5e8c38cdf9cb878b802f0c60293aa65df298a89705fb61e
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: staging
-      # Ticket emails stay queued. To test them, remove this and set SMTP to a test inbox in Portainer.
-      EMAIL_MODE: log
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.3.3@sha256:a5b75017a91900c5b374b1ff44f28a4dc91648184826576afe1ae906d6485b77
+      # Emails end up in Mailpit (docs/mailpit.md), whatever the stack's variables say.
+      EMAIL_MODE: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_TLS: plaintext
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: CSK Bookie <bookie@staging-bookie.chalmerssangkor.se>
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.5.0@sha256:f37baf760cf2a819b5e8c38cdf9cb878b802f0c60293aa65df298a89705fb61e
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.3.3@sha256:9d89c93c96f5920274d923bb6aff9a9bcd5603d5b0574b7c4beeae71da949a89
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.5.0@sha256:be73499b03a9ee4f66f0e5e979cc096d23ac0f65a0ae0331b6656b38b2a4b10a
     mem_limit: 128m

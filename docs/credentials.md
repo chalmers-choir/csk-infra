@@ -17,15 +17,39 @@ Note owners and expiry dates somewhere private, not here.
 | `POSTGRES_ADMIN_PASSWORD` | `postgres` | [Change it in PostgreSQL first](postgres.md#change-the-administrators-password) |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | `storage` | File storage restarts |
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
+| `MESSAGE_ENCRYPTION_KEYS` | `csk-hub` | **Never empty it.** [Put a new key before the old one](#hubs-message-key) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
-| `KLOKKYLEN_COOKIE_SECRET`, `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new token key signs members out |
-| `BROWSER_PASSWORD` | `drizzle-gateway`, and `postgres` | The [database page](database-browser.md) can't reach the databases until both stacks are updated |
-| `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Everyone enters the new password, or signs in with Hub again |
+| `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
+| `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
+| `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
+| `BROWSER_PASSWORD` | `drizzle-gateway` and the matching `postgres` | The database page cannot connect until both stacks are updated |
+| `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Users must enter the new password or sign in again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
+
+### Hub's message key
+
+`MESSAGE_ENCRYPTION_KEYS` encrypts the Messages between members. **If it is lost, they can never be read
+again**, not even from a database backup. Its encrypted copy in `secrets/` can be opened only with a
+maintainer's age key, so also keep production's value in a password manager. Don't keep it together with
+database backups.
+
+To rotate it, [change the value](environment.md#change-a-value) to a new key from `openssl rand -hex 32`, a
+comma, and then the old value. New Messages use the first key, and the old key still opens the older ones.
+Update the copy in the password manager too.
+
+## Application cookie keys
+
+The generator creates a distinct application cookie key per app and environment. Keep it separate
+from the OIDC client secret and any token-encryption key. Before deploying an application that
+adopts the shared sign-in package, generate the new settings, encrypt/commit them and use the
+[Portainer plan/apply procedure](environment.md#change-a-value). Review the plan: only the intended
+app's cookie key should be newly set. Existing Klokkylen and Ops keys are retained. Do not rotate the
+Hub client secret or copy a cookie key between environments. The app's existing version can run with
+the additional variable before the adoption release.
 
 ## Hub sign-in clients
 
-The other apps, Grafana and the database page sign in through Hub, each with its own client. Create them with
+The other apps, CSK Ops, Grafana and Mailpit sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -33,8 +57,8 @@ scripts/setup/wizard-hub-clients.sh
 
 or with `--staging` or `--dev` for those Hubs. You need to be an admin in that Hub, and to have
 [restored the files](secrets-cli.md#restore-the-files). For one app at a time, the script shows what to
-fill in under **Admin → OIDC clients** and saves the ID and secret in `.secrets/`. It asks before it
-replaces a client. Afterwards, [encrypt, merge and send them](environment.md#change-a-value) for each app
+fill in under **Admin → OIDC clients** and saves the ID and secret in `.secrets/`. It skips apps
+that already have a client. Afterwards, [encrypt, merge and send them](environment.md#change-a-value) for each app
 you changed.
 
 | App | Callback | Can read | Access control |
@@ -43,13 +67,20 @@ you changed.
 | Klokkylen | `/api/auth/callback` | Basic profile | Klokkylen |
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
+| CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
 | Grafana, production only | `/login/generic_oauth` | Basic profile | Website |
-| Drizzle Gateway, not on dev | `/oauth2/callback` | Basic profile | Website |
+| Mailpit, production only | `/oauth2/callback` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 
-To renew a client, let the script create a new one. The old secret works until you disable the old client
+To check or renew an app's client, name the app, such as `scripts/setup/wizard-hub-clients.sh --staging csk-ops`.
+The script asks before it replaces a client. The old secret works until you disable the old client
 in Hub.
+
+## GitHub sign-in for the database page
+
+Each environment has its own GitHub OAuth app, ID and secret. See the [database page setup](database-browser.md#set-it-up).
+The required team is `chalmers-choir/webmasters-active`; this access is independent of Hub.
 
 ## From outside
 
@@ -59,10 +90,13 @@ An app runs without these, with that feature turned off.
 | --- | --- | --- | --- |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-hub` | Invitations and notifications are only logged | the choir's email account |
 | `SMTP_*`, with `EMAIL_MODE=smtp` | `csk-bookie` | Ticket emails wait in a queue | the choir's email account |
+| `SMTP_*` | `observability` | [Alerts](observability.md#alerts) show only in Grafana | the same account as `csk-hub` |
 | `MOLLIE_LIVE_API_KEY`, `MOLLIE_TEST_API_KEY` | `csk-bookie` | Tickets can't be bought | the choir's Mollie account, under **Developers → API keys** |
-| `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | No statistics | the choir's PostHog project |
+| `NEXT_PUBLIC_POSTHOG_KEY` | `chalmers-sangkor` | Visits aren't counted | the choir's PostHog project, under **Settings → Project** |
+| `POSTHOG_API_KEY`, with `POSTHOG_PROJECT_ID` | `chalmers-sangkor` | The website's admin has no statistics page | the choir's PostHog, under **Settings → Organization → Service accounts**, so it doesn't belong to a person. Give it only *Query: Read* |
 
-Staging and dev must never have the live Mollie key, and must not send email to members.
+Staging and dev must never have the live Mollie key, and must not send email to
+members. [Mailpit](mailpit.md) is for that.
 
 `TRUSTED_PROXIES` isn't secret, but comes from the server: the subnet of the network `traefik_proxy`,
 shown in Portainer under **Networks**. It is the same in every environment.
@@ -119,6 +153,10 @@ One secret per app in this repository's environment `dev`, which tells Portainer
 A Grafana token lets agents search the logs, production included, and nothing else. It expires. It is saved
 in their Claude cloud environment, not here. See
 [how to create, renew and revoke it](observability.md#let-coding-agents-read-the-logs).
+
+The password of dev's [demo accounts](dev.md#accounts) lets them sign in there. It is saved here as
+`DEMO_PASSWORD`, and in their cloud environment. See
+[how to give an agent access, and change it](https://github.com/chalmers-choir/.github/blob/main/docs/agents-on-dev.md#give-an-agent-access).
 
 ## Your own
 

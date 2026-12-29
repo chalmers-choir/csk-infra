@@ -31,7 +31,7 @@ x-logging: &logging
 services:
   postgres:
     logging: *logging
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     # Every app stops if PostgreSQL does, so this has a wide margin: it is there to protect the server,
     # not to save memory.
     mem_limit: 2g
@@ -58,7 +58,7 @@ services:
 
   provision:
     logging: *logging
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     mem_limit: 256m
     restart: "no"
     command: ["sh", "/provision.sh"]
@@ -66,9 +66,9 @@ services:
       POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
       # Space-separated entries: <database>,<owner password>[,<app password>]
       DATABASES: ${DATABASES:-}
-      # For Drizzle Gateway (docs/database-browser.md). Without a password, its role can't sign in.
+      BROWSER_ENABLED: ${BROWSER_ENABLED:-false}
       BROWSER_PASSWORD: ${BROWSER_PASSWORD:-}
-      BROWSER_CAN_EDIT: ${BROWSER_CAN_EDIT:-false}
+      BROWSER_DATABASE_NETWORK: ${DATABASE_NETWORK:-csk-database}
     configs:
       # Inline, because a Git stack in Portainer CE cannot bind-mount a file from the repository.
       - source: provision
@@ -93,10 +93,6 @@ configs:
       #     them. The exception is the drizzle schema, which holds the migration ledger.
       #   - nobody else can connect to the database or use its schemas.
       # Passwords are set on every run, so changing one here (and in the app's stack) rotates it.
-      #
-      # With BROWSER_PASSWORD, the role csk_browser can also read every database, or edit rows if
-      # BROWSER_CAN_EDIT is true. It never sees the tables in browser_hidden below. A table that is
-      # added later stays hidden until this runs again.
       set -eu
       export PGHOST=csk-postgres PGUSER=postgres PGDATABASE=postgres PGPASSWORD="$$POSTGRES_ADMIN_PASSWORD"
 
@@ -105,12 +101,18 @@ configs:
 
       # Check every entry before changing anything.
       set -f
-      case "$$BROWSER_CAN_EDIT" in true|false) ;; *) fail "BROWSER_CAN_EDIT must be true or false" ;; esac
-      has_browser=false
-      if [ -n "$$BROWSER_PASSWORD" ]; then
-        echo "$$BROWSER_PASSWORD" | grep -Eq '^[0-9a-f]{32,}$$' || fail "BROWSER_PASSWORD must be at least 32 hex digits"
-        has_browser=true
-      fi
+      browser_role=
+      case "$$BROWSER_ENABLED" in
+        false) ;;
+        true)
+          echo "$$BROWSER_PASSWORD" | grep -Eq '^[0-9a-f]{32,}$$' || fail "BROWSER_PASSWORD must be at least 32 hex digits"
+          case "$$BROWSER_DATABASE_NETWORK" in
+            csk-database) browser_role=csk_browser_readonly ;;
+            csk-staging-database) browser_role=csk_browser_staging ;;
+            *) fail "Database browser is supported only in production and staging" ;;
+          esac ;;
+        *) fail "BROWSER_ENABLED must be true or false" ;;
+      esac
       for entry in $$DATABASES; do
         db=$$(echo "$$entry" | cut -d, -f1)
         owner=$$(field "$$entry" 2)
@@ -122,16 +124,17 @@ configs:
         [ -z "$$(field "$$entry" 4)" ] || fail "$$db: too many fields"
       done
 
-      psql -X -q -v ON_ERROR_STOP=1 -v has_browser="$$has_browser" <<'SQL'
-      \getenv browser_password BROWSER_PASSWORD
-      SELECT 'CREATE ROLE csk_browser' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'csk_browser') \gexec
-      ALTER ROLE csk_browser WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 20;
-      -- So that a slow query or a forgotten tab can't hold up the apps.
-      ALTER ROLE csk_browser SET statement_timeout = '30s';
-      ALTER ROLE csk_browser SET idle_in_transaction_session_timeout = '30s';
-      \if :has_browser
-      ALTER ROLE csk_browser WITH LOGIN PASSWORD :'browser_password';
-      \endif
+      # Lock both roles first. Neither has a password or login until explicitly enabled.
+      psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+      SELECT format('CREATE ROLE %I', name) FROM (VALUES ('csk_browser_readonly'), ('csk_browser_staging')) roles(name)
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) \gexec
+      ALTER ROLE csk_browser_readonly WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
+      ALTER ROLE csk_browser_staging WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
+      ALTER ROLE csk_browser_readonly SET default_transaction_read_only = on;
+      ALTER ROLE csk_browser_readonly SET statement_timeout = '30s';
+      ALTER ROLE csk_browser_staging SET statement_timeout = '30s';
+      ALTER ROLE csk_browser_readonly SET idle_in_transaction_session_timeout = '30s';
+      ALTER ROLE csk_browser_staging SET idle_in_transaction_session_timeout = '30s';
       SQL
 
       for entry in $$DATABASES; do
@@ -141,8 +144,7 @@ configs:
         has_app=false
         [ -z "$$app" ] || has_app=true
         OWNER_PASSWORD="$$owner" APP_PASSWORD="$$app" psql -X -q -v ON_ERROR_STOP=1 \
-          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" \
-          -v has_browser="$$has_browser" -v can_edit="$$BROWSER_CAN_EDIT" <<'SQL'
+          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" -v browser_role="$$browser_role" <<'SQL'
       \getenv owner_password OWNER_PASSWORD
       \getenv app_password APP_PASSWORD
 
@@ -175,32 +177,47 @@ configs:
         FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
       \endif
 
-      -- csk_browser. Take everything back first, so that a table that is hidden now, or editing that
-      -- was turned off, takes effect.
-      REVOKE ALL ON DATABASE :"db" FROM csk_browser;
-      SELECT format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser', nspname)
+      -- Default deny: remove previous grants before applying the reviewed allowlist.
+      REVOKE ALL ON DATABASE :"db" FROM csk_browser_readonly, csk_browser_staging;
+      SELECT format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging', nspname)
         FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%' \gexec
-      \if :has_browser
-      GRANT CONNECT ON DATABASE :"db" TO csk_browser;
-      -- Hidden: tables that hold passwords, sessions, keys or sign-in codes, recognized by their
-      -- columns, and those that are named here. message is what members write to each other.
-      CREATE TEMP VIEW browser_hidden AS
-        SELECT attrelid AS id FROM pg_attribute
-          WHERE attnum > 0 AND NOT attisdropped AND attname <> 'claim_token'
-            AND attname ~ '(^|_)(password|secret|token|private_key|digest)$$'
-        UNION SELECT oid FROM pg_class WHERE relname IN ('verification', 'push_subscription', 'message');
-      SELECT format('GRANT USAGE ON SCHEMA %I TO csk_browser', nspname)
-        FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
-      SELECT format('GRANT %s ON %I.%I TO csk_browser',
-                    CASE WHEN :'can_edit' = 'true' AND relkind <> 'S' THEN 'SELECT, INSERT, UPDATE, DELETE'
-                         WHEN :'can_edit' = 'true' THEN 'USAGE, SELECT, UPDATE' ELSE 'SELECT' END, nspname, relname)
-        FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
-        WHERE relkind IN ('r', 'p', 'S') AND pg_class.oid NOT IN (SELECT id FROM browser_hidden)
-          AND nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
-      \endif
+
+      -- Review table contents before adding entries. Only two reference tables may be changed in staging.
+      -- Never grant access by naming convention or to all/new tables: auth, messages, members,
+      -- tickets/payment records, scores and recordings, storage metadata and audit data stay private.
+      WITH allowed(database_name, schema_name, table_name, staging_edit) AS (
+        VALUES
+          ('csk_hub', 'public', 'group', false),
+          ('csk_hub', 'public', 'choir', false),
+          ('csk_hub', 'public', 'section', false),
+          ('csk_hub', 'public', 'absence_reason', false),
+          ('csk_bookie', 'public', 'events', false),
+          ('csk_bookie', 'public', 'performances', false),
+          ('csk_bookie', 'public', 'venues', true),
+          ('csk_klokkylen', 'klokkylen', 'products', false),
+          ('csk_klokkylen', 'klokkylen', 'product_barcodes', false),
+          ('csk_klokkylen', 'klokkylen', 'product_tags', false),
+          ('csk_klokkylen', 'klokkylen', 'tags', true),
+          ('csk_sangkor', 'public', 'bookie_feed_snapshot', false)
+      )
+      SELECT format('GRANT CONNECT ON DATABASE %I TO %I; GRANT USAGE ON SCHEMA %I TO %I; GRANT %s ON TABLE %I.%I TO %I',
+                    current_database(), :'browser_role', a.schema_name, :'browser_role',
+                    CASE WHEN :'browser_role' = 'csk_browser_staging' AND a.staging_edit
+                         THEN 'SELECT, INSERT, UPDATE' ELSE 'SELECT' END,
+                    a.schema_name, a.table_name, :'browser_role')
+        FROM allowed a JOIN pg_namespace n ON n.nspname = a.schema_name
+        JOIN pg_class t ON t.relnamespace = n.oid AND t.relname = a.table_name
+        WHERE a.database_name = current_database() AND t.relkind = 'r' AND :'browser_role' <> '' \gexec
       SQL
         if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi
       done
+      # Do not enable a browser login unless all application grants completed successfully.
+      if [ -n "$$browser_role" ]; then
+        psql -X -q -v ON_ERROR_STOP=1 -v role="$$browser_role" <<'SQL'
+      \getenv browser_password BROWSER_PASSWORD
+      ALTER ROLE :"role" WITH LOGIN PASSWORD :'browser_password';
+      SQL
+      fi
       echo "Provisioned: $$(for entry in $$DATABASES; do printf '%s ' "$${entry%%,*}"; done)"
 
 volumes:
@@ -213,7 +230,7 @@ volumes:
 networks:
   # Created once by hand: docker network create --internal csk-database (staging:
   # csk-staging-database). Internal: containers on it reach each other but not the internet; app
-  # containers that need the internet also join their stack's default network. Each environment's
+  # containers that need the internet also join another network. Each environment's
   # server answers as csk-postgres only on its own network, so apps need no other name.
   database:
     external: true

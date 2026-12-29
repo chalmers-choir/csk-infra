@@ -84,6 +84,7 @@ services:
       OIDC_ISSUER: ${UTANTILL_HUB_ISSUER:-}
       OIDC_CLIENT_ID: ${UTANTILL_HUB_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${UTANTILL_HUB_CLIENT_SECRET:-}
+      COOKIE_SECRET: ${COOKIE_SECRET:-}
       # Source archives: the utantill bucket on the storage stack (docs/storage.md).
       S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
       S3_REGION: garage
@@ -93,10 +94,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    networks:
-      - default
-      - database
-      - traefik_proxy
+    # No network of its own, since the server has room for few. traefik_proxy also leads to the internet.
+    networks: [database, traefik_proxy]
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy

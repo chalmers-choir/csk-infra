@@ -13,14 +13,14 @@ source "$(dirname "$0")/wizard-library.sh"
 set +x
 TOTAL_STAGES=3
 ENV_FILE=/dev/null
-repos=(csk-hub utantill csk-bookie klokkylen chalmers-sangkor)
+repos=(csk-hub utantill csk-bookie klokkylen chalmers-sangkor csk-ops)
 case "${1:-}" in
   --dev)
     shift
     if (( $# )); then
       for app in "$@"; do
         case "$app" in
-          csk-hub|csk-bookie|klokkylen|utantill|chalmers-sangkor) ;;
+          csk-hub|csk-bookie|klokkylen|utantill|chalmers-sangkor|csk-ops) ;;
           *) warn "Unknown app $app"; exit 2 ;;
         esac
       done

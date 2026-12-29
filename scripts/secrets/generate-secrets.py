@@ -7,8 +7,9 @@ Without an option it writes production's files. --staging and --dev write <stack
 Each file follows its stack's stack.env.example. A value already in the file is kept, so running it
 again changes nothing and never replaces a password that's in use. Empty values are filled in:
   - Random secrets (database passwords, auth secrets, storage keys, Hub's VAPID pair) are generated.
-  - PostgreSQL's DATABASES and BROWSER_* and storage's STORAGE_BUCKETS are always rebuilt from the
-    other files, so that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
+  - PostgreSQL's DATABASES and storage's STORAGE_BUCKETS are always rebuilt from the apps' files, so
+    that passwords and keys match on both sides. In dev, so are the sign-in clients in Hub's demo data.
+  - Grafana's email account is copied from Hub's.
   - What comes from elsewhere (Hub clients, Mollie, SMTP) is left empty and listed.
 Variables that are no longer in the example are dropped. The previous file is kept as a .bak.
 
@@ -33,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.secrets'
 DOMAIN = 'chalmerssangkor.se'
 
-# Each app's folder in base/, and its database.
+# Each app's folder in base/, and its database. CSK Ops has none.
 APPS = {
     'csk-hub': 'csk_hub',
     'csk-bookie': 'csk_bookie',
@@ -42,11 +43,33 @@ APPS = {
     'chalmers-sangkor': 'csk_sangkor',
 }
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
+       'MESSAGE_ENCRYPTION_KEYS',
        'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY',
-       'BROWSER_PASSWORD'}
+       'COOKIE_SECRET', 'BROWSER_PASSWORD', 'GATEWAY_PASSWORD'}
 # 32 characters, because oauth2-proxy uses the text itself as a 32-byte key.
-HEX16 = {'GATEWAY_PASSWORD', 'GATEWAY_COOKIE_SECRET'}
+HEX16 = {'MAILPIT_PASSWORD', 'MAILPIT_COOKIE_SECRET', 'GATEWAY_COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
+
+
+# Runtime COOKIE_SECRET maps to these per-stack settings; keep existing Klokkylen key intact.
+COOKIE_KEYS = {
+    'csk-bookie': ('COOKIE_SECRET', 'BOOKIE_HUB_CLIENT_SECRET'),
+    'klokkylen': ('KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_CLIENT_SECRET'),
+    'utantill': ('COOKIE_SECRET', 'UTANTILL_HUB_CLIENT_SECRET'),
+    'chalmers-sangkor': ('COOKIE_SECRET', 'OIDC_CLIENT_SECRET'),
+    'csk-ops': ('COOKIE_SECRET', 'HUB_CLIENT_SECRET'),
+}
+
+
+def check_cookie(name, app, values, seen):
+    if app not in COOKIE_KEYS:
+        return
+    cookie_field, oidc_field = COOKIE_KEYS[app]
+    cookie = values.get(cookie_field, '')
+    if (len(cookie) < 32 or cookie in seen or cookie == values.get(oidc_field) or
+            cookie == values.get('KLOKKYLEN_HUB_TOKEN_KEY')):
+        sys.exit('Check separate, unique cookie secret for ' + app + ' in ' + name)
+    seen.add(cookie)
 
 
 def read_env(path):
@@ -104,7 +127,7 @@ class Environment:
             return ''
         env = self.name
         hosts = {'csk-hub': f'{env}-portal', 'csk-bookie': f'{env}-bookie', 'klokkylen': f'{env}-klokkylen',
-                 'utantill': f'{env}-utantill', 'chalmers-sangkor': env}
+                 'utantill': f'{env}-utantill', 'chalmers-sangkor': env, 'csk-ops': f'{env}-ops'}
         if key == 'PUBLIC_HOST' and stack in hosts:
             return f'{hosts[stack]}.{DOMAIN}'
         if key == 'HUB_ISSUER' or key.endswith('_HUB_ISSUER'):
@@ -114,8 +137,9 @@ class Environment:
             'TRAEFIK_ROUTER': stack + self.suffix,
             'S3_ENDPOINT': f'https://{env}-s3.{DOMAIN}',
         }.get(key) or {
-            ('storage', 'S3_HOST'): f'{env}-s3.{DOMAIN}',
             ('drizzle-gateway', 'GATEWAY_HOST'): f'{env}-db.{DOMAIN}',
+            ('drizzle-gateway', 'GATEWAY_DATABASE_ROLE'): 'csk_browser_staging',
+            ('storage', 'S3_HOST'): f'{env}-s3.{DOMAIN}',
             ('postgres', 'POSTGRES_VOLUME'): f'csk-{env}-postgres-data',
             ('chalmers-sangkor', 'BOOKIE_URL'): f"https://{hosts['csk-bookie']}.{DOMAIN}",
             ('csk-bookie', 'CHOIR_WEBSITE_URL'): f'https://{env}.{DOMAIN}',
@@ -128,6 +152,9 @@ class Environment:
             for entry in self.read('storage').get('STORAGE_BUCKETS', '').split():
                 if entry.startswith('utantill,'):
                     return entry.split(',')[1 if key == 'S3_ACCESS_KEY_ID' else 2]
+        # Grafana sends its alerts from Hub's email account.
+        if stack == 'observability' and key.startswith('SMTP_'):
+            return self.read('csk-hub').get(key, '')
         if key == 'DEMO_PASSWORD' and self.name == 'dev':
             return secrets.token_hex(8)
         if key in HEX:
@@ -185,6 +212,20 @@ class Environment:
                 print(f'      {note}:', *keys)
 
 
+def check_storage(name, app, values, seen):
+    host = ('' if name == 'production' else name + '-') + 's3.' + DOMAIN
+    if app == 'storage':
+        if values.get('S3_HOST') != host:
+            sys.exit('Unexpected Garage host for ' + name)
+        return
+    key, secret = values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', '')
+    if (values.get('S3_ENDPOINT') != 'https://' + host or
+            not re.fullmatch(r'GK[0-9a-f]{24}', key) or not re.fullmatch(r'[0-9a-f]{64}', secret)
+            or key in seen or secret in seen):
+        sys.exit('Check storage endpoint and unique credentials for ' + app + ' in ' + name)
+    seen.update((key, secret))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group()
@@ -200,24 +241,42 @@ def main():
     print(f'Writing {OUT}/*{env.suffix}.env')
 
     # The apps first: DATABASES and STORAGE_BUCKETS are built from their files.
+    seen = set()
+    seen_cookies = set()
+    for other in ('dev', 'staging', 'production'):
+        if other != name:
+            suffix = '' if other == 'production' else '-' + other
+            for app in APPS:
+                prior = read_env(OUT / f'{app}{suffix}.env')
+                seen.update(prior.get(k) for k in ('S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'))
+            for app, (cookie_field, _) in COOKIE_KEYS.items():
+                prior = read_env(OUT / f'{app}{suffix}.env')
+                if prior.get(cookie_field):
+                    seen_cookies.add(prior[cookie_field])
     databases, buckets = [], []
     for app, database in APPS.items():
         env.render(app, 'base')
         values = env.read(app)
+        check_storage(name, app, values, seen)
+        check_cookie(name, app, values, seen_cookies)
         passwords = [values.get('POSTGRES_PASSWORD', ''), values.get('POSTGRES_APP_PASSWORD', '')]
         databases.append(','.join([database, passwords[0], *filter(None, passwords[1:])]))
-        buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', ''),
-                                 'https://' + values.get('PUBLIC_HOST', '')]))
-    if name != 'dev':  # dev has no database page
+        buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', '')]))
+    env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
+    if name != 'dev':
         env.render('drizzle-gateway', 'infrastructure')
-    env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets),
-                   # The database page's role: the same password as in its own stack, and edits only in staging.
-                   'BROWSER_PASSWORD': env.read('drizzle-gateway').get('BROWSER_PASSWORD', ''),
-                   'BROWSER_CAN_EDIT': {'staging': 'true', 'production': 'false'}.get(name, '')}
+        env.derived['BROWSER_PASSWORD'] = env.read('drizzle-gateway')['BROWSER_PASSWORD']
+    else:
+        env.derived['BROWSER_PASSWORD'] = ''
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
-    if name == 'production':  # one observability stack takes every environment's logs
+    check_storage(name, 'storage', env.read('storage'), seen)
+    if name != 'dev':  # it has no database or bucket, and no stack on dev
+        env.render('csk-ops', 'base')
+        check_cookie(name, 'csk-ops', env.read('csk-ops'), seen_cookies)
+    if name == 'production':  # one of each serves the other environments too
         env.render('observability', 'infrastructure')
+        env.render('mailpit', 'infrastructure')
     print(f"""
 Fill in what's still empty by hand: each stack.env.example says where each value comes from, and
 docs/credentials.md says where each account comes from.

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk')))
 CANCELLED = 10
 # The variable with the public address, for the shared stacks that don't call it S3_HOST.
-HOST_KEYS = {'observability': 'GRAFANA_HOST', 'drizzle-gateway': 'GATEWAY_HOST'}
+HOST_KEYS = {'observability': 'GRAFANA_HOST', 'mailpit': 'MAILPIT_HOST', 'drizzle-gateway': 'GATEWAY_HOST'}
 
 
 def check(_):
@@ -88,8 +88,12 @@ def create(args):
         'Env': [{'name': key, 'value': value} for key, value in values.items()],
         'AutoUpdate': {'Interval': '5m', 'ForceUpdate': False, 'ForcePullImage': False},
     }
+    if template.parent.name == 'drizzle-gateway':
+        # On-demand: a later Git push must not restart a stopped database page.
+        payload.pop('AutoUpdate')
     print(f'Stack: {name} on endpoint {endpoint_id}')
-    print(f'Repository: {repository} ({branch} at {revision}); GitOps polling: every five minutes')
+    polling = 'every five minutes' if 'AutoUpdate' in payload else 'disabled (on-demand stack)'
+    print(f'Repository: {repository} ({branch} at {revision}); GitOps polling: {polling}')
     print('Compose path:', payload['ComposeFile'])
     for path in payload['AdditionalFiles']:
         print('Additional Compose path:', path)

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check every stack's Compose files the way Portainer reads them. Needs docker compose.
 
-- Each infrastructure/ stack is valid on its own.
+- Each infrastructure/ stack is valid on its own; the shared DEV storage overlay is checked independently and merged.
 - Each app's base file is valid merged with each of its pins files, as Portainer deploys it, and on
   its own, because Portainer checks each file separately before merging them (docs/architecture.md).
-- Every app refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage.
-- Every app's migrate service runs `bun run db:migrate`, the command every app image provides.
+- Every app with files refuses a missing or empty S3_ENDPOINT, so no stack falls back to production's storage.
+- Every app with a database has a migrate service that runs `bun run db:migrate`, the command every
+  such image provides.
 """
+import json
 import re
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+WITHOUT_DATA = {'csk-ops'}  # apps with no database and no files
 MIGRATE = 'command: ["bun", "run", "db:migrate"]'
 
 
@@ -50,22 +53,72 @@ def endpoint_problem(file, variables):
     return ''
 
 
+def mailpit_problem(app, tier):
+    variables = placeholders(f'base/{app}')
+    files = [f'base/{app}/compose.yml', f'{tier}/{app}/compose.yml']
+    result = compose(files, variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Mailpit configuration'
+    env = json.loads(result.stdout)['services']['api']['environment']
+    expected = {
+        'EMAIL_MODE': 'smtp', 'SMTP_HOST': 'mailpit', 'SMTP_PORT': '1025',
+        'SMTP_TLS': 'plaintext', 'SMTP_USERNAME': '', 'SMTP_PASSWORD': '',
+    }
+    return '' if all(env.get(key) == value for key, value in expected.items()) else 'unsafe Mailpit settings'
+
+
+def hub_staging_smtp_problem():
+    """Staging Hub must honour its configured SMTP values rather than the Mailpit override."""
+    settings = {
+        'EMAIL_MODE': 'smtp',
+        'SMTP_HOST': 'smtp.example.test',
+        'SMTP_PORT': '587',
+        'SMTP_USER': 'sender@example.test',
+        'SMTP_PASSWORD': 'test-only-password',
+        'SMTP_FROM': 'sender@example.test',
+    }
+    variables = {**placeholders('base/csk-hub'), **settings}
+    result = compose(['base/csk-hub/compose.yml', 'staging/csk-hub/compose.yml'], variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Hub staging Compose files'
+    environment = json.loads(result.stdout)['services']['api']['environment']
+    expected = {key if key != 'SMTP_USER' else 'SMTP_USERNAME': value for key, value in settings.items()}
+    return '' if all(environment.get(key) == value for key, value in expected.items()) else 'does not honour SMTP settings'
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
         folder = f'infrastructure/{path.parent.name}'
         yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
+    # Once DEV storage is Git-managed, Portainer also validates the overlay alone.
+    base, overlay = 'infrastructure/storage/compose.yml', 'dev/storage/compose.yml'
+    variables = placeholders('infrastructure/storage')
+    yield f'{overlay} on its own', invalid([overlay], variables)
+    yield f'{base} + {overlay}', invalid([base, overlay], variables)
+    base_result = compose([base], variables, '--format', 'json')
+    merged_result = compose([base, overlay], variables, '--format', 'json')
+    if base_result.returncode or merged_result.returncode:
+        yield 'DEV Garage image matches base', 'unable to render storage Compose files'
+    else:
+        base_image = json.loads(base_result.stdout)['services']['garage']['image']
+        merged_image = json.loads(merged_result.stdout)['services']['garage']['image']
+        yield 'DEV Garage image matches base', '' if base_image == merged_image else 'DEV overlay uses a different Garage image'
     for path in sorted((ROOT / 'base').glob('*/compose.yml')):
         folder = f'base/{path.parent.name}'
         file, variables = f'{folder}/compose.yml', placeholders(folder)
-        yield f'{folder} requires S3_ENDPOINT', endpoint_problem(file, variables)
         yield f'{folder} on its own', invalid([file], variables)
-        yield f'{folder} migrates with bun run db:migrate', '' if MIGRATE in path.read_text() else "it doesn't"
+        if path.parent.name not in WITHOUT_DATA:
+            yield f'{folder} requires S3_ENDPOINT', endpoint_problem(file, variables)
+            yield f'{folder} migrates with bun run db:migrate', '' if MIGRATE in path.read_text() else "it doesn't"
         for environment in ('production', 'staging'):
             pins = f'{environment}/{path.parent.name}/compose.yml'
             if (ROOT / pins).is_file():
                 yield f'{pins} on its own', invalid([pins], variables)
                 yield f'{folder} + {pins}', invalid([file, pins], variables)
+    for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
+        yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
+    yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'

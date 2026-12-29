@@ -12,17 +12,18 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.5@sha256:910d5e6bc4fb805b75063b3a0a3ff911c67dd9cc269555032e5a391f88fafa7a
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.10.0@sha256:19df75647491da6ea6113e5b5142c6c989daef4e819adf290b4767321fed9076
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: staging
       # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
       CHOIR_WEBSITE_URL: https://staging.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.7.5@sha256:910d5e6bc4fb805b75063b3a0a3ff911c67dd9cc269555032e5a391f88fafa7a
+      # SMTP uses the stack's variables, just like production; dev still uses Mailpit.
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.10.0@sha256:19df75647491da6ea6113e5b5142c6c989daef4e819adf290b4767321fed9076
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.7.5@sha256:29e7f6b0440df2ae9df46c74ebf64e874300edc5682ec23db65c89b36ad6220d
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.10.0@sha256:6620f9b0045f13d1e984dba3501a82ebce56254e5c7fcdf89cb674c4aa990b08
     mem_limit: 128m

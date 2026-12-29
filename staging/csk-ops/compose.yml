@@ -1,0 +1,13 @@
+# CSK Ops: staging's image pins and limits, merged over base/csk-ops/compose.yml (the Portainer
+# stack's additional path). Everything else is in the base file. See docs/staging.md.
+#
+# Updated to each release newer than the one here; staging never moves back. Services that share an
+# image carry the same pin. Pin by digest. Each service an app image runs has a memory cap, so a bad
+# build is killed instead of taking memory from production on the shared host.
+
+services:
+  app:
+    environment:
+      ENVIRONMENT: staging
+    image: ghcr.io/chalmers-choir/csk-ops:0.4.0@sha256:540b0284aaeffa04ee4ac5f30b6c68098b740200654ef5c992f93fca9023cf79
+    mem_limit: 512m

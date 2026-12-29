@@ -25,6 +25,7 @@ Start with what you see. If a new version broke something in production,
 | `Timed out waiting for stacks`, or `stacks … returned failure` | Open the pull request's checks and fix what failed. Then rerun it |
 | `Deployment freeze active` | Someone [froze deployments](deployment-policy.md#freeze-deployments). Ask why before you remove the freeze |
 | `Live pins differ from requested release` | Staging runs another version, usually a newer one. See [A fix while staging is ahead](deployment-policy.md#a-fix-while-staging-is-ahead) |
+| `Refusing the hotfix` | Production runs another version line than the fix. Release the fix for the line in production |
 | `Refusing production downgrade` | Production already runs a newer version. To go back, [roll back](releases.md#roll-back) |
 | Something else, or no run at all | [Start the deployment by hand](releases.md#start-a-deployment-by-hand) |
 
@@ -38,9 +39,22 @@ new containers didn't start:
 | `Set <NAME>` | A required setting is missing. The old version keeps running | [Add it](environment.md#adding-changing-or-removing-a-variable) and send it to Portainer |
 | `denied` or `unauthorized` when pulling | A new image isn't public | Run `scripts/setup/wizard-ghcr.sh`. It checks every image and shows how to publish one, which can't be undone |
 | `:unpinned` can't be pulled | The stack is missing its second Compose file | Add `production/<app>/compose.yml` or `staging/<app>/compose.yml` as an additional path |
+| `all predefined address pools have been fully subnetted` | Docker on the server has room for about 30 networks, shared with GUD, and they are all taken. The old version keeps running | [Make room](#make-room-for-a-network) |
 | `network … not found` | A shared network is missing | Create it as in [the setup guide](setup.md#5-the-shared-postgresql) |
 
 If nothing is wrong there, check that **GitOps updates** are on, or choose **Pull and redeploy**.
+
+### Make room for a network
+
+Use the networks a stack already has instead of adding one:
+
+- A service that is on `traefik_proxy` can reach the internet and doesn't need `default`. Compose creates no
+  `default` network when every service lists its networks without it.
+- Compose never removes a network that a stack has stopped using. Remove it in Portainer under **Networks**,
+  but only if its name starts with one of [our stacks](architecture.md#environments). The others are GUD's.
+
+GUD can also give Docker more room, with `default-address-pools` in the server's Docker settings. That
+restarts Docker, and every container with it.
 
 ## The app doesn't start
 

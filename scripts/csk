@@ -62,8 +62,10 @@ def parse_env(text, filename):
     return unique(pairs)
 
 
-# Stacks that not every environment has. One observability stack serves them all, and dev has no database page.
-ONLY_IN = {'observability': ('production',), 'drizzle-gateway': ('production', 'staging')}
+# One of each of these serves several environments, so staging and dev have none of their own.
+PRODUCTION_ONLY = {'observability', 'mailpit'}
+# CSK Ops shows dev too, from production and staging.
+NOT_ON_DEV = {'csk-ops', 'drizzle-gateway'}
 
 
 def templates(environment, revision=None):
@@ -77,8 +79,8 @@ def templates(environment, revision=None):
         check(listing.returncode == 0, 'Could not list committed stack templates')
         paths = [ROOT / name for name in listing.stdout.decode().split('\0')
                  if re.fullmatch(r'(base|infrastructure)/[^/]+/stack\.env\.example', name)]
-    return unique((path.parent.name + suffix, path) for path in paths
-                  if environment in ONLY_IN.get(path.parent.name, (environment,)))
+    left_out = {'production': set(), 'dev': PRODUCTION_ONLY | NOT_ON_DEV}.get(environment, PRODUCTION_ONLY)
+    return unique((path.parent.name + suffix, path) for path in paths if path.parent.name not in left_out)
 
 
 def validate(values):
@@ -374,6 +376,17 @@ def deployment_env(path, template, revision=None):
     return {key: value for key, value in desired.items() if key in allowed}, ignored, source
 
 
+def stack_git_layout(environment, template):
+    """Git branch and Compose paths for a stack; shared DEV follows main."""
+    application = template.parts[0] == 'base'
+    dev = environment == 'dev'
+    branch = 'dev' if dev and application else 'main'
+    extras = [f'{environment}/{template.name}/compose.yml'] if application else []
+    if dev and template == Path('infrastructure/storage'):
+        extras = ['dev/storage/compose.yml']
+    return branch, f'{template}/compose.yml', extras
+
+
 def portainer_sync(args, files):
     name = args.stack
     check(name in files, 'Use the exact stack name for this environment')
@@ -394,10 +407,8 @@ def portainer_sync(args, files):
     repo = git.get('URL') or git.get('Url') or git.get('url', '')
     ref = git.get('ReferenceName')
     template = files[name].parent.relative_to(ROOT)
-    extras = [f'{args.environment}/{template.name}/compose.yml'] if template.parts[0] == 'base' else []
+    branch, entry, extras = stack_git_layout(args.environment, template)
     dev = args.environment == 'dev'
-    standalone = dev and template.parts[0] == 'infrastructure'
-    branch = 'dev' if dev else 'main'
     check(stack['Name'] == name and stack['Id'] == sid and endpoint > 0
           and stack['Type'] == 2, 'Expected a Compose stack')
     check(stack['Status'] != STOPPED, 'This stack is stopped in Portainer. Start it there first.')
@@ -405,39 +416,104 @@ def portainer_sync(args, files):
     if stack['Status'] == FAILED:
         # Still go on, because new or restored values can be the fix.
         print('The last deployment of this stack failed. Portainer shows why.', file=sys.stderr)
-    compose = None
-    if standalone:
-        check(not git and not stack.get('AdditionalFiles'), 'Expected standalone dev stack')
-        compose = api(path + '/file')['StackFileContent']
-        check(compose, 'Missing dev Compose file')
-    else:
-        check(repo.rstrip('/').removesuffix('.git').lower() ==
-              'https://github.com/chalmers-choir/csk-infra'
-              and ref in (branch, 'refs/heads/' + branch)
-              and stack['EntryPoint'] == f'{template}/compose.yml'
-              and (stack.get('AdditionalFiles') or []) == extras,
-              f'Expected active csk-infra Compose stack on {branch} with matching paths')
+    if dev and template.parts[0] == 'infrastructure':
+        check(git, 'Shared DEV stack is still pasted. Follow docs/dev.md to migrate it to Git.')
+    check(repo.rstrip('/').removesuffix('.git').lower() ==
+          'https://github.com/chalmers-choir/csk-infra'
+          and ref in (branch, 'refs/heads/' + branch)
+          and stack['EntryPoint'] == entry
+          and (stack.get('AdditionalFiles') or []) == extras,
+          f'Expected active csk-infra Compose stack on {branch} with matching paths')
     old = remote_env(stack)
     merged, diff = merge(old, desired)
     plan = dict(host=host, stack=name, id=sid, endpoint=endpoint, source=source,
                 ignored_undeclared=ignored, **diff)
     plan['redeploy_dev' if dev else 'redeploy_main'] = merged != old
-    if not review(args, plan, [stack, desired, compose]):
+    if not review(args, plan, [stack, desired]):
         return
     if merged == old:
         print('No changes')
         return
-    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()]}
-    if standalone:
-        body['StackFileContent'] = compose
-        api(f'{path}?endpointId={endpoint}', method='PUT', body=body)
-    else:
-        body['RepositoryReferenceName'] = ref
-        api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
+    body = {'Env': [{'name': k, 'value': v} for k, v in merged.items()],
+            'RepositoryReferenceName': ref}
+    api(f'{path}/git/redeploy?endpointId={endpoint}', method='PUT', body=body)
     stack = settled(api, path)
     check(remote_env(stack) == merged, 'Redeploy sent but environment differs. Inspect stack.')
     check(stack['Status'] == ACTIVE, 'The new values are stored, but the deployment failed. Portainer shows why.')
     print('Redeploy requested. Stored environment verified.')
+
+
+def differences(old, desired, allowed):
+    """Names of the variables that Git and Portainer disagree on. An empty value counts as none."""
+    old = {k: v for k, v in old.items() if v}
+    desired = {k: v for k, v in desired.items() if v}
+    extra = old.keys() - desired.keys()
+    found = {'Different values': old.keys() & {k for k, v in desired.items() if old.get(k) != v},
+             'Only in Git': desired.keys() - old.keys(),
+             'Only in Portainer': extra & allowed.keys(),
+             'Only in Portainer, and unused': extra - allowed.keys()}
+    return {kind: sorted(names) for kind, names in found.items() if names}
+
+
+def last_change(path):
+    return subprocess.run(['git', 'log', '-1', '--format=%as, %s', '--', str(path.relative_to(ROOT))],
+                          cwd=ROOT, capture_output=True, text=True).stdout.strip()
+
+
+def check_sync(args):
+    """Compare every stack's committed values with Portainer. Only reads, and never prints a value."""
+    head, main = (subprocess.run(['git', *command], cwd=ROOT, capture_output=True, text=True).stdout.split()[:1]
+                  for command in (['rev-parse', 'HEAD'], ['ls-remote', 'origin', 'refs/heads/main']))
+    if head != main:
+        print('This may not be the latest main, so the result can be wrong. '
+              'Run git switch main && git pull first.', file=sys.stderr)
+    stacks = list(selected(args))
+    check(stacks, 'Unknown stack')
+    _, api = portainer_client()
+    ids = {}
+    for stack in api('/stacks'):
+        ids.setdefault(stack['Name'], []).append(int(stack['Id']))
+    kinds, send, problems = set(), [], False
+    for environment, name, template in stacks:
+        path = encrypted_path(environment, template)
+        found = ids.get(name, [])
+        if not path.exists() or len(found) != 1:
+            problems = True
+            print(f'✖ {name}: ' + (f'{path.relative_to(ROOT)} is missing' if not path.exists() else
+                                   f'expected one stack in Portainer, found {len(found)}'))
+            continue
+        desired, _, _ = deployment_env(path, template)
+        result = differences(remote_env(api(f'/stacks/{found[0]}')), desired, env_file(template))
+        if not result:
+            print(f'✓ {name}')
+            continue
+        print(f'✖ {name} (last changed in Git: {last_change(path)})')
+        for kind, names in result.items():
+            print(f'    {kind}: {", ".join(names)}')
+        kinds.update(result)
+        if result.keys() & {'Different values', 'Only in Git'}:
+            send.append(f'scripts/csk portainer plan {environment} {name}')
+    if kinds:
+        print('\nWhat to do, in this order. The apps run with the values in Portainer.')
+    if kinds & {'Different values', 'Only in Portainer'}:
+        print("""
+Different values, Only in Portainer: decide which side is right.
+  If Portainer is, copy its value to Git, and merge that before you go on:
+  docs/environment.md#change-a-value, steps 1-4.
+  If Git is, go on. A value that is only in Portainer is then removed there, as below.""")
+    if send:
+        print('\nDifferent values, Only in Git: send what is in Git. Each plan ends with a digest for apply:')
+        print('\n'.join('  ' + command for command in send))
+        print('  Send postgres and storage before the apps. Sending restarts the containers that use the values.')
+    if any(kind.startswith('Only in Portainer') for kind in kinds):
+        print("""
+Only in Portainer, and not wanted: open the stack in Portainer, remove the variable and redeploy.
+  Sending from Git never removes one. Nothing reads those marked unused.""")
+    if problems:
+        raise SystemExit('\nSome stacks could not be compared.')
+    if kinds:
+        raise SystemExit(2)
+    print('\nGit and Portainer have the same values.')
 
 
 ENVIRONMENTS = ('production', 'staging', 'dev')
@@ -457,10 +533,15 @@ def main():
     p.add_argument('stack')
     p.add_argument('--approve', metavar='DIGEST')
     p.add_argument('--local', action='store_true', help='use local .env instead of HEAD')
+    p = targets.add_parser('check-sync', help='compare every stack in Portainer with Git, without changing anything')
+    p.add_argument('environment', nargs='?', choices=ENVIRONMENTS)
+    p.add_argument('stack', nargs='?')
     args = parser.parse_args()
     check(not (ROOT / '.secrets').is_symlink(), 'Refusing linked .secrets directory')
     if args.target == 'secrets':
         secrets(args)
+    elif args.target == 'check-sync':
+        check_sync(args)
     else:
         check((args.action == 'apply') == (args.approve is not None), 'Only apply requires --approve DIGEST')
         portainer_sync(args, templates(args.environment))

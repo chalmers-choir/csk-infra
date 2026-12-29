@@ -57,19 +57,26 @@ class TestCLI(unittest.TestCase):
             return [self.stack] if path == '/api/stacks' else self.stack
         self.fail('Unexpected host')
 
-    def test_observability_stack_is_production_only(self):
-        (self.root / 'infrastructure/observability').mkdir(parents=True)
-        (self.root / 'infrastructure/observability/stack.env.example').write_text('A=\n')
-        self.assertEqual(set(cli['templates']('production')), {'demo', 'observability'})
+    def test_stacks_that_serve_every_environment_are_production_only(self):
+        for name in ('observability', 'mailpit'):
+            (self.root / 'infrastructure' / name).mkdir(parents=True)
+            (self.root / 'infrastructure' / name / 'stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('production')), {'demo', 'observability', 'mailpit'})
         self.assertEqual(set(cli['templates']('staging')), {'demo-staging'})
         self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
 
-    def test_dev_has_no_database_page(self):
+    def test_csk_ops_is_not_on_dev(self):
+        (self.root / 'base/csk-ops').mkdir(parents=True)
+        (self.root / 'base/csk-ops/stack.env.example').write_text('A=\n')
+        self.assertEqual(set(cli['templates']('staging')), {'demo-staging', 'csk-ops-staging'})
+        self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
+
+    def test_gateway_is_only_on_staging_and_production(self):
         (self.root / 'infrastructure/drizzle-gateway').mkdir(parents=True)
         (self.root / 'infrastructure/drizzle-gateway/stack.env.example').write_text('A=\n')
-        self.assertEqual(set(cli['templates']('production')), {'demo', 'drizzle-gateway'})
-        self.assertEqual(set(cli['templates']('staging')), {'demo-staging', 'drizzle-gateway-staging'})
-        self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
+        self.assertIn('drizzle-gateway', cli['templates']('production'))
+        self.assertIn('drizzle-gateway-staging', cli['templates']('staging'))
+        self.assertNotIn('drizzle-gateway-dev', cli['templates']('dev'))
 
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
@@ -155,40 +162,41 @@ class TestCLI(unittest.TestCase):
             cli['main']()
             self.assertEqual(cli['remote_env'](self.stack)['A'], 'updated')
 
-    def test_dev_secret_update_keeps_compose_and_extra_values(self):
-        folder = self.root / 'infrastructure/postgres'
-        folder.mkdir(parents=True)
-        (folder / 'stack.env.example').write_text('A=\n')
-        (self.root / '.secrets/postgres-dev.env').write_text('A=updated\n')
-        self.stack.update(Name='postgres-dev', GitConfig=None, AdditionalFiles=[],
-                          Env=[dict(name='A', value='old'), dict(name='EXTRA', value='keep')])
-        compose = {'StackFileContent': 'services: {}'}
+    def test_shared_dev_settings_are_git_on_main(self):
+        for shared in ('postgres', 'storage'):
+            with self.subTest(shared=shared):
+                folder = self.root / 'infrastructure' / shared
+                folder.mkdir(parents=True)
+                (folder / 'stack.env.example').write_text('A=\n')
+                (self.root / f'.secrets/{shared}-dev.env').write_text('A=updated\n')
+                self.stack.update(Name=f'{shared}-dev', GitConfig=None,
+                                  EntryPoint=f'infrastructure/{shared}/compose.yml',
+                                  AdditionalFiles=['dev/storage/compose.yml'] if shared == 'storage' else [],
+                                  Env=[dict(name='A', value='old'), dict(name='EXTRA', value='keep')])
 
-        def api(path, method='GET', body=None):
-            if path == '/stacks':
-                return [self.stack]
-            if path == '/stacks/9/file':
-                return compose
-            if method == 'PUT':
-                self.assertEqual(path, '/stacks/9?endpointId=3')
-                self.assertEqual(body['StackFileContent'], compose['StackFileContent'])
-                self.stack['Env'] = body['Env']
-            return self.stack
+                def invoke(*flags):
+                    action = 'apply' if flags else 'plan'
+                    args = ['csk', 'portainer', action, 'dev', f'{shared}-dev', '--local', *flags]
+                    with patch.object(sys, 'argv', args), contextlib.redirect_stdout(io.StringIO()) as out:
+                        cli['main']()
+                    return out.getvalue()
 
-        def invoke(*flags):
-            action = 'apply' if flags else 'plan'
-            args = ['csk', 'portainer', action, 'dev', 'postgres-dev', '--local', *flags]
-            with patch.object(sys, 'argv', args), contextlib.redirect_stdout(io.StringIO()) as out:
-                cli['main']()
-            return out.getvalue()
-
-        with patch.dict(cli, portainer_client=lambda: ('test', api)):
-            digest = json.loads(invoke())['digest']
-            compose['StackFileContent'] += '\n'
-            with self.assertRaisesRegex(SystemExit, 'Plan changed'):
+                with self.assertRaisesRegex(SystemExit, 'still pasted'):
+                    invoke()
+                self.stack['GitConfig'] = dict(URL='https://github.com/chalmers-choir/csk-infra.git',
+                                               ReferenceName='refs/heads/dev')
+                with self.assertRaisesRegex(SystemExit, 'on main'):
+                    invoke()
+                self.stack['GitConfig']['ReferenceName'] = 'refs/heads/main'
+                digest = json.loads(invoke())['digest']
+                original = self.stack['AdditionalFiles']
+                self.stack['AdditionalFiles'] = ['wrong.yml']
+                with self.assertRaisesRegex(SystemExit, 'matching paths'):
+                    invoke('--approve', digest)
+                self.stack['AdditionalFiles'] = original
                 invoke('--approve', digest)
-            invoke('--approve', json.loads(invoke())['digest'])
-            self.assertEqual(cli['remote_env'](self.stack), {'A': 'updated', 'EXTRA': 'keep'})
+                self.assertEqual(cli['remote_env'](self.stack), {'A': 'updated', 'EXTRA': 'keep'})
+                self.assertEqual(self.writes[-1], ('PUT', '/api/stacks/9/git/redeploy?endpointId=3'))
 
     def test_end_to_end(self):
         self.publish()
@@ -202,6 +210,61 @@ class TestCLI(unittest.TestCase):
                          dict(A='secret value', B='original', C='x=y', D='original'))
         self.invoke(self.invoke()['digest'])
         self.assertEqual(len(self.writes), 1)
+
+    def check_sync(self, code, *args):
+        with patch.object(sys, 'argv', ['csk', 'check-sync', *args]), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as self.err:
+            try:
+                cli['main']()
+                self.assertEqual(code, 0)
+            except SystemExit as stop:
+                self.assertEqual(1 if isinstance(stop.code, str) else stop.code, code)
+        self.assertNotIn('original', out.getvalue())
+        self.assertNotIn('secret value', out.getvalue())
+        self.assertFalse(self.writes)
+        return out.getvalue()
+
+    def test_check_sync(self):
+        self.publish()
+        out = self.check_sync(2, 'staging')
+        self.assertIn('✖ demo-staging (last changed in Git: ', out)
+        self.assertIn('Different values: A\n', out)
+        self.assertIn('Only in Git: C\n', out)
+        self.assertIn('Only in Portainer: B\n', out)
+        self.assertIn('Only in Portainer, and unused: D\n', out)
+        self.assertIn('scripts/csk portainer plan staging demo-staging\n', out)
+
+        # Only what applies is explained.
+        self.stack['Env'] = [dict(name=k, value=v) for k, v in dict(A='secret value', C='x=y', D='original').items()]
+        out = self.check_sync(2, 'staging', 'demo')
+        self.assertNotIn('portainer plan', out)
+        self.assertNotIn('decide which side', out)
+        self.assertIn('remove the variable', out)
+
+        # An empty value is the same as none.
+        self.stack['Env'][2]['value'] = ''
+        self.assertIn('✓ demo-staging\n', self.check_sync(0, 'staging'))
+
+    def test_check_sync_goes_on_when_a_stack_cannot_be_compared(self):
+        self.publish()
+        out = self.check_sync(1)
+        self.assertIn('✖ demo: secrets/production/demo.enc.env is missing', out)
+        self.assertIn('Different values: A\n', out)
+        self.stack['Name'] = 'other'
+        self.assertIn('found 0', self.check_sync(1, 'staging'))
+
+    def test_check_sync_warns_about_an_old_checkout(self):
+        self.publish()
+        self.git('init', '-q', '--bare', 'remote.git')
+        self.git('remote', 'add', 'origin', str(self.root / 'remote.git'))
+        self.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+        self.check_sync(2, 'staging')
+        self.assertEqual(self.err.getvalue(), '')
+        self.env.write_text('A=changed\n')
+        self.publish()
+        self.check_sync(2, 'staging')
+        self.assertIn('may not be the latest main', self.err.getvalue())
 
     def test_stale(self):
         self.publish()

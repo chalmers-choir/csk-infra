@@ -12,7 +12,7 @@ things. A menu follows the app's rules, so prefer it to changing the database di
 | `chalmers-sangkor` | `app` | Check settings, database and content, clear the cache, manage owners |
 | `csk-hub` | `api` | Check the database, Redis, email and push, create the choirs and groups, manage admins |
 | `csk-bookie` | `api` | Check the app and its database |
-| `klokkylen` | `api` | Check the app and its database |
+| `klokkylen` | `api` | Check the app, its database and storage, and find missing receipt images |
 | `utantill` | `app` | Check the app, its database and storage, and find lost archives |
 
 `bun cli.ts --help` lists the same commands for use in scripts.

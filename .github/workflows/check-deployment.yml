@@ -13,7 +13,7 @@ on:
         required: true
       app:
         type: choice
-        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor]
+        options: [csk-hub, csk-bookie, klokkylen, utantill, chalmers-sangkor, csk-ops]
         required: true
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
     outputs:
       stacks: ${{ steps.changed.outputs.stacks }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -68,7 +68,7 @@ jobs:
       matrix:
         stack: ${{ fromJSON(needs.stacks.outputs.stacks) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
@@ -127,7 +127,10 @@ jobs:
           gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body-file comment.md
 
       - name: Deploy the same release to dev
-        if: github.event_name == 'push' && matrix.stack.environment == 'production'
+        # Hotfixes leave dev alone.
+        if: >-
+          github.event_name == 'push' && matrix.stack.environment == 'production' &&
+          !contains(github.event.head_commit.message, 'CSK-Hotfix: true')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
