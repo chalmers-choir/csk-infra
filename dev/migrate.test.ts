@@ -209,19 +209,26 @@ test("deletes nothing outside dev, or without dev's storage", async () => {
   expect(await songs()).toEqual(["real"]);
 });
 
-test("refreshes browser grants after migrations or resets without enabling login", async () => {
+test("database browser default grants cover tables recreated by a DEV reset", async () => {
   await admin.unsafe("drop role if exists csk_browser_dev; create role csk_browser_dev nologin");
   try {
-    await query(`create table drizzle.browser_refresh (role text);
-      create function drizzle.refresh_browser_grants(role text) returns void language sql as
-      'insert into drizzle.browser_refresh values ($1)'`);
+    await query(`alter default privileges grant usage on schemas to csk_browser_dev;
+      alter default privileges grant select, insert, update, delete on tables to csk_browser_dev;
+      alter default privileges grant usage, select, update on sequences to csk_browser_dev`);
+    const hasAccess = () => query("select has_table_privilege('csk_browser_dev', 'public.songs', 'delete')");
     expect(await deploy()).toBe(true);
-    expect(await query("select role from drizzle.browser_refresh")).toEqual([""]);
-    expect(await query("select rolcanlogin from pg_roles where rolname = 'csk_browser_dev'")).toEqual([false]);
-    await admin.unsafe("alter role csk_browser_dev login");
+    expect(await hasAccess()).toEqual([true]);
     expect(await deploy({ RESET_REQUEST: "browser-test" })).toBe(true);
-    expect(await query("select role from drizzle.browser_refresh order by role")).toEqual(["", "csk_browser_dev"]);
+    expect(await hasAccess()).toEqual([true]);
+    expect(await query("select has_schema_privilege('csk_browser_dev', 'drizzle', 'usage')")).toEqual([false]);
+    expect(await query("select rolcanlogin from pg_roles where rolname = 'csk_browser_dev'")).toEqual([false]);
   } finally {
+    await query(`alter default privileges revoke all on schemas from csk_browser_dev;
+      alter default privileges revoke all on tables from csk_browser_dev;
+      alter default privileges revoke all on sequences from csk_browser_dev;
+      revoke all on schema public, drizzle from csk_browser_dev;
+      revoke all on all tables in schema public, drizzle from csk_browser_dev;
+      revoke all on all sequences in schema public, drizzle from csk_browser_dev`);
     await admin.unsafe("drop role if exists csk_browser_dev");
   }
 });

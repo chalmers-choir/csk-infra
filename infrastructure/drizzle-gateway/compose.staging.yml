@@ -9,6 +9,7 @@ services:
       DATABASE_URL_DEV_HUB: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_hub
       DATABASE_URL_DEV_BOOKIE: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_bookie
       DATABASE_URL_DEV_KLOKKYLEN: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_klokkylen
+      DATABASE_URL_DEV_UTANTILL: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_utantill
       DATABASE_URL_DEV_WEBSITE: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_sangkor
     networks:
       - dev_database

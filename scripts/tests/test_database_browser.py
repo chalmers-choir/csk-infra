@@ -19,16 +19,16 @@ POSTGRES = ROOT / 'infrastructure/postgres/compose.yml'
 GATEWAY = ROOT / 'infrastructure/drizzle-gateway/compose.yml'
 PASSWORD = 'a' * 32
 DATABASES = ('csk_hub', 'csk_bookie', 'csk_klokkylen', 'csk_utantill', 'csk_sangkor')
-READ = {
-    'csk_hub': ('public."group"', 'public.choir', 'public.section', 'public.absence_reason'),
-    'csk_bookie': ('public.events', 'public.performances', 'public.venues'),
-    'csk_klokkylen': ('klokkylen.products', 'klokkylen.product_tags', 'klokkylen.product_barcodes', 'klokkylen.tags'),
-    'csk_sangkor': ('public.bookie_feed_snapshot',),
+APP_TABLES = {
+    'csk_hub': ('public."group"', 'public.message', 'public.auth_session'),
+    'csk_bookie': ('public.events', 'public.bookings', 'public.tickets'),
+    'csk_klokkylen': ('klokkylen.products', 'klokkylen.product_tags', 'klokkylen.tags'),
+    'csk_utantill': ('public.songs', 'public.takes', 'public.comments'),
+    'csk_sangkor': ('public.bookie_feed_snapshot', 'public.publication_unit'),
 }
-EDIT = {'public.venues', 'klokkylen.tags'}
-PRIVATE = ('public.auth_session', 'public.auth_login', 'public.auth_logout', 'public.storage_file',
-           'public.message', 'public.bookings', 'public.tickets', 'public.takes', 'public.songs',
-           'public.new_sensitive_table', 'drizzle.__drizzle_migrations')
+COMMON_TABLES = ('public.auth_login', 'public.auth_logout', 'public.storage_file')
+BROWSER_ROLES = {'csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev'}
+
 
 
 def docker(*args, check=True, **kwargs):
@@ -54,7 +54,7 @@ class DatabaseGrants(unittest.TestCase):
             self.fail('Disposable PostgreSQL did not start')
 
         def psql(db, role, query, allowed=True):
-            result = docker('exec', '-e', f'PGPASSWORD={PASSWORD}', name, 'psql', '-X', '-h', '127.0.0.1',
+            result = docker('exec', '-e', f'PGPASSWORD={PASSWORD}', name, 'psql', '-X', '-At', '-h', '127.0.0.1',
                             '-U', role, '-d', db, '-v', 'ON_ERROR_STOP=1', '-c', query, check=False)
             self.assertEqual(result.returncode == 0, allowed, result.stderr or query)
             return result
@@ -70,56 +70,88 @@ class DatabaseGrants(unittest.TestCase):
                    '-e', f'BROWSER_DATABASE_NETWORK={network}', name, 'sh', '-s', input=provision)
 
         configure('false', 'csk-database')
-        for db in DATABASES:
+        for db, tables in APP_TABLES.items():
             if db == 'csk_klokkylen':
                 psql(db, db, 'CREATE SCHEMA klokkylen')
-            for table in (*READ.get(db, ()), *PRIVATE):
-                psql(db, db, f'CREATE TABLE {table} (value text); INSERT INTO {table} VALUES (\'synthetic\')')
+            for table in (*tables, *COMMON_TABLES, 'drizzle.__drizzle_migrations'):
+                psql(db, db, f"CREATE TABLE {table} (value text); INSERT INTO {table} VALUES ('synthetic')")
+            psql(db, db, 'CREATE SEQUENCE public.app_sequence')
+        # The former routine exists on installed databases. Verify provision removes it.
+        psql('csk_hub', 'csk_hub',
+             "CREATE FUNCTION drizzle.refresh_browser_grants(text) RETURNS void LANGUAGE plpgsql AS 'BEGIN END;'")
 
         for network, role in [('csk-staging-database', 'csk_browser_staging'),
                               ('csk-dev-database', 'csk_browser_dev'),
                               ('csk-database', 'csk_browser_readonly')]:
             configure('true', network)
-            for db, tables in READ.items():
-                for table in tables:
+            can_edit = role != 'csk_browser_readonly'
+            self.assertEqual(psql('csk_hub', 'csk_hub',
+                                  "SELECT to_regprocedure('drizzle.refresh_browser_grants(text)') IS NULL").stdout.strip(), 't')
+            for db, tables in APP_TABLES.items():
+                for table in (*tables, *COMMON_TABLES):
                     psql(db, role, f'SELECT * FROM {table}')
-                    can_edit = role != 'csk_browser_readonly' and table in EDIT
                     psql(db, role, f"SET default_transaction_read_only=off; INSERT INTO {table} VALUES ('test')", can_edit)
                     psql(db, role, f"SET default_transaction_read_only=off; UPDATE {table} SET value='test'", can_edit)
-                    psql(db, role, f'SET default_transaction_read_only=off; DELETE FROM {table}', False)
-                for table in PRIVATE:
-                    psql(db, role, f'SELECT * FROM {table}', False)
+                    psql(db, role, f'SET default_transaction_read_only=off; DELETE FROM {table}', can_edit)
+                    acl = psql(db, db, f"SELECT has_table_privilege('{role}', '{table}', 'DELETE')").stdout.strip()
+                    self.assertEqual(acl, 't' if can_edit else 'f')
+                psql(db, role, 'SELECT * FROM drizzle.__drizzle_migrations', False)
+                psql(db, role, "SET default_transaction_read_only=off; SELECT nextval('public.app_sequence')", can_edit)
+                psql(db, role, "SET default_transaction_read_only=off; SELECT setval('public.app_sequence', 3)", can_edit)
                 psql(db, role, 'SET default_transaction_read_only=off; CREATE TABLE public.other (id int)', False)
-            psql('csk_utantill', role, 'SELECT 1', False)
-            for other in {'csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev'} - {role}:
-                psql('csk_hub', other, 'SELECT 1', False)
-            psql('csk_hub', 'csk_hub', 'CREATE TABLE IF NOT EXISTS public.future (id int)')
-            psql('csk_hub', role, 'SELECT * FROM public.future', False)
-            configure('true', network)
-            psql('csk_hub', role, 'SELECT * FROM public.future', False)
+                psql(db, role, 'SET default_transaction_read_only=off; CREATE SCHEMA forbidden', False)
+                psql(db, role, f'SET ROLE {db}', False)
+                psql(db, role, f'SET default_transaction_read_only=off; TRUNCATE {tables[0]}', False)
+                for other in BROWSER_ROLES - {role}:
+                    psql(db, other, 'SELECT 1', False)
+                    self.assertEqual(psql(db, db, f"SELECT has_table_privilege('{other}', '{tables[0]}', 'SELECT')").stdout.strip(), 'f')
+
+            # New tables, schemas and sequences inherit the correct grants without provisioning.
+            suffix = role.removeprefix('csk_browser_')
+            psql('csk_utantill', 'csk_utantill',
+                 f"CREATE SCHEMA future_{suffix}; CREATE TABLE future_{suffix}.songs (value text); "
+                 f"CREATE SEQUENCE future_{suffix}.song_id")
+            psql('csk_utantill', role, f'SELECT * FROM future_{suffix}.songs')
+            psql('csk_utantill', role,
+                 f"SET default_transaction_read_only=off; INSERT INTO future_{suffix}.songs VALUES ('test')", can_edit)
+            psql('csk_utantill', role,
+                 f"SET default_transaction_read_only=off; SELECT nextval('future_{suffix}.song_id')", can_edit)
+
             if role == 'csk_browser_dev':
                 psql('csk_bookie', 'csk_bookie',
                      "DROP SCHEMA public CASCADE; CREATE SCHEMA public; "
-                     "CREATE TABLE public.venues (value text); CREATE TABLE public.events (value text); "
-                     "CREATE TABLE public.performances (value text); "
-                     "CREATE TABLE public.auth_session (value text); "
-                     "SELECT drizzle.refresh_browser_grants('csk_browser_dev')")
-                psql('csk_bookie', role, "INSERT INTO public.venues VALUES ('synthetic')")
-                psql('csk_bookie', role, 'SELECT * FROM public.auth_session', False)
-                psql('csk_bookie', role, "SELECT drizzle.refresh_browser_grants('csk_browser_dev')", False)
+                     "DROP TABLE drizzle.__drizzle_migrations; "
+                     "CREATE TABLE drizzle.__drizzle_migrations (value text); "
+                     "CREATE TABLE public.events (value text); "
+                     "CREATE TABLE public.bookings (value text); "
+                     "CREATE TABLE public.tickets (value text); "
+                     "CREATE TABLE public.auth_login (value text); "
+                     "CREATE TABLE public.auth_logout (value text); "
+                     "CREATE TABLE public.storage_file (value text); "
+                     "CREATE SEQUENCE public.app_sequence")
+                psql('csk_bookie', role, "INSERT INTO public.bookings VALUES ('synthetic')")
+                psql('csk_bookie', role, 'SELECT * FROM drizzle.__drizzle_migrations', False)
                 configure('false', network)
-                psql('csk_bookie', 'csk_bookie', "SELECT drizzle.refresh_browser_grants('')")
                 psql('csk_bookie', role, 'SELECT 1', False)
-                # Restore the synthetic private tables for the next tier.
-                for table in PRIVATE:
-                    if table.startswith('public.') and table != 'public.auth_session':
-                        psql('csk_bookie', 'csk_bookie', f'CREATE TABLE {table} (value text)')
+                psql('csk_bookie', 'csk_bookie', 'CREATE TABLE public.disabled_future (id int)')
+                self.assertEqual(psql('csk_bookie', 'csk_bookie',
+                                      f"SELECT has_table_privilege('{role}', 'public.disabled_future', 'SELECT')").stdout.strip(), 'f')
 
         configure('false', 'csk-database')
-        for role in ('csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev'):
+        for role in BROWSER_ROLES:
             psql('csk_hub', role, 'SELECT 1', False)
-        # The existing runtime role must still read the application's normal tables.
+            self.assertEqual(psql('csk_hub', 'csk_hub',
+                                  f"SELECT has_table_privilege('{role}', 'public.message', 'SELECT')").stdout.strip(), 'f')
+        # The existing runtime role must still read and edit ordinary application tables.
         psql('csk_bookie', 'csk_bookie_app', 'SELECT * FROM public.events')
+        psql('csk_bookie', 'csk_bookie_app', "INSERT INTO public.events VALUES ('synthetic')")
+        # Provision has not explicitly granted the roles access to system databases.
+        self.assertEqual(psql('postgres', 'postgres',
+                             "SELECT count(*) FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a "
+                             "JOIN pg_roles r ON r.oid = a.grantee "
+                             "WHERE d.datname IN ('postgres', 'template0', 'template1') "
+                             "AND r.rolname IN ('csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev')").stdout.strip(), '0')
+
 
 
 class NonProductionNetwork(unittest.TestCase):

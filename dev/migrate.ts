@@ -92,14 +92,4 @@ if (missing) {
 } else if (!run("db:migrate")) {
   await startOver("The migrations failed on the existing data");
 }
-// The browser's explicit table grants are lost when the reset recreates schemas. The
-// database owner refreshes them using the same allowlist as provision, only if the DEV
-// role was deliberately enabled there. Older installations without this routine still work.
-const [{ grantFunction, browserEnabled }] = await sql`
-  SELECT to_regprocedure('drizzle.refresh_browser_grants(text)') IS NOT NULL AS "grantFunction",
-    EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'csk_browser_dev' AND rolcanlogin) AS "browserEnabled"
-`;
-if (grantFunction) {
-  await sql`SELECT drizzle.refresh_browser_grants(${browserEnabled ? "csk_browser_dev" : ""})`;
-}
 await sql.close();

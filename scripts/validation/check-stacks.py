@@ -63,15 +63,16 @@ def gateway_problem():
     def connections(service):
         return {key: val for key, val in service['environment'].items() if key.startswith('DATABASE_URL_')}
     live, nonprod = connections(prod), connections(test)
-    if not live or not nonprod:
-        return 'Gateway connections missing'
+    apps = {'HUB', 'BOOKIE', 'KLOKKYLEN', 'UTANTILL', 'WEBSITE'}
+    if set(live) != {f'DATABASE_URL_PRODUCTION_{app}' for app in apps} or not nonprod:
+        return 'Gateway application connections missing'
     if not all(key.startswith('DATABASE_URL_PRODUCTION_') and '@csk-postgres.csk-database:5432/' in val
                and val.startswith('postgres://csk_browser_readonly:') for key, val in live.items()):
         return 'unsafe production Gateway connection'
     for label, role, network in [('STAGING', 'csk_browser_staging', 'csk-staging-database'),
                                   ('DEV', 'csk_browser_dev', 'csk-dev-database')]:
         group = {key: val for key, val in nonprod.items() if key.startswith(f'DATABASE_URL_{label}_')}
-        if len(group) != len(live) or not all(val.startswith(f'postgres://{role}:')
+        if set(group) != {f'DATABASE_URL_{label}_{app}' for app in apps} or not all(val.startswith(f'postgres://{role}:')
                                               and f'@csk-postgres.{network}:5432/' in val for val in group.values()):
             return f'unsafe or missing {label} Gateway connection'
     if len(nonprod) != 2 * len(live):
