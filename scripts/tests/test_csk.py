@@ -54,7 +54,7 @@ class TestOpsServiceClient(unittest.TestCase):
                 update(self.file, target, client_id, secret)
             self.assertEqual(self.file.read_bytes(), before)
 
-    def test_wizard_routes_dev_to_staging_and_declines_replacement(self):
+    def wizard(self):
         root = self.file.parent
         scripts = root / 'scripts'
         setup = scripts / 'setup'
@@ -72,10 +72,19 @@ class TestOpsServiceClient(unittest.TestCase):
             stub = bin_dir / name
             stub.write_text('#!/bin/sh\nexit 0\n')
             stub.chmod(0o700)
-        command = ['bash', str(setup / 'wizard-ops-service-client.sh'), '--dev']
+        production = secrets / 'csk-ops.env'
+        production.write_text(self.base + 'DIAGNOSTICS_CLIENTS=\n')
         environment = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH']}
-        result = subprocess.run(command, input='\nfixture-id\nfixture-secret\n', env=environment,
-                                capture_output=True, text=True)
+
+        def run(target, user_input):
+            command = ['bash', str(setup / 'wizard-ops-service-client.sh'), target]
+            return subprocess.run(command, input=user_input, env=environment, capture_output=True, text=True)
+
+        return run, file, production
+
+    def test_wizard_routes_dev_to_staging_and_reuses_client(self):
+        run, file, _ = self.wizard()
+        result = run('--dev', '\nfixture-id\nfixture-secret\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('fixture-secret', result.stdout + result.stderr)
         self.assertIn('dev-portal.chalmerssangkor.se/admin/oidc-clients', result.stdout)
@@ -83,9 +92,54 @@ class TestOpsServiceClient(unittest.TestCase):
         self.assertEqual(self.helper['settings'](file, 'development')[1],
                          {'development': {'clientId': 'fixture-id', 'clientSecret': 'fixture-secret'}})
         before = file.read_bytes()
-        result = subprocess.run(command, input='\nn\n', env=environment, capture_output=True, text=True)
+        result = run('--dev', '\nn\n\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(file.read_bytes(), before)
+        self.assertIn('Edit the existing Ops service client', result.stdout)
+        self.assertIn('No local settings changed', result.stdout)
+        self.assertNotIn('Client secret:', result.stdout)
+        self.assertNotIn('fixture-id', result.stdout + result.stderr)
+        self.assertNotIn('fixture-secret', result.stdout + result.stderr)
+
+    def test_wizard_registers_exact_resource_audiences_and_scopes_for_each_target(self):
+        run, staging, production = self.wizard()
+        for flag, target, prefix, website, file in [
+            ('--dev', 'development', 'dev-', 'dev.', staging),
+            ('--staging', 'staging', 'staging-', 'staging.', staging),
+            ('--production', 'production', '', '', production),
+        ]:
+            with self.subTest(target=target):
+                result = run(flag, f'\n{target}-id\n{target}-secret\n')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for host, app in [
+                    ('portal', 'csk-hub'),
+                    ('bookie', 'csk-bookie'),
+                    ('klokkylen', 'klokkylen'),
+                    ('utantill', 'utantill'),
+                ]:
+                    self.assertIn(f'https://{prefix}{host}.chalmerssangkor.se — api:{app}.diagnostics.read',
+                                  result.stdout)
+                self.assertIn(f'https://{website}chalmerssangkor.se — api:chalmers-sangkor.diagnostics.read',
+                              result.stdout)
+                self.assertIn('without removing other scopes', result.stdout)
+                self.assertNotIn(f'{target}-secret', result.stdout + result.stderr)
+                self.assertEqual(self.helper['settings'](file, target)[1][target],
+                                 {'clientId': f'{target}-id', 'clientSecret': f'{target}-secret'})
+        self.assertEqual(set(self.helper['settings'](staging, 'staging')[1]), {'development', 'staging'})
+        self.assertEqual(set(self.helper['settings'](production, 'production')[1]), {'production'})
+
+    def test_wizard_replaces_only_selected_target_when_confirmed(self):
+        run, staging, _ = self.wizard()
+        update = self.helper['update']
+        update(staging, 'development', 'dev-id', 'dev-secret')
+        update(staging, 'staging', 'staging-id', 'staging-secret')
+        result = run('--staging', '\ny\nnew-id\nnew-secret\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('new-secret', result.stdout + result.stderr)
+        self.assertEqual(self.helper['settings'](staging, 'staging')[1], {
+            'development': {'clientId': 'dev-id', 'clientSecret': 'dev-secret'},
+            'staging': {'clientId': 'new-id', 'clientSecret': 'new-secret'},
+        })
 
     def test_refuses_invalid_json_without_echoing_secret(self):
         self.file.write_text(self.base + 'DIAGNOSTICS_CLIENTS={broken-secret\n')

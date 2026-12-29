@@ -157,11 +157,14 @@ sign in, and a GitHub account outside `chalmers-choir/webmasters-active` is deni
 
 ### CSK Ops read diagnostics
 
-The optional Klokkylen pilot adds operator-only, read-only diagnostics without replacing Hub login,
-GitHub operator login, public health or Loki/Grafana. Leave Ops credentials empty until ready.
+GitHub operators can read feature health and supported storage diagnostics directly from applications.
+This is separate from human sign-in, public health and Loki/Grafana. Ops uses one dedicated service
+client per target Hub, with a separate read scope for each application's API. No receiver-side client
+ID or additional credential is needed.
 
-1. Deploy and verify Hub's API resource registry in the target environment and the Klokkylen receiver.
-   Restore the Ops settings (`scripts/csk secrets decrypt staging` or `production`), then run:
+1. Deploy and verify the target Hub's API resource registry and the diagnostics receivers you want to
+   enable. Restore the Ops settings with `scripts/csk secrets decrypt staging` or `production`, then
+   choose one target:
 
    ```bash
    scripts/setup/wizard-ops-service-client.sh --staging
@@ -169,29 +172,43 @@ GitHub operator login, public health or Loki/Grafana. Leave Ops credentials empt
    scripts/setup/wizard-ops-service-client.sh --production
    ```
 
-   Choose one target per run; DEV credentials belong to staging Ops, not a DEV Ops stack. The wizard
-   guides you through the target Hub's **Admin → Clients** to register the exact Klokkylen origin and
-   `api:klokkylen.diagnostics.read` scope, then a separate service-only client with only that grant.
-   The receiver verifies the existing Hub issuer, exact audience, signed machine identity and scope;
-   it needs no extra credential or enable flag.
-2. The wizard saves only that target's entry in `DIAGNOSTICS_CLIENTS` in the restored Ops settings.
-   Keep the whole JSON map secret; never reuse login credentials or another target's credentials.
-   Staging Ops must never contain a production entry. Existing entries are kept unless you explicitly
-   confirm replacing the selected target.
-3. Encrypt, review and merge the settings-only changes. Pull main, then plan the matching Ops stack
+   Start with staging. DEV credentials belong to staging Ops, not a DEV Ops stack. The wizard lists
+   each application's exact [public origin](architecture.md#environments) and diagnostics scope.
+   In the target Hub's **Admin → Clients**, register the resources for the deployed receivers or add
+   the scope to an existing resource without removing its other scopes. Grant the corresponding
+   machine scopes to the same service-only Ops client. Do not grant user sign-in, redirects,
+   delegated or write permissions.
+2. If the target already has a service client, edit its existing grants in Hub. There is no need to
+   rotate the credentials, change encrypted settings or restart Ops to add a scope; existing tokens
+   may need to expire. The wizard defaults to retaining credentials. Choose replacement only if
+   the client was lost, reset or revoked, or its secret needs rotating.
+3. For a new or replacement client, the wizard saves only that target's entry in
+   `DIAGNOSTICS_CLIENTS` in the restored Ops settings. Keep the whole JSON map secret and never reuse
+   login credentials or another target's credentials. Staging Ops must never contain a production
+   entry. Review, encrypt and merge the settings change. Pull main, then plan the matching stack
    with `scripts/csk portainer plan staging csk-ops-staging` or
-   `scripts/csk portainer plan production csk-ops`. Apply only the reviewed digest using the normal
-   settings procedure. Test staging before enabling production.
-4. Verify a GitHub operator sees direct Klokkylen feature-health and storage counts; inventory runs
-   only when explicitly requested. Confirm a Hub viewer has no technical diagnostics, omitted
-   target credentials show unconfigured, and public health and Grafana are unchanged.
+   `scripts/csk portainer plan production csk-ops`. Review the plan before applying its digest,
+   using the [normal settings procedure](environment.md#change-a-value).
+4. Sign in to staging Ops with GitHub. Verify direct feature health is current for each enabled
+   receiver and that supported storage diagnostics show counts; bucket inventory runs only when
+   explicitly requested. Check that absent grants or unavailable receivers fall back visibly to
+   legacy feature health without claiming a direct success. Verify Hub viewers cannot see private
+   diagnostics and that public health, Grafana and existing independent alerts still work. Test
+   staging before enabling production.
 
-To roll back, revoke the affected service client's read grant in its own Hub, remove that entry from
-the encrypted Ops JSON, then apply the reviewed Ops stack plan. Empty values do not clear Portainer
-automatically: also remove the variable there if clearing it entirely, as described in
-[Change a setting](environment.md#change-a-value). Keep existing login clients and cookie secrets
-unchanged. A DEV reset can rebuild demo-client registrations; recheck its machine grant before
-expecting diagnostics to resume.
+Use one feature-health view in Ops with its source clearly identified. Keep the existing feature-check
+logs and alerts until their direct replacements have equivalent coverage, including the domain-wait
+classifications for Bookie and the website. Only then remove redundant feature-health schedulers;
+keep unrelated jobs and independent availability alerts.
+
+To disable diagnostics for one app, revoke just that application's read scope from the Ops service
+client in the target Hub; other grants and credentials stay. To retire diagnostics for a whole target, revoke the
+affected service client, remove its entry from the encrypted Ops JSON and apply the reviewed Ops
+stack plan. Previously issued short-lived tokens may remain valid until expiry. Empty values do not
+clear Portainer automatically: also remove the variable there if clearing it entirely, as described
+in [Change a setting](environment.md#change-a-value). Keep existing login clients and cookie secrets
+unchanged. A DEV reset can remove manually registered service resources and clients; rerun the
+wizard with `--dev` and replace only those credentials if the old client no longer exists.
 
 ### `CSK_INFRA_TOKEN`
 
