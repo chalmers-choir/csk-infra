@@ -41,6 +41,44 @@ def invalid(files, variables):
     return (result.stdout + result.stderr).strip() or 'invalid' if result.returncode else ''
 
 
+def gateway_problem():
+    base = 'infrastructure/drizzle-gateway/compose.yml'
+    overlay = 'infrastructure/drizzle-gateway/compose.staging.yml'
+    variables = placeholders('infrastructure/drizzle-gateway')
+    production = {**variables, 'DATABASE_NETWORK': 'csk-database',
+                  'GATEWAY_DATABASE_LABEL': 'PRODUCTION', 'GATEWAY_DATABASE_ROLE': 'csk_browser_readonly'}
+    staging = {**variables, 'DATABASE_NETWORK': 'csk-staging-database',
+               'GATEWAY_DATABASE_LABEL': 'STAGING', 'GATEWAY_DATABASE_ROLE': 'csk_browser_staging'}
+    if invalid([overlay], staging):
+        return 'staging Gateway overlay is not independently valid'
+    prod_result = compose([base], production, '--format', 'json')
+    test_result = compose([base, overlay], staging, '--format', 'json')
+    if prod_result.returncode or test_result.returncode:
+        return 'unable to render both Gateway stacks'
+    prod, test = (json.loads(result.stdout)['services']['gateway'] for result in (prod_result, test_result))
+    if prod['image'] != test['image']:
+        return 'staging uses a different Gateway image'
+    if set(prod['networks']) != {'gateway', 'database'} or set(test['networks']) != {'gateway', 'database', 'dev_database'}:
+        return 'Gateway network isolation changed'
+    def connections(service):
+        return {key: val for key, val in service['environment'].items() if key.startswith('DATABASE_URL_')}
+    live, nonprod = connections(prod), connections(test)
+    if not live or not nonprod:
+        return 'Gateway connections missing'
+    if not all(key.startswith('DATABASE_URL_PRODUCTION_') and '@csk-postgres.csk-database:5432/' in val
+               and val.startswith('postgres://csk_browser_readonly:') for key, val in live.items()):
+        return 'unsafe production Gateway connection'
+    for label, role, network in [('STAGING', 'csk_browser_staging', 'csk-staging-database'),
+                                  ('DEV', 'csk_browser_dev', 'csk-dev-database')]:
+        group = {key: val for key, val in nonprod.items() if key.startswith(f'DATABASE_URL_{label}_')}
+        if len(group) != len(live) or not all(val.startswith(f'postgres://{role}:')
+                                              and f'@csk-postgres.{network}:5432/' in val for val in group.values()):
+            return f'unsafe or missing {label} Gateway connection'
+    if len(nonprod) != 2 * len(live):
+        return 'unexpected non-production Gateway connection'
+    return ''
+
+
 def endpoint_problem(file, variables):
     without = {key: value for key, value in variables.items() if key != 'S3_ENDPOINT'}
     if compose([file], without).returncode == 0:
@@ -214,6 +252,7 @@ def checks():
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
         folder = f'infrastructure/{path.parent.name}'
         yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
+    yield 'Database browser isolates production and non-production', gateway_problem()
     # Once DEV storage is Git-managed, Portainer also validates the overlay alone.
     base, overlay = 'infrastructure/storage/compose.yml', 'dev/storage/compose.yml'
     variables = placeholders('infrastructure/storage')

@@ -65,7 +65,7 @@ def parse_env(text, filename):
 # One of each of these serves several environments, so staging and dev have none of their own.
 PRODUCTION_ONLY = {'observability', 'mailpit'}
 # CSK Ops shows dev too, from production and staging.
-NOT_ON_DEV = {'csk-ops'}
+NOT_ON_DEV = {'csk-ops', 'drizzle-gateway'}
 
 
 def templates(environment, revision=None):
@@ -384,6 +384,8 @@ def stack_git_layout(environment, template):
     extras = [f'{environment}/{template.name}/compose.yml'] if application else []
     if dev and template == Path('infrastructure/storage'):
         extras = ['dev/storage/compose.yml']
+    if environment == 'staging' and template == Path('infrastructure/drizzle-gateway'):
+        extras = ['infrastructure/drizzle-gateway/compose.staging.yml']
     return branch, f'{template}/compose.yml', extras
 
 

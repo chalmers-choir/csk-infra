@@ -208,3 +208,20 @@ test("deletes nothing outside dev, or without dev's storage", async () => {
   expect(await deploy({ S3_ENDPOINT: "http://csk-dev-garage.invalid:3900" })).toBe(false);
   expect(await songs()).toEqual(["real"]);
 });
+
+test("refreshes browser grants after migrations or resets without enabling login", async () => {
+  await admin.unsafe("drop role if exists csk_browser_dev; create role csk_browser_dev nologin");
+  try {
+    await query(`create table drizzle.browser_refresh (role text);
+      create function drizzle.refresh_browser_grants(role text) returns void language sql as
+      'insert into drizzle.browser_refresh values ($1)'`);
+    expect(await deploy()).toBe(true);
+    expect(await query("select role from drizzle.browser_refresh")).toEqual([""]);
+    expect(await query("select rolcanlogin from pg_roles where rolname = 'csk_browser_dev'")).toEqual([false]);
+    await admin.unsafe("alter role csk_browser_dev login");
+    expect(await deploy({ RESET_REQUEST: "browser-test" })).toBe(true);
+    expect(await query("select role from drizzle.browser_refresh order by role")).toEqual(["", "csk_browser_dev"]);
+  } finally {
+    await admin.unsafe("drop role if exists csk_browser_dev");
+  }
+});

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 csk = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk')))
 CANCELLED = 10
 # The variable with the public address, for the shared stacks that don't call it S3_HOST.
-HOST_KEYS = {'observability': 'GRAFANA_HOST', 'mailpit': 'MAILPIT_HOST'}
+HOST_KEYS = {'observability': 'GRAFANA_HOST', 'mailpit': 'MAILPIT_HOST', 'drizzle-gateway': 'GATEWAY_HOST'}
 
 
 def check(_):
@@ -59,10 +59,21 @@ def create(args):
     additional = []
     if template.relative_to(csk.ROOT).parts[0] == 'base':
         additional.append(csk.ROOT / environment / template.parent.name / 'compose.yml')
+    if environment == 'staging' and template.parent.name == 'drizzle-gateway':
+        additional.append(template.parent / 'compose.staging.yml')
     if host:
-        key = 'PUBLIC_HOST' if additional else HOST_KEYS.get(name, 'S3_HOST')
+        key = 'PUBLIC_HOST' if template.relative_to(csk.ROOT).parts[0] == 'base' else HOST_KEYS.get(template.parent.name, 'S3_HOST')
         csk.check(values.get(key) == host, f'{key} does not match {host}. Review DNS and stack settings.')
         print(f'Public hostname: {host}')
+    if template.parent.name == 'drizzle-gateway':
+        expected = {
+            'production': ('csk-database', 'csk_browser_readonly', 'PRODUCTION'),
+            'staging': ('csk-staging-database', 'csk_browser_staging', 'STAGING'),
+        }[environment]
+        csk.check(tuple(values.get(key) for key in ('DATABASE_NETWORK', 'GATEWAY_DATABASE_ROLE', 'GATEWAY_DATABASE_LABEL')) == expected,
+                  'Unexpected database network, role or label for Gateway.')
+        csk.check(environment == 'staging' or not values.get('DEV_BROWSER_PASSWORD'),
+                  'DEV browser credentials are only permitted in the staging Gateway.')
     required = set()
     for path in [compose, *additional]:
         required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?',
@@ -88,8 +99,12 @@ def create(args):
         'Env': [{'name': key, 'value': value} for key, value in values.items()],
         'AutoUpdate': {'Interval': '5m', 'ForceUpdate': False, 'ForcePullImage': False},
     }
+    if template.parent.name == 'drizzle-gateway':
+        # On-demand: a later Git push must not restart a stopped database page.
+        payload.pop('AutoUpdate')
     print(f'Stack: {name} on endpoint {endpoint_id}')
-    print(f'Repository: {repository} ({branch} at {revision}); GitOps polling: every five minutes')
+    polling = 'every five minutes' if 'AutoUpdate' in payload else 'disabled (on-demand stack)'
+    print(f'Repository: {repository} ({branch} at {revision}); GitOps polling: {polling}')
     print('Compose path:', payload['ComposeFile'])
     for path in payload['AdditionalFiles']:
         print('Additional Compose path:', path)

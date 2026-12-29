@@ -22,6 +22,8 @@ Note owners and expiry dates somewhere private, not here.
 | `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
 | `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
 | `MAILPIT_COOKIE_SECRET` | `mailpit` | Everyone signs in with GitHub again |
+| `BROWSER_PASSWORD` | `drizzle-gateway` and matching `postgres` (DEV copies to `DEV_BROWSER_PASSWORD` in staging Gateway) | The matching database connections cannot work until both stacks are updated |
+| `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Users must enter the new password or sign in again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ### Hub's message key
@@ -75,7 +77,7 @@ in Hub.
 
 ## Infrastructure sign-in with GitHub
 
-Grafana and Mailpit sign-in are independent of CSK Hub. Only members of the
+Grafana, Mailpit and the optional database page sign-in are independent of CSK Hub. Only members of the
 `chalmers-choir/webmasters-active` team may sign in. Manage its membership in GitHub; mere
 organization membership is not enough.
 
@@ -99,6 +101,9 @@ encrypted settings and Portainer using [Change a value](environment.md#change-a-
 then revoke the old secret. For ordinary operator access changes, change team membership.
 
 Mailpit uses its [own GitHub OAuth App](mailpit.md#set-it-up), not Grafana's client secret.
+
+The on-demand [database page](database-browser.md#set-it-up) uses its own GitHub OAuth App per
+stack (production or combined staging/DEV) and the same required team. Test staging before setting up production.
 
 ## From outside
 

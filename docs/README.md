@@ -16,6 +16,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
   [traffic and errors](observability.md#dashboards) in Grafana, or [search the logs](observability.md#search)
 - [Choose who gets an email when something breaks](observability.md#add-or-remove-someone)
 - [Read test emails in Mailpit](mailpit.md)
+- [Look into a database](database-browser.md)
 - [Check or repair an app from its console](maintenance.md)
 - [Give someone access, or remove it](secrets-cli.md#add-or-remove-a-maintainer)
 

@@ -38,6 +38,7 @@ secrets. Staging and dev never hold copies of production's data.
 | CSK Ops | `ops` | `staging-ops` | none |
 | File storage | `s3` | `staging-s3` | `dev-s3` |
 | Logs | `grafana`, for every environment | | |
+| Database page (on demand) | `db` | `staging-db`, shared with dev | `staging-db` |
 | Test emails | | `mailpit`, for staging and dev | |
 
 The names are under `chalmerssangkor.se`. In DNS they point to `portainer.chs.se`.

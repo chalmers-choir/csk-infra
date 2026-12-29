@@ -5,6 +5,9 @@ import sys
 def select(paths):
     suites = set()
     for path in paths:
+        if path.startswith(('infrastructure/drizzle-gateway/', 'infrastructure/postgres/',
+                            'scripts/tests/test_database_browser.py')):
+            suites.add('database_browser')
         if path.endswith('.sh'):
             suites.add('shell')
         if path.startswith(('secrets/', '.sops', 'scripts/csk', 'scripts/secrets/',

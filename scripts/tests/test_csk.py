@@ -71,6 +71,16 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(set(cli['templates']('staging')), {'demo-staging', 'csk-ops-staging'})
         self.assertEqual(set(cli['templates']('dev')), {'demo-dev'})
 
+    def test_gateway_is_only_on_staging_and_production(self):
+        (self.root / 'infrastructure/drizzle-gateway').mkdir(parents=True)
+        (self.root / 'infrastructure/drizzle-gateway/stack.env.example').write_text('A=\n')
+        self.assertIn('drizzle-gateway', cli['templates']('production'))
+        self.assertIn('drizzle-gateway-staging', cli['templates']('staging'))
+        self.assertNotIn('drizzle-gateway-dev', cli['templates']('dev'))
+        self.assertEqual(cli['stack_git_layout']('staging', Path('infrastructure/drizzle-gateway'))[2],
+                         ['infrastructure/drizzle-gateway/compose.staging.yml'])
+        self.assertEqual(cli['stack_git_layout']('production', Path('infrastructure/drizzle-gateway'))[2], [])
+
     def configure(self, keys):
         recipients = [subprocess.check_output(['age-keygen', '-y', k], text=True).strip() for k in keys]
         config = json.loads(Path(__file__).resolve().parents[2].joinpath('.sops.yaml').read_text())

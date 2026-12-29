@@ -31,6 +31,9 @@ removes anything.
 
 ## Look inside
 
+The optional [database page](database-browser.md) uses its own restricted roles, never an app or administrator
+account. It is disabled until a maintainer explicitly sets it up.
+
 Open the console of the `postgres` container in Portainer, with `/bin/sh`:
 
 ```bash

@@ -134,6 +134,8 @@ case "$app" in
     if [[ "$environment" == staging ]]; then host="staging-$host"; fi ;;
   observability) host=grafana.chalmerssangkor.se ;;
   mailpit) host=mailpit.chalmerssangkor.se ;;
+  drizzle-gateway) host=db.chalmerssangkor.se
+    if [[ "$environment" == staging ]]; then host="staging-$host"; fi ;;
   *) host=$(scripts/release/check-deployment.py "$environment" "$app" --print-host) ;;
 esac
 
@@ -181,6 +183,10 @@ if [[ "$app" == observability ]]; then
 fi
 if [[ "$app" == mailpit ]]; then
   step "Follow docs/mailpit.md → Set it up to check it."
+  exit 0
+fi
+if [[ "$app" == drizzle-gateway ]]; then
+  step "Follow docs/database-browser.md to verify access, then stop the stack."
   exit 0
 fi
 step "Check that migrate exited with code 0 and the app started."
