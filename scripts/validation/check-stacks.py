@@ -108,6 +108,37 @@ def mailpit_problem(app, tier):
     return '' if all(env.get(key) == value for key, value in expected.items()) else 'unsafe Mailpit settings'
 
 
+def hub_dev_seed_problem():
+    """The DEV reset seed needs validated Hub runtime metadata and the same Message keys."""
+    variables = placeholders('base/csk-hub')
+    base = 'base/csk-hub/compose.yml'
+    origin = 'https://dev-portal.chalmerssangkor.se'
+    variables.update(PUBLIC_HOST='dev-portal.chalmerssangkor.se', DATABASE_NETWORK='csk-dev-database',
+                     S3_ENDPOINT='https://dev-s3.chalmerssangkor.se', BETTER_AUTH_SECRET='fixture-auth-secret',
+                     MESSAGE_ENCRYPTION_KEYS='a' * 64)
+    result = compose([base, 'dev/csk-hub/compose.yml'], variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Hub DEV Compose files'
+    services = json.loads(result.stdout)['services']
+    migrate, api = (services[name]['environment'] for name in ('migrate', 'api'))
+    for name, expected in {'APP_ORIGIN': origin, 'ENVIRONMENT': 'development',
+                           'BETTER_AUTH_SECRET': variables['BETTER_AUTH_SECRET'],
+                           'MESSAGE_ENCRYPTION_KEYS': variables['MESSAGE_ENCRYPTION_KEYS']}.items():
+        if migrate.get(name) != expected or api.get(name) != expected:
+            return f'Hub demo seed and API must share {name}'
+    if migrate.get('S3_ENDPOINT') != 'http://csk-dev-garage:3900':
+        return 'Hub DEV reset must use its private Garage endpoint'
+    # Non-DEV migration jobs must not receive the runtime's additional settings.
+    for tier in ('staging', 'production'):
+        result = compose([base, f'{tier}/csk-hub/compose.yml'], variables, '--format', 'json')
+        if result.returncode:
+            return f'unable to render Hub {tier} Compose files'
+        environment = json.loads(result.stdout)['services']['migrate']['environment']
+        if {'APP_ORIGIN', 'BETTER_AUTH_SECRET', 'MESSAGE_ENCRYPTION_KEYS'} & environment.keys():
+            return f'Hub {tier} migration job received runtime settings'
+    return ''
+
+
 def hub_staging_smtp_problem():
     """Staging Hub must honour its configured SMTP values rather than the Mailpit override."""
     settings = {
@@ -301,6 +332,7 @@ def checks():
                 yield f'{folder} + {pins}', invalid([file, pins], variables)
     for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
         yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
+    yield 'Hub DEV seed receives validated runtime settings', hub_dev_seed_problem()
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
     yield 'Mailpit requires GitHub webmasters-active without bypass', mailpit_oauth_problem()
     yield 'Grafana requires GitHub operator team and retains local login', grafana_github_problem()
