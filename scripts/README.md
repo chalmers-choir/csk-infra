@@ -24,6 +24,7 @@ Safe to run again, and those that change something ask first or show what they w
 | `csk check-sync` | [Compares every stack in Portainer with Git](../docs/environment.md#check-that-git-and-portainer-match), and says how to fix what differs | Nothing |
 | `secrets/generate-secrets.py` | Creates missing passwords and keys, for production, `--staging` or `--dev`. Keeps existing values, and leaves the previous file as `.bak` | `.secrets/` |
 | `setup/wizard-hub-clients.sh` | Guides you through [creating Hub clients](../docs/credentials.md#hub-sign-in-clients) | `.secrets/` |
+| `setup/wizard-ops-service-client.sh` | Guides you through [registering an Ops diagnostics service client](../docs/credentials.md#csk-ops-read-diagnostics) | `.secrets/` |
 | `setup/wizard-infra-token.sh` | Creates or renews [`CSK_INFRA_TOKEN`](../docs/credentials.md#csk_infra_token) | Secrets in the apps' repositories |
 | `setup/wizard-ghcr.sh` | Checks that every image is public, and shows how to publish one | Nothing by itself |
 | `setup/wizard-portainer-stack.sh` | [Creates a stack](../docs/setup.md#4-how-to-create-a-stack), or [sets up dev](../docs/dev.md#set-up-dev) with `--dev-secrets` and `--dev` | Portainer. For dev also Git and GitHub secrets |
