@@ -38,6 +38,11 @@ ENV_EXAMPLES = ['.env.example', 'deploy/.env.example', 'deploy/stack.env.example
 HOTFIX = 'CSK-Hotfix: true'
 IN_ACTIONS = os.environ.get('GITHUB_ACTIONS') == 'true'
 SERVER = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
+MAX_ATTEMPTS = 3
+
+
+class InfrastructureChanged(Exception):
+    """Main advanced while planning a deployment; the whole plan must be rebuilt."""
 
 
 def run(*args, cwd=ROOT, check=True):
@@ -115,13 +120,15 @@ def env_names(repo, tag):
 
 
 class Deployment:
-    def __init__(self, args, work):
+    def __init__(self, args, work, published=None, retrying=False):
         self.app, self.version, self.images = APPS[args.app], args.version, args.images
         self.url, self.migrations, self.dry_run = args.release_url, args.migrations, args.dry_run
         self.continuing = args.continue_staging
         self.sha = args.sha
         self.hotfix = args.hotfix
         self.work = work
+        self.published = published if published is not None else {}
+        self.retrying = retrying
         self.branches = []
         self.reasons = []  # why a person must merge
         self.stable = bool(STABLE.fullmatch(self.version))
@@ -171,13 +178,27 @@ class Deployment:
     def guard(self):
         self.git('fetch', '-q', 'origin', 'main')
         if self.git('rev-parse', 'origin/main') != self.git('rev-parse', 'HEAD^'):
-            raise SystemExit('Infrastructure changed during deployment. Retry against main.')
+            raise InfrastructureChanged('Infrastructure changed during deployment.')
         self.check_freeze()
 
     def commit(self, branch, title):
         self.git('switch', '-q', '-C', branch)
         self.branches.append(branch)
         self.git('commit', '-qam', title, '-m', f'Release: {self.url}' + self.trailer())
+
+    def push_branch(self, branch, new_only=False):
+        """Never replace a branch changed by someone else during a contention retry."""
+        self.guard()
+        ref = f'refs/heads/{branch}'
+        if branch in self.published:
+            expected = self.published[branch]
+        elif new_only or self.retrying:
+            expected = ''
+        else:
+            remote = self.git('ls-remote', '--heads', 'origin', ref)
+            expected = remote.split()[0] if remote else ''
+        self.git('push', '-q', f'--force-with-lease={ref}:{expected}', 'origin', branch)
+        self.published[branch] = self.git('rev-parse', 'HEAD')
 
     def trailer(self):
         """Tells the workflows to leave dev alone, and Check deployment that a staging release is a hotfix."""
@@ -221,8 +242,12 @@ class Deployment:
         self.guard()
         body = f'Release: {self.url}' + ('\n\nCSK-Verify: inline' if self.sha else '') + self.trailer()
         # From the worktree, where the branch is checked out.
-        subprocess.run(['gh', 'pr', 'merge', branch, '-R', self.repo, '--match-head-commit', head, '--squash',
-                        '--delete-branch', '--body', body], cwd=self.work, check=True)
+        result = subprocess.run(['gh', 'pr', 'merge', branch, '-R', self.repo, '--match-head-commit', head,
+                                 '--squash', '--delete-branch', '--body', body], cwd=self.work)
+        if result.returncode:
+            # Main may advance between guard() and the merge. Only retry if that race actually happened.
+            self.guard()
+            result.check_returncode()
 
     def verify_live(self, environment):
         if self.pin(environment):
@@ -258,8 +283,7 @@ class Deployment:
             self.git('checkout', '-q', '--', '.')
             return not self.reasons
         self.commit(branch, title)
-        self.guard()
-        self.git('push', '-q', '-f', 'origin', branch)
+        self.push_branch(branch)
         self.open_pr(branch, title, body)
         if self.reasons:
             notice('Staging PR ready for manual review. No deployment performed.')
@@ -338,9 +362,9 @@ class Deployment:
                 notice(f'Keeping existing production PR {existing}.')
                 return
             # A retry must never replace operator commits on a production branch.
-            self.git('push', '-q', f'--force-with-lease=refs/heads/{branch}:', 'origin', branch)
+            self.push_branch(branch, new_only=True)
         else:
-            self.git('push', '-q', '-f', 'origin', branch)
+            self.push_branch(branch)
         self.open_pr(branch, title, body)
 
         if self.reasons:
@@ -436,23 +460,30 @@ def main():
     args = parse()
     if args is None:
         return
-    # A throwaway worktree of origin/main, so that a local run can't pick up stray changes.
-    run('git', 'fetch', '-q', 'origin', 'main')
-    with tempfile.TemporaryDirectory() as folder:
-        work = Path(folder) / 'infra'
-        run('git', 'worktree', 'add', '-q', '--detach', str(work), 'origin/main')
-        branches = []
-        try:
-            deployment = Deployment(args, work)
-            branches = deployment.branches
-            deployment.run()
-        except subprocess.CalledProcessError as error:
-            sys.exit(f'{Path(error.cmd[0]).name} failed')
-        finally:
-            succeeds('git', 'worktree', 'remove', '--force', str(work))
-            # The branches live on GitHub now. Drop the local copies.
-            for branch in branches:
-                succeeds('git', 'branch', '-q', '-D', branch)
+    published = {}
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        # Always rebuild against fresh main: versions, release verification, freeze and review rules.
+        run('git', 'fetch', '-q', 'origin', 'main')
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder) / 'infra'
+            run('git', 'worktree', 'add', '-q', '--detach', str(work), 'origin/main')
+            branches = []
+            try:
+                deployment = Deployment(args, work, published, retrying=attempt > 1)
+                branches = deployment.branches
+                deployment.run()
+                return
+            except InfrastructureChanged:
+                if attempt == MAX_ATTEMPTS:
+                    sys.exit('Infrastructure kept changing during deployment. Retry against main.')
+                notice(f'Infrastructure changed during deployment. Replanning (attempt {attempt + 1}/{MAX_ATTEMPTS}).')
+            except subprocess.CalledProcessError as error:
+                sys.exit(f'{Path(error.cmd[0]).name} failed')
+            finally:
+                succeeds('git', 'worktree', 'remove', '--force', str(work))
+                # The branches live on GitHub now. Drop the local copies.
+                for branch in branches:
+                    succeeds('git', 'branch', '-q', '-D', branch)
 
 
 if __name__ == '__main__':

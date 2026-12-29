@@ -18,6 +18,11 @@ For getting a published version of an app onto staging and production. To publis
 
 A test release, such as `0.8.0-rc.1`, stops after staging.
 
+Simultaneous releases can change this repository's main branch while a deployment waits for checks.
+When that happens, the release bot rebuilds its plan from the latest main and checks the new commit
+before merging. It tries at most three times. Failed checks and deployments still need a maintainer,
+and a release that requires manual review still waits for approval.
+
 If a step doesn't happen, see [Troubleshooting](troubleshooting.md).
 
 ### Hotfixes
