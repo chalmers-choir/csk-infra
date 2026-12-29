@@ -125,7 +125,7 @@ configs:
         [ -z "$$(field "$$entry" 4)" ] || fail "$$db: too many fields"
       done
 
-      # Lock both roles first. Neither has a password or login until explicitly enabled.
+      # Lock all browser roles first. No password or login until explicitly enabled.
       psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
       SELECT format('CREATE ROLE %I', name) FROM (VALUES ('csk_browser_readonly'), ('csk_browser_staging'), ('csk_browser_dev')) roles(name)
         WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) \gexec
@@ -181,56 +181,31 @@ configs:
         FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
       \endif
 
-      -- Shared by provision and DEV's migration runner, which recreates schemas on a reset.
-      -- SECURITY INVOKER: only the database owner/provision can exercise their existing grant rights.
-      -- The function never enables a LOGIN role or sets a password.
-      CREATE OR REPLACE FUNCTION drizzle.refresh_browser_grants(browser_role text) RETURNS void
-      LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$function$$
-      DECLARE
-        item record;
-      BEGIN
-        IF browser_role NOT IN ('', 'csk_browser_readonly', 'csk_browser_staging', 'csk_browser_dev') THEN
-          RAISE EXCEPTION 'Unknown database browser role';
-        END IF;
-        EXECUTE format('REVOKE ALL ON DATABASE %I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev', current_database());
-        FOR item IN SELECT nspname FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%'
-        LOOP
-          EXECUTE format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev', item.nspname);
-        END LOOP;
-        IF browser_role = '' THEN RETURN; END IF;
-        -- Positive allowlist only. No new tables, auth, members/messages, payments, scores/recordings,
-        -- storage metadata or audit data. Staging and DEV can insert/update two reference tables.
-        FOR item IN
-          WITH allowed(database_name, schema_name, table_name, nonprod_edit) AS (
-            VALUES
-              ('csk_hub', 'public', 'group', false),
-              ('csk_hub', 'public', 'choir', false),
-              ('csk_hub', 'public', 'section', false),
-              ('csk_hub', 'public', 'absence_reason', false),
-              ('csk_bookie', 'public', 'events', false),
-              ('csk_bookie', 'public', 'performances', false),
-              ('csk_bookie', 'public', 'venues', true),
-              ('csk_klokkylen', 'klokkylen', 'products', false),
-              ('csk_klokkylen', 'klokkylen', 'product_barcodes', false),
-              ('csk_klokkylen', 'klokkylen', 'product_tags', false),
-              ('csk_klokkylen', 'klokkylen', 'tags', true),
-              ('csk_sangkor', 'public', 'bookie_feed_snapshot', false)
-          )
-          SELECT a.* FROM allowed a JOIN pg_namespace n ON n.nspname = a.schema_name
-          JOIN pg_class t ON t.relnamespace = n.oid AND t.relname = a.table_name
-          WHERE a.database_name = current_database() AND t.relkind = 'r'
-        LOOP
-          EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I; GRANT USAGE ON SCHEMA %I TO %I; GRANT %s ON TABLE %I.%I TO %I',
-                         current_database(), browser_role, item.schema_name, browser_role,
-                         CASE WHEN browser_role IN ('csk_browser_staging', 'csk_browser_dev') AND item.nonprod_edit
-                              THEN 'SELECT, INSERT, UPDATE' ELSE 'SELECT' END,
-                         item.schema_name, item.table_name, browser_role);
-        END LOOP;
-      END;
-      $$function$$;
-      ALTER FUNCTION drizzle.refresh_browser_grants(text) OWNER TO :"db";
-      REVOKE ALL ON FUNCTION drizzle.refresh_browser_grants(text) FROM PUBLIC;
-      SELECT drizzle.refresh_browser_grants(:'browser_role');
+      -- Browser roles: same application data coverage as the app role. Replace previous grants
+      -- so that changing tier or disabling access removes both current and future permissions.
+      REVOKE ALL ON DATABASE :"db" FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" REVOKE ALL ON SCHEMAS FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" REVOKE ALL ON TABLES FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" REVOKE ALL ON SEQUENCES FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
+      SELECT format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev', nspname)
+        FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%' \gexec
+
+      -- The old allowlist routine is no longer needed: default grants also cover new schemas
+      -- and tables after migrations and DEV resets.
+      DROP FUNCTION IF EXISTS drizzle.refresh_browser_grants(text);
+      SELECT :'browser_role' <> '' AS browser_enabled,
+             CASE WHEN :'browser_role' = 'csk_browser_readonly' THEN 'SELECT' ELSE 'SELECT, INSERT, UPDATE, DELETE' END AS browser_tables,
+             CASE WHEN :'browser_role' = 'csk_browser_readonly' THEN 'SELECT' ELSE 'USAGE, SELECT, UPDATE' END AS browser_sequences \gset
+      \if :browser_enabled
+      GRANT CONNECT ON DATABASE :"db" TO :"browser_role";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT USAGE ON SCHEMAS TO :"browser_role";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT :browser_tables ON TABLES TO :"browser_role";
+      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT :browser_sequences ON SEQUENCES TO :"browser_role";
+      -- No CREATE, TRUNCATE, ownership or permission to change roles. The protected migration
+      -- ledger is never exposed, including when DEV recreates its ledger table.
+      SELECT format('GRANT USAGE ON SCHEMA %1$$I TO %2$$I; GRANT %3$$s ON ALL TABLES IN SCHEMA %1$$I TO %2$$I; GRANT %4$$s ON ALL SEQUENCES IN SCHEMA %1$$I TO %2$$I', nspname, :'browser_role', :'browser_tables', :'browser_sequences')
+        FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
+      \endif
       SQL
         if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi
       done

@@ -1,6 +1,6 @@
 # Database page
 
-[Drizzle Gateway](https://gateway.drizzle.team/) provides a browser view of selected tables. It is an
+[Drizzle Gateway](https://gateway.drizzle.team/) provides a browser view of all application data. It is an
 optional, on-demand tool, not part of any application's runtime. There are two stacks: production and
 a shared non-production page for staging and DEV.
 
@@ -35,29 +35,24 @@ read or changed. Gateway's source and licence terms are not public.
 
 ## What it can see
 
-PostgreSQL enforces these permissions, even for queries entered directly in Gateway. The production
-role has only SELECT; staging and DEV can also insert and update two reference tables, not delete rows.
-All roles have query and idle-transaction timeouts. Any edit skips application-level rules; prefer
-the app's interfaces and [maintenance console](maintenance.md).
+PostgreSQL enforces these permissions, even for queries entered directly in Gateway.
 
-| Database | Read in all environments | Insert/update in staging and DEV |
-| --- | --- | --- |
-| Hub | `group`, `choir`, `section`, `absence_reason` | none |
-| Bookie | `events`, `performances`, `venues` | `venues` |
-| Klokkylen | `products`, `product_barcodes`, `product_tags`, `tags` | `tags` |
-| Website | `bookie_feed_snapshot` | none |
-| Utantill | no browser access | none |
+- **Production:** SELECT on all application tables and sequences in all five app databases.
+- **Staging and DEV:** SELECT, INSERT, UPDATE and DELETE on all application tables and ordinary
+  sequence permissions. No table allowlist.
+- **All environments:** no table/schema creation, ownership, TRUNCATE, role management or access
+  to the separate `drizzle` migration ledger. It is protected infrastructure bookkeeping, not
+  application data. All roles have query and idle-transaction timeouts.
 
-New tables are denied by default. Credentials, shared auth sessions, login/logout replay tables,
-members, messages, payments, bookings, scores, recordings, storage metadata, and the migration ledger
-are excluded. PostgreSQL system catalogs may still reveal table names; this is not protection against
-metadata discovery. The page may list tables it cannot open.
+The five databases are Hub, Bookie, Klokkylen, Utantill and the website. New tables and schemas
+inherit the matching database role's permissions automatically, including after DEV resets.
+The PostgreSQL stack's provision job sets and reconciles those grants.
 
-Review the contents before adding a table to the explicit allowlist in
-[PostgreSQL provision](../infrastructure/postgres/compose.yml). Rerun provision to refresh grants after
-migrations. If a table is absent, no grant is made. DEV migrations refresh the same allowlist through an
-owner-only database routine after replacing schemas. It cannot enable login; that remains an explicit
-PostgreSQL stack setting.
+**This includes private application data** such as member accounts, authentication sessions,
+messages, payments, bookings, songs, recordings and storage metadata. Any edit or deletion skips
+application-level rules and can corrupt application state. Only use synthetic data for tests;
+prefer the app's interfaces and [maintenance console](maintenance.md) for real changes.
+Gateway logs do not include a reliable audit of each row read or written.
 
 ## Set it up
 
@@ -127,9 +122,9 @@ until staging acceptance and a separate maintainer approval. DEV also stays disa
    The initial DEV connections cannot sign in, and staging is independent of them. Confirm Git polling is disabled and no automatic restart can start it while stopped.
 6. In a private browser, verify that unauthenticated requests see the proxy, a GitHub account
    outside the team is denied, and a team member can sign in and then enter the Gateway password.
-   With a synthetic test venue or tag, check a permitted read and insert/update, and rejection of
-   delete, an auth-table read and schema change. Remove the test data through the application's
-   normal interface. Do not test against personal records. Stop the stack and confirm the hostname
+   With a synthetic test venue or tag, check a permitted read, insert, update and delete.
+   Confirm all five app databases appear, including Utantill. Do not attempt to read real
+   authentication records. Verify separate database roles reject ownership and structural changes. Do not test against personal records. Stop the stack and confirm the hostname
    no longer serves the database page.
 7. **After staging acceptance:** [enable the DEV connections](#add-dev-access), if approved. No new hostname
    or GitHub OAuth App is needed.
@@ -167,11 +162,13 @@ Commit, review and merge the settings. Plan and apply `postgres-dev` with
 `scripts/csk portainer plan dev postgres-dev`, then the corresponding approved apply. Confirm provision
 completed. Start the staging Gateway, plan/apply its updated settings and test explicitly named
 `DEV_` connections using synthetic data. Confirm the `STAGING_` connections still work. Stop the
-Gateway. After a DEV reset, the latest migration runner restores the allowed grants automatically;
-otherwise rerun PostgreSQL's provision before opening the page.
+Gateway. New application tables and schemas inherit the database role's permissions automatically,
+including after a DEV reset.
 
 ## Update it
 
-After an approved change, explicitly redeploy the stopped stack from the reviewed Git revision in
-Portainer before using it. Stop it again when finished. Review OAuth2 Proxy security releases and the
+After a permission change, verify the matching PostgreSQL stack's provision job completed (normally
+its Git polling reruns it; if needed rerun only the provision job). No password or database-container
+restart is required. Then explicitly redeploy the Gateway stack from the reviewed Git revision in
+Portainer before using it; opening a stopped stack alone does not fetch new Compose configuration. Stop it again when finished. Review OAuth2 Proxy security releases and the
 image digests first. Do not enable automatic Git polling for this stack.
