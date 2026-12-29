@@ -9,10 +9,10 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/utantill:1.1.0@sha256:44d3153f443b9f7c4afe4d4fdce858818caea2ec5d27eeaa71eaf3d2b48ad7a8
+    image: ghcr.io/chalmers-choir/utantill:1.1.1@sha256:5c2c437a320f0e281475ef846c185c64981a078a2ebf81a092371bab66c442de
     mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/utantill:1.1.0@sha256:44d3153f443b9f7c4afe4d4fdce858818caea2ec5d27eeaa71eaf3d2b48ad7a8
+    image: ghcr.io/chalmers-choir/utantill:1.1.1@sha256:5c2c437a320f0e281475ef846c185c64981a078a2ebf81a092371bab66c442de
     mem_limit: 1g
