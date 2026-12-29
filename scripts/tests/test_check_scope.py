@@ -15,6 +15,12 @@ class Scope(unittest.TestCase):
         self.assertTrue({'tools', 'secrets_tests', 'dev'} <= select(['secrets/example.yaml']))
         self.assertTrue({'dev', 'tools'} <= select(['.github/workflows/pin-dev.yml']))
 
+    def test_observability(self):
+        for path in ['infrastructure/observability/compose.yml', 'scripts/tests/test_observability_alerts.py',
+                     'scripts/validation/check_scope.py', '.github/workflows/checks.yml']:
+            self.assertIn('observability', select([path]))
+        self.assertNotIn('observability', select(['staging/csk-hub/compose.yml']))
+
     def test_shared_files(self):
         for path in ['scripts/setup/wizard-library.sh', 'scripts/new', '.github/workflows/checks.yml']:
             self.assertIn('all', select([path]))

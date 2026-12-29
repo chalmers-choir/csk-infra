@@ -123,17 +123,47 @@ Rules for agents:
 
 ## Health
 
-Whether each app and its features work is shown in [CSK Ops](https://ops.chalmerssangkor.se), not in Grafana.
-Each app checks what its features need every 5 minutes and logs the result as `feature.checked`, which
-CSK Ops and [the alerts](#alerts) read. If CSK Ops is down, search for the failed checks here:
+Whether each app and its features work is shown in [CSK Ops](https://ops.chalmerssangkor.se), not
+in Grafana. The app-owned checks are read-only. Ops polls the direct feature-health API for each
+application with its own environment's service client. Production Ops writes
+`ops.feature-polled` and `ops.feature-source` observations to Loki; staging Ops cannot contribute to
+production alerts. The applications also log their own checks as `feature.checked` during the handoff.
+
+Grafana still sends alerts when Ops is down. In **Explore**, search the old and new reports:
 
 ```text
 {environment="production"} |= "feature.checked" | json | state="failed"
+{stack="csk-ops", environment="production"} |= "ops.feature-polled" | json | targetEnvironment="production" | state="failed"
+{stack="csk-ops", environment="production"} |= "ops.feature-source" | json | targetEnvironment="production"
 ```
 
-Two checks in production fail until `chalmerssangkor.se` points to the new website: `public-address` in the
-website, and `website` in Bookie. When it does, remove the exception for them from the rule
-`csk-feature-fails` in the Compose file, or it hides the same error later. CSK Ops has one of its own.
+Two checks in production wait until `chalmerssangkor.se` points to the new website: `public-address`
+in the website, and `website` in Bookie. The legacy HTTP 4xx exception and Ops' explicit Bookie
+`waiting` result are limited to those checks. Keep the production Bookie website check's legacy
+domain evidence until the switch; don't use waiting for any other feature. The production website
+still reports through its own logs only. Once the website's new image is serving the public domain
+and its Ops diagnostics are verified, review the exceptions and enable its direct reporting in both
+alert rules.
+
+### Move feature checks to Ops
+
+1. Deploy Ops with periodic polling, the receivers, and the
+   [service grants](credentials.md#csk-ops-read-diagnostics). Check that production Ops emits a source
+   event for every eligible app on each poll, with a verified serving version and a complete fresh
+   round of per-feature results. A feature's observation time is not the time Ops fetched it.
+2. Only after verifying Hub, Bookie, Klokkylen and Utantill in production, deploy these alert rules.
+   They combine a direct and a legacy feature failure into one alert for that app and feature.
+   During the overlap, either source can report failure: a healthy result from one never hides a
+   failing result from the other. The no-reports rule independently requires the latest fresh
+   source and all its matching feature observations (app, serving version, collection timestamp and
+   unique feature count). A previous healthy round, a partial round or an unavailable/stale source
+   cannot satisfy that requirement. The website retains the legacy no-reports rule.
+3. In Grafana, confirm the new and old sources have equivalent feature coverage and failures,
+   silence and recovery are detected. The source alert must fire if Ops stops reporting even when
+   the app logs are still arriving. Only then retire redundant app feature timers; keep the
+   Bookie domain evidence and the production website's legacy timer until the separate domain
+   cutover is verified. Keep unrelated delivery/payment/realtime jobs. Uptime checks from outside
+   the server remain independent.
 
 ## Dashboards
 
@@ -162,14 +192,15 @@ Grafana sends an email to [the webmaster and the people you add](#add-or-remove-
 
 | The email says | It means | Sent after about |
 | --- | --- | --- |
-| *email in Hub* | Every check of that feature has failed | 15 to 20 minutes |
-| *no reports from Hub* | The app is down, or its logs don't arrive | 15 to 20 minutes |
+| *email in Hub* | At least one active source keeps reporting a feature failure | 15 to 20 minutes |
+| *no fresh Ops reports for Hub* | Ops has no complete, verified recent round for the app | 5 minutes after an unavailable source, or about 16 minutes after the last report |
+| *no reports from Website* | The website's legacy checks no longer reach Loki | 15 to 20 minutes |
 | *reading the logs* | Grafana can't search the logs, so it can't see anything else either | 5 minutes |
 
 What breaks at the same time comes in one email, such as Hub and the sign-in of every app. Another one
 says when it works again, and a reminder comes once a day until then. Short failures, such as during a
-deployment, send nothing. The two checks that [wait for the domain](#health) don't count. That section also
-says how to find the reason of a failure.
+deployment, send nothing. The two checks that [wait for the domain](#health) don't count. A missing
+feature series is not evidence of recovery: the no-reports alert takes over if reports disappear.
 
 **No email doesn't prove that everything works.** Nothing is sent when the server, Grafana or the email
 account is down. Checks from outside the server are
