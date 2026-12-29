@@ -347,12 +347,18 @@ class SharedDev(unittest.TestCase):
                 utantill = root / '.secrets/utantill-dev.env'
                 utantill.write_text(utantill.read_text().replace('CLIENT_ID=', 'CLIENT_ID=the-id')
                                     .replace('CLIENT_SECRET=', 'CLIENT_SECRET=the-secret'))
+                hub_file = root / '.secrets/csk-hub-dev.env'
+                self.assertIn('DEMO_OPS_SERVICE_CLIENT=\n', hub_file.read_text())
+                pair = json.dumps({'clientId': 'dev-service-id', 'clientSecret': 'dev-service-secret'}, separators=(',', ':'))
+                hub_file.write_text(hub_file.read_text().replace('DEMO_OPS_SERVICE_CLIENT=\n',
+                                                                  'DEMO_OPS_SERVICE_CLIENT=' + pair + '\n'))
                 run('scripts/csk', 'secrets', 'encrypt', 'dev')
                 run('git', 'add', 'secrets')
                 run('git', 'commit', '-qm', 'Add a client')
                 run('scripts/secrets/generate-secrets.py', '--dev')
                 hub = (root / '.secrets/csk-hub-dev.env').read_text()
                 self.assertRegex(hub, r'(?m)^DEMO_PASSWORD=[0-9a-f]{16}$')
+                self.assertIn('DEMO_OPS_SERVICE_CLIENT=' + pair + '\n', hub)
                 self.assertIn('\nDEMO_SIGN_IN_CLIENTS=utantill,https://dev-utantill.chalmerssangkor.se,the-id,the-secret\n', hub)
                 run('scripts/csk', 'secrets', 'encrypt', 'dev')
                 run('git', 'add', 'secrets')

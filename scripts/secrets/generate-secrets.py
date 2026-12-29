@@ -172,6 +172,9 @@ class Environment:
         path, old = self.path(stack), self.read(stack)
         values, notes = {}, {'generated': [], 'rebuilt from the app files': []}
         for key, default in read_env(example).items():
+            # The Ops seed pair is written only by the two-file DEV wizard.
+            if key == 'DEMO_OPS_SERVICE_CLIENT' and self.name != 'dev':
+                continue
             current = old.get(key, '')
             if self.name == 'dev' and (stack, key, current) == ('storage', 'S3_HOST', 'csk-dev-garage'):
                 current = ''  # the original dev storage used its internal name here
@@ -192,7 +195,8 @@ class Environment:
         notes['dropped (no longer in the example)'] = [key for key in old if key not in values]
         self.write(path, ''.join(f'{key}={value}\n' for key, value in values.items()), notes)
         empty = [key for key, value in values.items()
-                 if not value and (self.name == 'dev' or not key.startswith('DEMO_'))]
+                 if not value and key != 'DEMO_OPS_SERVICE_CLIENT'
+                 and (self.name == 'dev' or not key.startswith('DEMO_'))]
         if empty:
             print('      still empty:', *empty)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that each stack's compose.yml and stack.env.example name the same variables.
 
-A variable the Compose file reads but the example doesn't list would be missing from Portainer and
+A variable the Compose file (or its DEV overlay) reads but the example doesn't list would be missing from Portainer and
 from generate-secrets.py. One the example lists but nothing reads is left over. An app's production
 and staging files only pin versions over base/<app>/, so they must read no variables.
 """
@@ -19,6 +19,12 @@ def problems(folder):
         if read:
             yield f'a pins file over base/{folder.name} reads variables; move them to base/{folder.name}/compose.yml'
         return
+    if folder.parent.name == 'base':
+        # An app may declare DEV-only variables in the shared stack example. Portainer
+        # reads those only from the DEV overlay, never from staging or production.
+        dev = ROOT / 'dev' / folder.name / 'compose.yml'
+        if dev.is_file():
+            read.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*)', dev.read_text().replace('$$', '')))
     example = folder / 'stack.env.example'
     if not example.is_file():
         yield 'no stack.env.example'

@@ -19,6 +19,40 @@ if [[ ! -f "$ENV_FILE" ]]; then
   warn "For initial setup only, generate missing settings as documented in docs/environment.md."
   exit 1
 fi
+if [[ "$target" == development ]]; then
+  HUB_ENV="$root/.secrets/csk-hub-dev.env"
+  if [[ ! -f "$HUB_ENV" ]]; then
+    warn "Restore DEV Hub settings first: scripts/csk secrets decrypt dev csk-hub-dev"
+    exit 1
+  fi
+  TOTAL_STAGES=2
+  banner "Ops diagnostics service client (development, local files only)"
+  stage "Prepare reproducible DEV credentials"
+  say "No browser registration. The Hub DEV seed creates all five API resources and one service-only client."
+  say "Generate a new pair only if neither restored file already has one; never rotate a matching pair."
+  status=$(python3 "$helper" sync-dev "$ENV_FILE" development --hub-file "$HUB_ENV")
+  if [[ "$status" == unchanged ]]; then
+    say "The two DEV credentials already match. No local settings changed."
+  else
+    say "Saved DEMO_OPS_SERVICE_CLIENT in $HUB_ENV and the development entry of DIAGNOSTICS_CLIENTS in $ENV_FILE."
+  fi
+  note "The seed reuses the exact Website API resource https://dev.chalmerssangkor.se: adds diagnostics beside api:website.revalidate and preserves the Bookie grant. Do not create a duplicate manually."
+  stage "Review and encrypt both settings"
+  step "scripts/csk secrets diff dev csk-hub-dev"
+  step "scripts/csk secrets diff staging csk-ops-staging"
+  step "scripts/csk secrets encrypt dev csk-hub-dev"
+  step "scripts/csk secrets encrypt staging csk-ops-staging"
+  step "Review and merge the two encrypted settings changes together."
+  step "Deploy a Hub build with service-client seeding to DEV, so the DEV branch gets the new Compose overlay."
+  step "After pulling main, plan the DEV Hub and staging Ops stacks separately:"
+  step "scripts/csk portainer plan dev csk-hub-dev"
+  step "scripts/csk portainer plan staging csk-ops-staging"
+  step "Review each plan before applying its own digest (docs/environment.md)."
+  note "An existing DB needs a deliberate DEV reset for the seed to run, unless the same manual client already works. A reset deletes DEV Hub data and files. Follow docs/dev.md."
+  note "The wizard does not deploy, reset data or create a live client."
+  finish
+  exit 0
+fi
 status=$(python3 "$helper" check "$ENV_FILE" "$target")
 TOTAL_STAGES=2
 banner "Ops diagnostics service client ($target)"
@@ -36,6 +70,8 @@ say "  Klokkylen API: https://${prefix}klokkylen.chalmerssangkor.se — api:klok
 say "  Utantill API: https://${prefix}utantill.chalmerssangkor.se — api:utantill.diagnostics.read"
 say "  Website API: $website_origin — api:chalmers-sangkor.diagnostics.read"
 note "If a resource already exists, add its diagnostics scope without removing other scopes."
+note "Website API: find the existing exact resource $website_origin first (Bookie uses api:website.revalidate)."
+step "Edit that resource to add api:chalmers-sangkor.diagnostics.read alongside its existing scopes; do not create a duplicate or remove the Bookie grant."
 step "Grant the applicable diagnostics scopes to one dedicated service-only Ops client in this Hub."
 step "Keep user sign-in, redirects, delegation and write permissions off."
 open_url "$admin_url"

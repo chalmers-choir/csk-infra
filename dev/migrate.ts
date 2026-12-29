@@ -4,9 +4,8 @@
 import { S3Client, SQL } from "bun";
 
 const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
-// Hub's demo data needs BETTER_AUTH_SECRET, but its db:migrate only runs without it: the API has that
-// setting, and the job that migrates doesn't.
-const { BETTER_AUTH_SECRET: _, ...migrationEnv } = process.env;
+// Hub's demo data needs these values, but its db:migrate does not.
+const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, ...migrationEnv } = process.env;
 if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
 const sql = new SQL(DATABASE_URL!, { max: 1 });
@@ -51,7 +50,9 @@ async function reasonToReset() {
 async function missingForDemoData() {
   const { scripts } = await Bun.file("package.json").json();
   if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
-  const empty = Object.keys(process.env).filter((name) => name.startsWith("DEMO_") && !process.env[name]);
+  // The diagnostics service client is optional; it must not stop normal demo resets.
+  const empty = Object.keys(process.env).filter((name) =>
+    name.startsWith("DEMO_") && name !== "DEMO_OPS_SERVICE_CLIENT" && !process.env[name]);
   if (empty.length) return `${empty.join(" and ")} must be set`;
 }
 

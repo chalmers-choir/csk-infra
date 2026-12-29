@@ -113,9 +113,10 @@ def hub_dev_seed_problem():
     variables = placeholders('base/csk-hub')
     base = 'base/csk-hub/compose.yml'
     origin = 'https://dev-portal.chalmerssangkor.se'
+    pair = json.dumps({'clientId': 'fixture-dev-id', 'clientSecret': 'fixture-dev-secret'}, separators=(',', ':'))
     variables.update(PUBLIC_HOST='dev-portal.chalmerssangkor.se', DATABASE_NETWORK='csk-dev-database',
                      S3_ENDPOINT='https://dev-s3.chalmerssangkor.se', BETTER_AUTH_SECRET='fixture-auth-secret',
-                     MESSAGE_ENCRYPTION_KEYS='a' * 64)
+                     MESSAGE_ENCRYPTION_KEYS='a' * 64, DEMO_OPS_SERVICE_CLIENT=pair)
     result = compose([base, 'dev/csk-hub/compose.yml'], variables, '--format', 'json')
     if result.returncode:
         return 'unable to render Hub DEV Compose files'
@@ -126,6 +127,13 @@ def hub_dev_seed_problem():
                            'MESSAGE_ENCRYPTION_KEYS': variables['MESSAGE_ENCRYPTION_KEYS']}.items():
         if migrate.get(name) != expected or api.get(name) != expected:
             return f'Hub demo seed and API must share {name}'
+    if migrate.get('DEMO_OPS_SERVICE_CLIENT') != pair or any(
+            'DEMO_OPS_SERVICE_CLIENT' in service.get('environment', {})
+            for name, service in services.items() if name != 'migrate'):
+        return 'Hub DEV Ops seed credentials must reach only migrate'
+    blank = compose([base, 'dev/csk-hub/compose.yml'], {**variables, 'DEMO_OPS_SERVICE_CLIENT': ''}, '--format', 'json')
+    if blank.returncode or json.loads(blank.stdout)['services']['migrate']['environment'].get('DEMO_OPS_SERVICE_CLIENT') != '':
+        return 'Hub DEV Ops seed credentials must be optional'
     if migrate.get('S3_ENDPOINT') != 'http://csk-dev-garage:3900':
         return 'Hub DEV reset must use its private Garage endpoint'
     # Non-DEV migration jobs must not receive the runtime's additional settings.
@@ -133,7 +141,10 @@ def hub_dev_seed_problem():
         result = compose([base, f'{tier}/csk-hub/compose.yml'], variables, '--format', 'json')
         if result.returncode:
             return f'unable to render Hub {tier} Compose files'
-        environment = json.loads(result.stdout)['services']['migrate']['environment']
+        services = json.loads(result.stdout)['services']
+        if any('DEMO_OPS_SERVICE_CLIENT' in service.get('environment', {}) for service in services.values()):
+            return f'Hub {tier} received DEV-only Ops seed credentials'
+        environment = services['migrate']['environment']
         if {'APP_ORIGIN', 'BETTER_AUTH_SECRET', 'MESSAGE_ENCRYPTION_KEYS'} & environment.keys():
             return f'Hub {tier} migration job received runtime settings'
     return ''

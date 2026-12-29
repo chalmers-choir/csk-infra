@@ -183,6 +183,19 @@ test("gives BETTER_AUTH_SECRET to the demo data, but not to the migrations", asy
   expect(await songs()).toEqual(["demo"]);
 });
 
+test("passes optional DEV service credentials only to the demo seed", async () => {
+  const pair = JSON.stringify({ clientId: "fixture-id", clientSecret: "fixture-secret" });
+  await image(first, 'test -n "$DEMO_OPS_SERVICE_CLIENT" && bun seed.ts',
+    'test -z "$DEMO_OPS_SERVICE_CLIENT" && bun migrate.ts');
+  expect(await deploy({ DEMO_OPS_SERVICE_CLIENT: pair })).toBe(true);
+  expect(await songs()).toEqual(["demo"]);
+});
+
+test("an empty optional DEV service pair does not block demo resets", async () => {
+  expect(await deploy({ DEMO_PASSWORD: "fixture", DEMO_SIGN_IN_CLIENTS: "fixture", DEMO_OPS_SERVICE_CLIENT: "" })).toBe(true);
+  expect(await songs()).toEqual(["demo"]);
+});
+
 test("tries again after the demo data failed", async () => {
   await image(first, "exit 1");
   expect(await deploy()).toBe(false);
