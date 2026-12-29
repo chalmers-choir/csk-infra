@@ -20,7 +20,10 @@ or Docker socket to get more coverage. For another filesystem, first agree on a 
 read-only mount of a dedicated empty directory on that filesystem.
 
 Both processes run non-root with dropped capabilities, read-only root filesystems, and no host
-PID/network namespace or published ports. Only Prometheus can reach the exporter on the internal
+PID/network namespace or published ports. Portainer blocks custom `security_opt` settings for
+non-administrator deployments, so the stack keeps Docker's default security profiles rather than
+requesting an additional `no-new-privileges` option. Do not change Portainer's administrator policy.
+Only Prometheus can reach the exporter on the internal
 scrape network. Prometheus keeps the CPU, RAM and single filesystem metrics listed in its Compose
 config, and collector/scrape status. It drops device names and other nonessential labels, and sends
 nothing externally. A second internal network, `csk-host-metrics`, is reserved for Grafana; **do not
