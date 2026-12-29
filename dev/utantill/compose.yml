@@ -13,12 +13,12 @@ services:
       S3_BUCKET: utantill
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/utantill:dev-1bf0031fd907c51ba9d8b20db90518beea79d0a8-52434301880-1@sha256:c24344455f7b5f144317cfcdd83b20e485a972a808cea10b0a7afce98b083d2a
+    image: ghcr.io/chalmers-choir/utantill:1.0.0@sha256:67b2551c27b646c54398dc1b0389cd32ff4a04c0dd6b908ccb4a3e0c85563911
     mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/utantill:dev-1bf0031fd907c51ba9d8b20db90518beea79d0a8-52434301880-1@sha256:c24344455f7b5f144317cfcdd83b20e485a972a808cea10b0a7afce98b083d2a
+    image: ghcr.io/chalmers-choir/utantill:1.0.0@sha256:67b2551c27b646c54398dc1b0389cd32ff4a04c0dd6b908ccb4a3e0c85563911
     mem_limit: 512m
 
 configs:
