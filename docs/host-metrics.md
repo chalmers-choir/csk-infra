@@ -4,8 +4,8 @@ One small stack can show CPU and RAM usage of the Linux host and space available
 backing Docker's local volumes. This is **not** per-app usage, per-container accounting or the free space
 of every host disk. CSK apps share the host with other workloads; the figures cannot attribute usage to CSK.
 
-The optional stack does not change application health, alerts or log collection. It is separate from
-`observability` so a metrics failure does not prevent Grafana from starting.
+The stack does not change application health, alerts or log collection. The metrics network must
+exist before Grafana starts, but a stopped Prometheus does not prevent Grafana from serving logs.
 
 ## Access and scope
 
@@ -45,31 +45,27 @@ Viewer service accounts. Confirm that this is acceptable before provisioning the
    RAM and the filesystem backing Docker local volumes. In particular, procfs may be virtualized and
    container values are not proof of host-wide readings. Ask GUD to confirm if unsure. A failed or
    mismatching check means stop the stack and review, not broaden permissions automatically.
-4. Once verified, a separate Grafana provisioning change should join only Grafana to the existing
-   internal `csk-host-metrics` network and add a Prometheus data source using
-   `http://csk-host-prometheus:9090`. Keep its Loki network, authentication and alerts unchanged.
-   Do not publish Prometheus itself or add it to the Loki network. This PR deliberately leaves the
-   existing Grafana stack untouched so metrics collection and Grafana changes can be reviewed separately.
+4. Only once verified, deploy the separate observability change that connects Grafana to the
+   existing internal network. Grafana is recreated to load the configuration; Loki and Alloy
+   stay running. Do not deploy this change before the metrics network exists.
+5. Sign in to Grafana, open **Connections → Data sources → Host metrics** and check it connects.
+   Open **Dashboards → CSK infrastructure** after at least five minutes of successful scrapes.
+   Confirm CPU, RAM and volume-filesystem use have readings and scrape/collector status is 1.
+   Check **CSK apps** and the existing alerts still work.
 
-## Queries for Grafana
-
-After connecting the data source, choose **Explore** → Prometheus. Use these queries after at least
-five minutes of successful scrapes. CPU busy includes time not idle (including I/O wait), memory
-uses Linux available memory, and the disk percentage includes filesystem reserved space.
-
-| What | PromQL |
-| --- | --- |
-| CPU busy (%) | `100 * (1 - avg(rate(node_cpu_seconds_total{job="host",mode="idle"}[5m])))` |
-| RAM used (%) | `100 * (1 - node_memory_MemAvailable_bytes{job="host"} / node_memory_MemTotal_bytes{job="host"})` |
-| Docker volume filesystem used (%) | `100 * (1 - node_filesystem_avail_bytes{job="host",mountpoint="/host/disk"} / node_filesystem_size_bytes{job="host",mountpoint="/host/disk"})` |
-| Scrape works | `up{job="host"}` |
+The dashboard shows the shared host, not individual apps or environments. CPU busy includes time
+not idle (including I/O wait), memory uses Linux available memory, and the disk percentage includes
+filesystem reserved space. The scrape and collector graph distinguishes failed checks (0) from
+successful checks (1); a gap in the capacity graphs means unknown, not zero. There are no metric
+alerts. In **Explore**, choose **Host metrics** to query the same private Prometheus.
 
 Prometheus retains 14 days or 512 MB of TSDB blocks, whichever comes first. The size retention is not
 a filesystem quota: WAL, head chunks and compaction can use more temporarily. Together the two
 containers have a 320 MB memory limit and 0.75 CPU limit. This is short-lived diagnostic history, not
 a backup; stop collection if its footprint is unreasonable. To remove the stack after Grafana has been
-connected, first remove the data source and detach Grafana from the metrics network, then remove only
-this stack and its own two volumes.
+connected, first remove the dashboard and data source provisioning and detach Grafana from the metrics
+network in a reviewed observability change (raise the Grafana config version). Redeploy observability
+before removing the stack and its own two volumes. Never delete the network while Grafana uses it.
 
 References: [Node Exporter collectors and containers](https://github.com/prometheus/node_exporter/tree/v1.11.1#using-docker),
 [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/),

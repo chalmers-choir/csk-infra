@@ -366,12 +366,58 @@ def host_metrics_problem():
     return 'pinned promtool rejected config: ' + check.stderr.strip() if check.returncode else ''
 
 
+def grafana_host_metrics_problem():
+    """Only Grafana can query the aggregate metrics; validate the actual dashboard PromQL."""
+    folder = 'infrastructure/observability'
+    rendered = compose([f'{folder}/compose.yml'], placeholders(folder), '--format', 'json')
+    metrics = compose(['infrastructure/host-metrics/compose.yml'], {}, '--format', 'json')
+    if rendered.returncode or metrics.returncode:
+        return 'unable to render metrics and observability stacks'
+    config, host = (json.loads(result.stdout) for result in (rendered, metrics))
+    network = config['networks']['host_metrics']
+    if (network.get('external') is not True or network.get('name') != 'csk-host-metrics' or
+            host['networks']['grafana'].get('name') != network['name'] or
+            'csk-host-prometheus' not in host['services']['prometheus']['networks']['grafana']['aliases']):
+        return 'Grafana must join the existing internal metrics network using its private alias'
+    attached = {name for name, service in config['services'].items()
+                if 'host_metrics' in service.get('networks', {})}
+    if attached != {'grafana'}:
+        return 'only Grafana may join the host metrics network'
+    if set(config['services']['grafana']['networks']) != {'default', 'traefik_proxy', 'host_metrics'}:
+        return 'Grafana must preserve its existing log and public proxy networks'
+    configs = config['configs']
+    datasource = configs['host_metrics_datasource']['content']
+    if not all(required in datasource for required in (
+            'uid: csk-host-prometheus', 'type: prometheus', 'access: proxy',
+            'url: http://csk-host-prometheus:9090', 'isDefault: false', 'editable: false')):
+        return 'host metrics must use a non-default server-proxied private datasource'
+    dashboard = json.loads(configs['host_metrics_dashboard']['content'])
+    panels = dashboard['panels']
+    targets = [target for panel in panels for target in panel['targets']]
+    if len(panels) != 4 or any(target['datasource'].get('uid') != 'csk-host-prometheus' for target in targets):
+        return 'infrastructure dashboard must query the private host metrics datasource'
+    # Use Prometheus's own parser, checking the exact dashboard expressions as inert recording rules.
+    rules = {'groups': [{'name': 'dashboard', 'rules': [
+        {'record': f'test_dashboard_{index}', 'expr': target['expr']}
+        for index, target in enumerate(targets)]}]}
+    with tempfile.NamedTemporaryFile('w', suffix='.yml') as fixture:
+        json.dump(rules, fixture)
+        fixture.flush()
+        Path(fixture.name).chmod(0o644)
+        check = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only',
+                                '--entrypoint', '/bin/promtool', '-v', f'{fixture.name}:/rules.yml:ro',
+                                host['services']['prometheus']['image'], 'check', 'rules', '/rules.yml'],
+                               capture_output=True, text=True)
+    return 'pinned promtool rejected dashboard PromQL: ' + check.stderr.strip() if check.returncode else ''
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
         folder = f'infrastructure/{path.parent.name}'
         yield folder, invalid([f'{folder}/compose.yml'], placeholders(folder))
     yield 'Host metrics scope, network isolation and pinned Prometheus configuration', host_metrics_problem()
+    yield 'Grafana private host metrics datasource and dashboard PromQL', grafana_host_metrics_problem()
     yield 'Database browser isolates production and non-production', gateway_problem()
     # Once DEV storage is Git-managed, Portainer also validates the overlay alone.
     base, overlay = 'infrastructure/storage/compose.yml', 'dev/storage/compose.yml'

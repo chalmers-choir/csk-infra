@@ -27,12 +27,15 @@ their URLs can be presigned.
 2. On the host, check that port 24224 on 127.0.0.1 is free, and how much disk and memory is.
    The containers may use up to 2 GB of memory together.
 3. **DNS:** a CNAME `grafana.chalmerssangkor.se → portainer.chs.se`.
-4. Create the stack with `scripts/setup/wizard-portainer-stack.sh`: production, then `observability`.
+4. First set up and verify [host metrics](host-metrics.md#try-it) so the private `csk-host-metrics`
+   network exists. Create the stack with `scripts/setup/wizard-portainer-stack.sh`: production,
+   then `observability`.
 5. **Check:** the three containers are running. Open Grafana and sign in with GitHub as a member of
    `webmasters-active`. A GitHub organization member outside the team must be denied. Also sign in with
    the local account from a fresh browser: the login form must remain available. Under
    **Connections → Data sources → Loki** with the local account, **Test** succeeds.
-   Then search for `{stack=~".+"}` in **Explore**.
+   Then search for `{stack=~".+"}` in **Explore**. Check the Host metrics data source and
+   [infrastructure dashboard](host-metrics.md#try-it).
 
 ## Search
 
@@ -167,6 +170,9 @@ hiding alerts in Grafana.
    the server remain independent.
 
 ## Dashboards
+
+**Dashboards → CSK infrastructure** shows the shared Linux host's CPU, RAM, Docker local-volume
+filesystem use and scrape status. See [Host metrics](host-metrics.md) for scope and setup.
 
 **Dashboards → CSK apps** shows requests, failed requests, errors and response times for one
 environment at a time, worked out from the logs above. It also lists the slowest routes and the

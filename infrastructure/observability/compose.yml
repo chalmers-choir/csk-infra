@@ -101,20 +101,25 @@ services:
     configs:
       - source: datasource
         target: /etc/grafana/provisioning/datasources/loki.yaml
+      - source: host_metrics_datasource
+        target: /etc/grafana/provisioning/datasources/host-metrics.yaml
       - source: dashboards
         target: /etc/grafana/provisioning/dashboards/csk.yaml
       - source: alerting
         target: /etc/grafana/provisioning/alerting/csk.yaml
       - source: apps_dashboard
         target: /etc/grafana/dashboards/apps.json
+      - source: host_metrics_dashboard
+        target: /etc/grafana/dashboards/infrastructure.json
     volumes:
       - grafana_data:/var/lib/grafana
     networks:
       - default
       - traefik_proxy
+      - host_metrics
     labels:
       # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
-      - csk.config-version=8
+      - csk.config-version=9
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -297,6 +302,20 @@ configs:
           url: http://loki:3100
           isDefault: true
           editable: false
+  host_metrics_datasource:
+    content: |
+      apiVersion: 1
+      prune: true
+      datasources:
+        - name: Host metrics
+          uid: csk-host-prometheus
+          type: prometheus
+          access: proxy
+          url: http://csk-host-prometheus:9090
+          isDefault: false
+          editable: false
+          jsonData:
+            timeInterval: 30s
   dashboards:
     content: |
       apiVersion: 1
@@ -1168,11 +1187,152 @@ configs:
         ]
       }
 
+  host_metrics_dashboard:
+    content: |
+      {
+        "uid": "csk-host-metrics",
+        "title": "CSK infrastructure",
+        "description": "Shared Linux Docker host, across all environments and other workloads. Not usage attributed to CSK or individual apps. Gaps mean unknown.",
+        "tags": ["csk", "infrastructure"],
+        "schemaVersion": 41,
+        "editable": false,
+        "graphTooltip": 1,
+        "refresh": "1m",
+        "timezone": "browser",
+        "time": {"from": "now-6h", "to": "now"},
+        "panels": [
+          {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Host CPU busy",
+            "description": "Shared Linux host CPU time not spent idle, including I/O wait. Five-minute average across CPU cores.",
+            "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+            "gridPos": {"x": 0, "y": 0, "w": 12, "h": 9},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+                "expr": "100 * (1 - avg by (job, instance) (rate(node_cpu_seconds_total{job=\"host\",mode=\"idle\"}[5m]))) and on (job, instance) (up{job=\"host\"} == 1) and on (job, instance) (node_scrape_collector_success{job=\"host\",collector=\"cpu\"} == 1)",
+                "legendFormat": "Host CPU",
+                "range": true,
+                "instant": false
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+                "noValue": "Unknown",
+                "color": {"mode": "palette-classic"},
+                "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "spanNulls": false, "showPoints": "never"}
+              },
+              "overrides": []
+            },
+            "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}}
+          },
+          {
+            "id": 2,
+            "type": "timeseries",
+            "title": "Host RAM used",
+            "description": "Shared Linux host memory excluding available memory, not a sum of app memory.",
+            "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+            "gridPos": {"x": 12, "y": 0, "w": 12, "h": 9},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+                "expr": "100 * (1 - node_memory_MemAvailable_bytes{job=\"host\"} / node_memory_MemTotal_bytes{job=\"host\"}) and on (job, instance) (up{job=\"host\"} == 1) and on (job, instance) (node_scrape_collector_success{job=\"host\",collector=\"meminfo\"} == 1)",
+                "legendFormat": "Host RAM",
+                "range": true,
+                "instant": false
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+                "noValue": "Unknown",
+                "color": {"mode": "palette-classic"},
+                "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "spanNulls": false, "showPoints": "never"}
+              },
+              "overrides": []
+            },
+            "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}}
+          },
+          {
+            "id": 3,
+            "type": "timeseries",
+            "title": "Docker local-volume filesystem used",
+            "description": "Utilization of the filesystem backing the empty Docker probe volume, including reserved space. Not all disks, nor CSK's own disk usage.",
+            "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+            "gridPos": {"x": 0, "y": 9, "w": 12, "h": 9},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+                "expr": "100 * (1 - node_filesystem_avail_bytes{job=\"host\",mountpoint=\"/host/disk\"} / node_filesystem_size_bytes{job=\"host\",mountpoint=\"/host/disk\"}) and on (job, instance, mountpoint) (node_filesystem_device_error{job=\"host\",mountpoint=\"/host/disk\"} == 0) and on (job, instance) (up{job=\"host\"} == 1) and on (job, instance) (node_scrape_collector_success{job=\"host\",collector=\"filesystem\"} == 1)",
+                "legendFormat": "Volume backing filesystem",
+                "range": true,
+                "instant": false
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent", "min": 0, "max": 100, "decimals": 1,
+                "noValue": "Unknown",
+                "color": {"mode": "palette-classic"},
+                "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "spanNulls": false, "showPoints": "never"}
+              },
+              "overrides": []
+            },
+            "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}}
+          },
+          {
+            "id": 4,
+            "type": "timeseries",
+            "title": "Exporter scrape and collectors",
+            "description": "1 = successful scrape or collector, 0 = failed. Missing series are unknown. A successful scrape alone does not imply every collector succeeded.",
+            "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+            "gridPos": {"x": 12, "y": 9, "w": 12, "h": 9},
+            "targets": [
+              {
+                "refId": "A",
+                "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+                "expr": "up{job=\"host\"}",
+                "legendFormat": "Scrape",
+                "range": true,
+                "instant": false
+              },
+              {
+                "refId": "B",
+                "datasource": {"type": "prometheus", "uid": "csk-host-prometheus"},
+                "expr": "node_scrape_collector_success{job=\"host\"} and on (job, instance) (up{job=\"host\"} == 1)",
+                "legendFormat": "{{collector}}",
+                "range": true,
+                "instant": false
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "unit": "none", "min": 0, "max": 1, "decimals": 0,
+                "noValue": "Unknown",
+                "color": {"mode": "palette-classic"},
+                "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 0, "spanNulls": false, "showPoints": "never", "lineInterpolation": "stepAfter"}
+              },
+              "overrides": []
+            },
+            "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}}
+          }
+        ]
+      }
+
 networks:
   # CSK Ops (base/csk-ops) also joins this one, to read the apps' own checks. Loki has no password, so
   # whatever joins it can read, add and delete every app's logs.
   default:
   traefik_proxy:
+    external: true
+  # Created by the host-metrics stack. That network must exist before deploying observability.
+  host_metrics:
+    name: csk-host-metrics
     external: true
 
 volumes:
