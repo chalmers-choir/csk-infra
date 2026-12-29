@@ -54,27 +54,31 @@ services:
     environment:
       GF_SERVER_ROOT_URL: https://${GRAFANA_HOST:?Set GRAFANA_HOST, e.g. grafana.chalmerssangkor.se}
       GF_SECURITY_COOKIE_SECURE: "true"
-      # The local admin account, for when Hub is down.
+      # The local admin account works even when GitHub is down.
       GF_SECURITY_ADMIN_USER: csk
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
       GF_SECURITY_SECRET_KEY: ${GRAFANA_SECRET_KEY:?Set GRAFANA_SECRET_KEY}
-      # Off until its Hub client exists.
-      GF_AUTH_GENERIC_OAUTH_ENABLED: ${GRAFANA_HUB_CLIENT_ID:+true}
-      GF_AUTH_GENERIC_OAUTH_NAME: CSK Hub
-      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: ${GRAFANA_HUB_CLIENT_ID:-}
-      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${GRAFANA_HUB_CLIENT_SECRET:-}
-      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile
-      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
-      GF_AUTH_GENERIC_OAUTH_AUTH_URL: ${GRAFANA_HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}/oauth2/authorize
-      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: ${GRAFANA_HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}/oauth2/token
-      GF_AUTH_GENERIC_OAUTH_API_URL: ${GRAFANA_HUB_ISSUER:-https://portal.chalmerssangkor.se/api/auth}/oauth2/userinfo
-      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: sub
-      GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH: sub
-      # Hub's website access: Hub admins and Webmästeriet. Anyone else is refused.
-      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: contains("https://chalmerssangkor.se/claims/website-roles" || `[]`, 'admin') && 'Editor'
-      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
-      # Hub is asked again every day, so someone who loses access is out by then.
-      GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 1d
+      # Use a new cookie name so a normal browser does not reuse a former Hub session.
+      GF_AUTH_LOGIN_COOKIE_NAME: grafana_github_session
+      GF_AUTH_DISABLE_LOGIN: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "false"
+      GF_AUTH_GITHUB_ENABLED: "true"
+      GF_AUTH_GITHUB_AUTO_LOGIN: "false"
+      GF_AUTH_GITHUB_CLIENT_ID: ${GRAFANA_GITHUB_CLIENT_ID:?Set GRAFANA_GITHUB_CLIENT_ID}
+      GF_AUTH_GITHUB_CLIENT_SECRET: ${GRAFANA_GITHUB_CLIENT_SECRET:?Set GRAFANA_GITHUB_CLIENT_SECRET}
+      GF_AUTH_GITHUB_SCOPES: user:email,read:org
+      # webmasters-active: Grafana's native provider uses GitHub's numeric team ID.
+      GF_AUTH_GITHUB_ALLOWED_ORGANIZATIONS: chalmers-choir
+      GF_AUTH_GITHUB_TEAM_IDS: "21242525"
+      GF_AUTH_GITHUB_ROLE_ATTRIBUTE_PATH: "contains(groups || `[]`, '@chalmers-choir/webmasters-active') && 'Editor'"
+      GF_AUTH_GITHUB_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GITHUB_SKIP_ORG_ROLE_SYNC: "false"
+      GF_AUTH_GITHUB_ALLOW_ASSIGN_GRAFANA_ADMIN: "false"
+      GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP: "false"
+      GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 4h
+      GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 1h
       # Nothing is fetched from or reported to grafana.com.
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
