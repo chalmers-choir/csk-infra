@@ -114,7 +114,7 @@ services:
       - traefik_proxy
     labels:
       # Compose doesn't notice when a config's content changes. Raise this to recreate the container.
-      - csk.config-version=6
+      - csk.config-version=7
       - traefik.enable=true
       - traefik.docker.network=traefik_proxy
       - traefik.http.routers.grafana.rule=Host(`${GRAFANA_HOST:?Set GRAFANA_HOST}`)
@@ -315,15 +315,15 @@ configs:
           folder: CSK
           interval: 1m
           rules:
-            # 1 for a feature whose latest check failed. Checks that wait for the domain count as working,
-            # as in CSK Ops.
+            # During the handoff, either source's latest failure counts, with one stable
+            # (stack, feature) alert. Only rows in the latest verified Ops collection round count.
+            # The website still uses legacy reporting until its production domain is switched.
             - uid: csk-feature-fails
               title: Feature fails
               condition: failing
               for: 15m
-              # An app that stops reporting hasn't recovered. By then the other rule has taken over.
+              # Silence is not recovery. By then the other rule has taken over.
               missing_series_evals_to_resolve: 10
-              # The other rule reports missing logs and a broken Loki.
               noDataState: OK
               execErrState: KeepLast
               data:
@@ -334,10 +334,32 @@ configs:
                     refId: checks
                     queryType: instant
                     expr: >-
-                      last_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
-                      |= "feature.checked" | json msg, feature, state, reason | msg="feature.checked"
-                      | label_format value=`{{if ne .state "failed"}}0{{else if and (hasPrefix "http_4" .reason) (or (and (eq .stack "chalmers-sangkor") (eq .feature "public-address")) (and (eq .stack "csk-bookie") (eq .feature "website")))}}0{{else}}1{{end}}`
-                      | unwrap value [11m]) by (stack, feature)
+                      max by (stack, feature) (
+                        last_over_time({environment="production", stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
+                          |= "feature.checked" | json msg, feature, state, reason | msg="feature.checked"
+                          | feature!="" | state=~"ok|off|failed"
+                          | label_format value=`{{if ne .state "failed"}}0{{else if and (hasPrefix "http_4" .reason) (or (and (eq .stack "chalmers-sangkor") (eq .feature "public-address")) (and (eq .stack "csk-bookie") (eq .feature "website")))}}0{{else}}1{{end}}`
+                          | unwrap value | __error__="" [11m]) by (stack, feature)
+                        or (
+                          last_over_time({stack="csk-ops", environment="production"}
+                            |= "ops.feature-polled" | json msg, targetApp, targetEnvironment, targetVersion, feature, state, checkedAt, collectedAt
+                            | msg="ops.feature-polled" | targetEnvironment="production"
+                            | targetApp=~"csk-hub|csk-bookie|klokkylen|utantill" | targetVersion!=""
+                            | feature!="" | checkedAt!="" | collectedAt!="" | state=~"ok|off|failed|waiting"
+                            | label_format value=`{{if or (eq .state "ok") (eq .state "off") (and (eq .state "waiting") (eq .targetApp "csk-bookie") (eq .feature "website"))}}0{{else}}1{{end}}`
+                            | label_format stack=targetApp, sourceState="fresh"
+                            | unwrap value | __error__="" [11m]) by (stack, feature, targetVersion, collectedAt, sourceState)
+                          and on (stack, targetVersion, collectedAt, sourceState)
+                          topk by (stack) (1,
+                            last_over_time({stack="csk-ops", environment="production"}
+                              |= "ops.feature-source" | json msg, targetApp, targetEnvironment, targetVersion, state, checkedAt
+                              | msg="ops.feature-source" | targetEnvironment="production"
+                              | targetApp=~"csk-hub|csk-bookie|klokkylen|utantill"
+                              | label_format stack=targetApp, collectedAt=checkedAt, sourceState=state, epoch=`{{ unixEpochMillis __timestamp__ }}`
+                              | unwrap epoch | __error__="" [11m]) by (stack, targetVersion, collectedAt, sourceState)
+                          )
+                        )
+                      )
                 - refId: failing
                   datasourceUid: __expr__
                   model:
@@ -346,7 +368,9 @@ configs:
                     expression: checks
                     conditions: [{evaluator: {type: gt, params: [0]}}]
               labels: {environment: production}
-            # 0 for an app that hasn't logged a check for 11 minutes, so this fires after about 16.
+            # Require the latest complete, fresh Ops round (matching source's target version,
+            # collection timestamp and unique feature count), not merely an old successful row.
+            # The website remains a legacy-only target until its production domain is switched.
             - uid: csk-no-reports
               title: No reports
               condition: silent
@@ -361,8 +385,39 @@ configs:
                     refId: reports
                     queryType: instant
                     expr: >-
-                      sum by (stack) (count_over_time({stack=~"csk-hub|csk-bookie|chalmers-sangkor|klokkylen|utantill"}
-                      |= "feature.checked" [11m]))
+                      max by (stack) (
+                        (
+                          count by (stack, targetVersion, collectedAt, sourceState) (
+                            last_over_time({stack="csk-ops", environment="production"}
+                              |= "ops.feature-polled" | json msg, targetApp, targetEnvironment, targetVersion, feature, state, checkedAt, collectedAt
+                              | msg="ops.feature-polled" | targetEnvironment="production"
+                              | targetApp=~"csk-hub|csk-bookie|klokkylen|utantill" | targetVersion!=""
+                              | feature!="" | checkedAt!="" | collectedAt!="" | state=~"ok|off|failed|waiting"
+                              | label_format stack=targetApp, sourceState="fresh", present="1"
+                              | unwrap present | __error__="" [11m]) by (stack, feature, targetVersion, collectedAt, sourceState)
+                          )
+                          == on (stack, targetVersion, collectedAt, sourceState)
+                          last_over_time({stack="csk-ops", environment="production"}
+                            |= "ops.feature-source" | json msg, targetApp, targetEnvironment, targetVersion, state, checkedAt, featureCount
+                            | msg="ops.feature-source" | targetEnvironment="production"
+                            | targetApp=~"csk-hub|csk-bookie|klokkylen|utantill" | targetVersion!="" | checkedAt!=""
+                            | state="fresh" | featureCount >= 1 | featureCount <= 64
+                            | label_format stack=targetApp, collectedAt=checkedAt, sourceState=state
+                            | unwrap featureCount | __error__="" [11m]) by (stack, targetVersion, collectedAt, sourceState)
+                        )
+                        and on (stack, targetVersion, collectedAt, sourceState)
+                        topk by (stack) (1,
+                          last_over_time({stack="csk-ops", environment="production"}
+                            |= "ops.feature-source" | json msg, targetApp, targetEnvironment, targetVersion, state, checkedAt
+                            | msg="ops.feature-source" | targetEnvironment="production"
+                            | targetApp=~"csk-hub|csk-bookie|klokkylen|utantill"
+                            | label_format stack=targetApp, collectedAt=checkedAt, sourceState=state, epoch=`{{ unixEpochMillis __timestamp__ }}`
+                            | unwrap epoch | __error__="" [11m]) by (stack, targetVersion, collectedAt, sourceState)
+                        )
+                      )
+                      or sum by (stack) (count_over_time({stack="chalmers-sangkor", environment="production"}
+                        |= "feature.checked" | json msg, feature, state | msg="feature.checked"
+                        | feature!="" | state=~"ok|off|failed" | __error__="" [11m]))
                       or label_replace(vector(0), "stack", "csk-hub", "", "")
                       or label_replace(vector(0), "stack", "csk-bookie", "", "")
                       or label_replace(vector(0), "stack", "chalmers-sangkor", "", "")
@@ -410,7 +465,8 @@ configs:
             {{ define "csk.problem" -}}
             {{ if eq .Labels.alertname "DatasourceError" }}reading the logs
             {{- else if .Labels.feature }}{{ reReplaceAll "-" " " .Labels.feature }} in {{ template "csk.app" . }}
-            {{- else if .Labels.stack }}no reports from {{ template "csk.app" . }}
+            {{- else if eq .Labels.stack "chalmers-sangkor" }}no reports from {{ template "csk.app" . }}
+            {{- else if .Labels.stack }}no fresh Ops reports for {{ template "csk.app" . }}
             {{- else }}{{ .Labels.alertname }}{{ end }}
             {{- end }}
             {{ define "csk.subject" -}}
@@ -428,7 +484,7 @@ configs:
             {{ range .Alerts.Resolved }}- {{ if or .Labels.feature (not .Labels.stack) }}{{ template "csk.problem" . }}{{ else }}reports from {{ template "csk.app" . }}{{ end }}
             {{ end }}
             {{ end }}
-            {{- if .Alerts.Firing }}"No reports" means that the app is down, or that its logs don't arrive.
+            {{- if .Alerts.Firing }}"No reports" means Ops has no complete fresh diagnostics for an app, or (for the website) the app's own logs are missing.
             {{ end }}
             {{- end }}
   # The dashboard "CSK apps". docs/observability.md says how to change it. $$ is a literal dollar.

@@ -79,5 +79,7 @@ jobs:
         run: shellcheck scripts/*/*.sh
       - if: steps.scope.outputs.database_browser == 'true'
         run: python3 scripts/tests/test_database_browser.py
+      - if: steps.scope.outputs.observability == 'true'
+        run: python3 scripts/tests/test_observability_alerts.py
       - if: steps.scope.outputs.all == 'true'
         run: python3 scripts/tests/test_check_scope.py

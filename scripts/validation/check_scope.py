@@ -5,6 +5,9 @@ import sys
 def select(paths):
     suites = set()
     for path in paths:
+        if path.startswith(('infrastructure/observability/', 'scripts/tests/test_observability_alerts.py',
+                            'scripts/validation/check_scope.py', '.github/workflows/checks.yml')):
+            suites.add('observability')
         if path.startswith(('infrastructure/drizzle-gateway/', 'infrastructure/postgres/',
                             'scripts/tests/test_database_browser.py')):
             suites.add('database_browser')
