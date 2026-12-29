@@ -96,6 +96,35 @@ shown in Portainer under **Networks**. It is the same in every environment.
 
 ## GitHub
 
+### CSK Ops GitHub operator login
+
+Hub sign-in remains available for authorized choir administrators to view status. To enable
+operator access, register a separate OAuth App for each environment under the
+[chalmers-choir organization OAuth App settings](https://github.com/organizations/chalmers-choir/settings/applications).
+Set the homepage and authorization callback as follows:
+
+| Environment | Homepage | Authorization callback |
+| --- | --- | --- |
+| Staging | `https://staging-ops.chalmerssangkor.se` | `https://staging-ops.chalmerssangkor.se/api/auth/github/callback` |
+| Production | `https://ops.chalmerssangkor.se` | `https://ops.chalmerssangkor.se/api/auth/github/callback` |
+
+Only active members of the existing `chalmers-choir/webmasters-active` team may sign in as operators.
+If the organization restricts OAuth App access, approve the OAuth Apps so Ops can check the
+signed-in user's active team membership.
+Ops requests the `read:org` scope; no repository write permissions are needed for login.
+
+In each environment's existing `csk-ops` settings file, add the OAuth App's client ID as
+`GITHUB_CLIENT_ID` and generated client secret as `GITHUB_CLIENT_SECRET`. The operator team is fixed by the
+application, not configured in Portainer.
+Use the [normal encrypted settings procedure](environment.md#change-a-value): save both new
+credentials together, review their names, encrypt and commit, then plan and apply to the matching
+Portainer stack before deploying the Ops release. Keep the existing Hub credentials and
+`COOKIE_SECRET` unchanged. Old image versions ignore the new settings, and leaving both GitHub
+credentials unset keeps Hub-only access.
+
+After the Ops release, verify a Hub administrator can still view status, a GitHub operator can
+sign in, and a GitHub account outside `chalmers-choir/webmasters-active` is denied.
+
 ### `CSK_INFRA_TOKEN`
 
 Lets an app's release start a deployment here. It is an Actions secret in each app's repository, and it

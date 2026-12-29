@@ -86,6 +86,34 @@ def hub_staging_smtp_problem():
     return '' if all(environment.get(key) == value for key, value in expected.items()) else 'does not honour SMTP settings'
 
 
+def ops_github_login_problem(tier):
+    """Ops must retain Hub login when opting into GitHub operator login."""
+    variables = placeholders('base/csk-ops')
+    github = {
+        'GITHUB_CLIENT_ID': 'dummy-github-client',
+        'GITHUB_CLIENT_SECRET': 'dummy-github-secret',
+    }
+    hub = {
+        'OIDC_ISSUER': variables['HUB_ISSUER'],
+        'OIDC_CLIENT_ID': variables['HUB_CLIENT_ID'],
+        'OIDC_CLIENT_SECRET': variables['HUB_CLIENT_SECRET'],
+        'COOKIE_SECRET': variables['COOKIE_SECRET'],
+    }
+    without = {key: value for key, value in variables.items() if key not in github}
+    defaults = {'GITHUB_CLIENT_ID': '', 'GITHUB_CLIENT_SECRET': ''}
+    files = ['base/csk-ops/compose.yml', f'{tier}/csk-ops/compose.yml']
+    for extra, expected in (({}, defaults),
+                            ({key: '' for key in github}, defaults),
+                            (github, github)):
+        result = compose(files, {**without, **extra}, '--format', 'json')
+        if result.returncode:
+            return 'unable to render Ops Compose files'
+        environment = json.loads(result.stdout)['services']['app']['environment']
+        if not all(environment.get(key) == value for key, value in {**hub, **expected}.items()):
+            return 'GitHub operator or existing Hub sign-in configuration differs'
+    return ''
+
+
 def checks():
     """What was checked, and the problem or an empty string."""
     for path in sorted((ROOT / 'infrastructure').glob('*/compose.yml')):
@@ -119,6 +147,8 @@ def checks():
     for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
         yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
+    for tier in ('production', 'staging'):
+        yield f'{tier}/csk-ops supports optional GitHub login', ops_github_login_problem(tier)
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
         folder = f'production/{path.parent.name}'
