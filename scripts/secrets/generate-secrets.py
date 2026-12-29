@@ -138,8 +138,6 @@ class Environment:
             'S3_ENDPOINT': f'https://{env}-s3.{DOMAIN}',
         }.get(key) or {
             ('drizzle-gateway', 'GATEWAY_HOST'): f'{env}-db.{DOMAIN}',
-            ('drizzle-gateway', 'GATEWAY_DATABASE_ROLE'): 'csk_browser_staging',
-            ('drizzle-gateway', 'GATEWAY_DATABASE_LABEL'): 'STAGING',
             ('storage', 'S3_HOST'): f'{env}-s3.{DOMAIN}',
             ('postgres', 'POSTGRES_VOLUME'): f'csk-{env}-postgres-data',
             ('chalmers-sangkor', 'BOOKIE_URL'): f"https://{hosts['csk-bookie']}.{DOMAIN}",
@@ -266,7 +264,6 @@ def main():
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
     if name != 'dev':
         env.render('drizzle-gateway', 'infrastructure')
-        env.derived['BROWSER_PASSWORD'] = env.read('drizzle-gateway')['BROWSER_PASSWORD']
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
     check_storage(name, 'storage', env.read('storage'), seen)

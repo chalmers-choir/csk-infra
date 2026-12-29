@@ -195,7 +195,7 @@ class NonProductionNetwork(unittest.TestCase):
         read(dev, 'dev')
         docker('stop', prefix + '-dev')
         read(stage, 'staging')
-        # The staging Gateway must still serve its password page while DEV PostgreSQL is down.
+        # An empty Gateway must still serve its password page while DEV is down.
         gw = prefix + '-gateway'
         gateway_image = image(GATEWAY, 'drizzle-team/gateway')
         docker('pull', gateway_image)
@@ -210,11 +210,14 @@ class NonProductionNetwork(unittest.TestCase):
                '--init', '--restart', 'no', '--entrypoint', 'bun',
                '-e', 'PORT=4983', '-e', 'STORE_PATH=/app',
                '-e', f'MASTERPASS={PASSWORD}',
-               '-e', f'DATABASE_URL_STAGING_SAMPLE=postgres://postgres:{PASSWORD}@csk-postgres.{stage}:5432/staging',
-               '-e', f'DATABASE_URL_DEV_SAMPLE=postgres://postgres:disabled@csk-postgres.{dev}:5432/dev',
                gateway_image, '-e', program)
         self.addCleanup(docker, 'rm', '-f', gw, check=False)
         docker('network', 'connect', dev, gw)
+        config = json.loads(docker('inspect', gw).stdout)[0]
+        keys = {entry.split('=', 1)[0] for entry in config['Config']['Env']}
+        self.assertFalse(any(key.startswith('DATABASE_URL') for key in keys))
+        self.assertIn('/app', config['HostConfig']['Tmpfs'])
+
         def expect_gateway():
             for _ in range(15):
                 response = docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/', check=False)

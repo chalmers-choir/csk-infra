@@ -66,14 +66,9 @@ def create(args):
         csk.check(values.get(key) == host, f'{key} does not match {host}. Review DNS and stack settings.')
         print(f'Public hostname: {host}')
     if template.parent.name == 'drizzle-gateway':
-        expected = {
-            'production': ('csk-database', 'csk_browser_readonly', 'PRODUCTION'),
-            'staging': ('csk-staging-database', 'csk_browser_staging', 'STAGING'),
-        }[environment]
-        csk.check(tuple(values.get(key) for key in ('DATABASE_NETWORK', 'GATEWAY_DATABASE_ROLE', 'GATEWAY_DATABASE_LABEL')) == expected,
-                  'Unexpected database network, role or label for Gateway.')
-        csk.check(environment == 'staging' or not values.get('DEV_BROWSER_PASSWORD'),
-                  'DEV browser credentials are only permitted in the staging Gateway.')
+        expected = {'production': 'csk-database', 'staging': 'csk-staging-database'}[environment]
+        csk.check(values.get('DATABASE_NETWORK') == expected,
+                  'Unexpected database network for Gateway.')
     required = set()
     for path in [compose, *additional]:
         required.update(re.findall(r'\$\{([A-Za-z_][A-Za-z0-9_]*):\?',
