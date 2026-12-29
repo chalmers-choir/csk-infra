@@ -6,6 +6,7 @@ import re
 import socket
 import subprocess
 import threading
+import textwrap
 import time
 import unittest
 import urllib.error
@@ -154,6 +155,12 @@ class DatabaseGrants(unittest.TestCase):
 
 
 
+def gateway_supervisor():
+    # Read the exact deployed Bun entrypoint's YAML block, only shorten constants in the test.
+    block = GATEWAY.read_text().split('      - |\n', 1)[1].split('\n    mem_limit:', 1)[0]
+    return textwrap.dedent(block)
+
+
 class NonProductionNetwork(unittest.TestCase):
     def test_network_qualified_postgres_and_unavailable_dev(self):
         prefix = 'gateway-network-' + uuid.uuid4().hex[:10]
@@ -194,18 +201,18 @@ class NonProductionNetwork(unittest.TestCase):
         docker('pull', gateway_image)
         image_config = json.loads(docker('image', 'inspect', gateway_image).stdout)[0]['Config']
         self.assertEqual(image_config['Entrypoint'], ['bun', 'run', 'index.js'])
-        self.assertFalse(image_config['Cmd'])
+        self.assertFalse(image_config.get('Cmd'))
         self.assertEqual(image_config['WorkingDir'], '/entry')
-        # Exercise the actual deployed entrypoint with just the one-hour duration shortened.
-        entrypoint = json.loads(re.search(r'^    entrypoint: (\["timeout".*\])$', GATEWAY.read_text(), re.MULTILINE)[1])
-        entrypoint[5] = '20'
+        # Exercise the actual deployed supervisor, shortening only the lifetime.
+        program = gateway_supervisor().replace('const LIFETIME_MS = 60 * 60 * 1000;', 'const LIFETIME_MS = 20000;')
+        started = time.monotonic()
         docker('run', '--detach', '--name', gw, '--network', stage, '--tmpfs', '/app',
-               '--init', '--restart', 'no', '--entrypoint', entrypoint[0],
+               '--init', '--restart', 'no', '--entrypoint', 'bun',
                '-e', 'PORT=4983', '-e', 'STORE_PATH=/app',
                '-e', f'MASTERPASS={PASSWORD}',
                '-e', f'DATABASE_URL_STAGING_SAMPLE=postgres://postgres:{PASSWORD}@csk-postgres.{stage}:5432/staging',
                '-e', f'DATABASE_URL_DEV_SAMPLE=postgres://postgres:disabled@csk-postgres.{dev}:5432/dev',
-               gateway_image, *entrypoint[1:])
+               gateway_image, '-e', program)
         self.addCleanup(docker, 'rm', '-f', gw, check=False)
         docker('network', 'connect', dev, gw)
         def expect_gateway():
@@ -218,6 +225,7 @@ class NonProductionNetwork(unittest.TestCase):
 
         expect_gateway()
         docker('wait', gw, timeout=30)
+        self.assertGreaterEqual(time.monotonic() - started, 18)
         time.sleep(2)
         state = json.loads(docker('inspect', gw).stdout)[0]
         self.assertFalse(state['State']['Running'])
@@ -229,14 +237,19 @@ class NonProductionNetwork(unittest.TestCase):
         docker('stop', gw)
 
     def test_timeout_kills_a_process_ignoring_term(self):
-        # Use the exact pinned Gateway image and timeout utility, no network or secrets.
-        program = "process.on('SIGTERM', () => console.log('term received')); console.log('ready'); setInterval(() => {}, 1000)"
-        result = docker('run', '--rm', '--init', '--network', 'none', '--entrypoint', 'timeout',
-                        image(GATEWAY, 'drizzle-team/gateway'), '-s', 'TERM', '-k', '1', '2',
-                        'bun', '-e', program, check=False, timeout=15)
-        self.assertIn('ready', result.stdout)
-        self.assertIn('term received', result.stdout)
-        self.assertNotEqual(result.returncode, 0)
+        # The same supervisor, with a synthetic child which deliberately ignores SIGTERM.
+        child = "process.on('SIGTERM', () => console.log('term received')); console.log('ready'); setInterval(() => {}, 1000)"
+        program = (gateway_supervisor()
+                   .replace('const LIFETIME_MS = 60 * 60 * 1000;', 'const LIFETIME_MS = 2000;')
+                   .replace('const SHUTDOWN_GRACE_MS = 5 * 1000;', 'const SHUTDOWN_GRACE_MS = 1000;')
+                   .replace('["bun", "run", "index.js"]', json.dumps(['bun', '-e', child])))
+        name = 'gateway-timeout-test-' + uuid.uuid4().hex[:10]
+        self.addCleanup(docker, 'rm', '-f', name, check=False)
+        result = docker('run', '--rm', '--name', name, '--init', '--network', 'none', '--entrypoint', 'bun',
+                        image(GATEWAY, 'drizzle-team/gateway'), '-e', program, check=False, timeout=15)
+        self.assertIn('ready', result.stdout, result.stderr)
+        self.assertIn('term received', result.stdout, result.stderr)
+        self.assertEqual(result.returncode, 124, result.stderr)
 
 
 
