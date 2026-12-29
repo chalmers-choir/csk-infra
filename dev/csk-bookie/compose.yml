@@ -13,7 +13,7 @@ services:
       S3_BUCKET: csk-bookie
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.6.0@sha256:36fc5539349f5caa56ad17470c8fed467ea2ff7a6b97445acc6e4fbc04679181
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.6.1@sha256:bee96ec8ebf889708b2dd100a8001a553ff55042ac47e092473173b57e313a6c
     mem_limit: 512m
   api:
     environment:
@@ -26,12 +26,12 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: CSK Bookie <bookie@dev-bookie.chalmerssangkor.se>
-    image: ghcr.io/chalmers-choir/csk-bookie-api:0.6.0@sha256:36fc5539349f5caa56ad17470c8fed467ea2ff7a6b97445acc6e4fbc04679181
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.6.1@sha256:bee96ec8ebf889708b2dd100a8001a553ff55042ac47e092473173b57e313a6c
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-bookie-web:0.6.0@sha256:83c3697bb9f84e24a7633bdb36dbc9ad7afd7fe0ed4d041164a1bc783c410a02
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.6.1@sha256:438cd977cae7b1115281160974307ed06c420b6884dd06eddceb4460a512544e
     mem_limit: 128m
 
 configs:
@@ -43,9 +43,8 @@ configs:
       import { S3Client, SQL } from "bun";
 
       const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
-      // Hub's demo data needs BETTER_AUTH_SECRET, but its db:migrate only runs without it: the API has that
-      // setting, and the job that migrates doesn't.
-      const { BETTER_AUTH_SECRET: _, ...migrationEnv } = process.env;
+      // Hub's demo data needs these values, but its db:migrate does not.
+      const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, ...migrationEnv } = process.env;
       if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
       const sql = new SQL(DATABASE_URL!, { max: 1 });
@@ -90,7 +89,9 @@ configs:
       async function missingForDemoData() {
         const { scripts } = await Bun.file("package.json").json();
         if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
-        const empty = Object.keys(process.env).filter((name) => name.startsWith("DEMO_") && !process.env[name]);
+        // The diagnostics service client is optional; it must not stop normal demo resets.
+        const empty = Object.keys(process.env).filter((name) =>
+          name.startsWith("DEMO_") && name !== "DEMO_OPS_SERVICE_CLIENT" && !process.env[name]);
         if (empty.length) return `$${empty.join(" and ")} must be set`;
       }
 
