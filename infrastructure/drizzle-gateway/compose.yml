@@ -67,6 +67,10 @@ services:
     logging: *logging
     image: ghcr.io/drizzle-team/gateway:1.8.0@sha256:aa4043b95d7668905415db777c20f7255eb80e469fc07d6c4a5a176eb6f572bb
     restart: "no"
+    # The pinned image normally starts bun run index.js in /entry. Stop after one hour, even
+    # if users are still browsing; allow five seconds for shutdown before killing the process.
+    init: true
+    entrypoint: ["timeout", "-s", "TERM", "-k", "5", "3600", "bun", "run", "index.js"]
     mem_limit: 512m
     environment:
       - PORT=4983
