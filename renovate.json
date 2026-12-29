@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>chalmers-choir/.github:renovate-preset"],
-  "enabledManagers": ["docker-compose", "custom.regex"],
+  "enabledManagers": ["docker-compose", "custom.regex", "github-actions"],
   "packageRules": [
     {
       "description": "Only reviewed third-party infrastructure images are managed here.",
