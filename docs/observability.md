@@ -140,10 +140,11 @@ Grafana still sends alerts when Ops is down. In **Explore**, search the old and 
 Two checks in production wait until `chalmerssangkor.se` points to the new website: `public-address`
 in the website, and `website` in Bookie. The legacy HTTP 4xx exception and Ops' explicit Bookie
 `waiting` result are limited to those checks. Keep the production Bookie website check's legacy
-domain evidence until the switch; don't use waiting for any other feature. The production website
-still reports through its own logs only. Once the website's new image is serving the public domain
-and its Ops diagnostics are verified, review the exceptions and enable its direct reporting in both
-alert rules.
+domain evidence until the switch; don't use waiting for any other feature. Grafana still looks only
+for the production website's legacy log reports. Since 0.7.1 removes that reporter and the public
+domain has not switched, missing website reports are expected. A
+[website-only notification mute](#website-domain-cutover) prevents emails during this period without
+hiding alerts in Grafana.
 
 ### Move feature checks to Ops
 
@@ -160,9 +161,9 @@ alert rules.
    cannot satisfy that requirement. The website retains the legacy no-reports rule.
 3. In Grafana, confirm the new and old sources have equivalent feature coverage and failures,
    silence and recovery are detected. The source alert must fire if Ops stops reporting even when
-   the app logs are still arriving. Only then retire redundant app feature timers; keep the
-   Bookie domain evidence and the production website's legacy timer until the separate domain
-   cutover is verified. Keep unrelated delivery/payment/realtime jobs. Uptime checks from outside
+   the app logs are still arriving. Only then retire redundant app feature timers. Keep the
+   Bookie domain evidence and the website-only notification mute until the separate domain cutover
+   is verified. Keep unrelated delivery/payment/realtime jobs. Uptime checks from outside
    the server remain independent.
 
 ## Dashboards
@@ -194,7 +195,7 @@ Grafana sends an email to [the webmaster and the people you add](#add-or-remove-
 | --- | --- | --- |
 | *email in Hub* | At least one active source keeps reporting a feature failure | 15 to 20 minutes |
 | *no fresh Ops reports for Hub* | Ops has no complete, verified recent round for the app | 5 minutes after an unavailable source, or about 16 minutes after the last report |
-| *no reports from Website* | The website's legacy checks no longer reach Loki | 15 to 20 minutes |
+| *no reports from Website* | The website's legacy checks no longer reach Loki | 15 to 20 minutes; email muted until the domain switch |
 | *reading the logs* | Grafana can't search the logs, so it can't see anything else either | 5 minutes |
 
 What breaks at the same time comes in one email, such as Hub and the sign-in of every app. Another one
@@ -209,6 +210,22 @@ account is down. Checks from outside the server are
 The rules, the text and who gets them are the config `alerting` in the Compose file, so they can't be edited
 in Grafana. Under **Alerting → Alert rules** you see their state, also when no email is set up. To pause the
 emails, add a silence under **Alerting → Silences**.
+
+### Website domain cutover
+
+Until the new production website serves `chalmerssangkor.se`, the `website-domain-cutover` notification
+policy mutes emails for production website alert instances only, all day. The alerts still evaluate
+and appear in Grafana. Other apps and datasource-error alerts continue to notify.
+
+At the domain switch:
+
+1. Verify the production public health endpoint reports the intended deployed version, the new
+   website serves the live domain and Ops receives its complete fresh diagnostic rounds.
+2. In the observability Compose file, enable the website's direct reporting in both alert rules
+   and review the temporary website and Bookie domain exceptions.
+3. Remove the child notification policy and its `website-domain-cutover` mute interval definition,
+   raise Grafana's `csk.config-version`, and deploy the change. The production website then uses the
+   default notification policy like the other apps. Confirm the website reports normally in Grafana.
 
 ### Add or remove someone
 
