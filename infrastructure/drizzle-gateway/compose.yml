@@ -67,6 +67,34 @@ services:
     logging: *logging
     image: ghcr.io/drizzle-team/gateway:1.8.0@sha256:aa4043b95d7668905415db777c20f7255eb80e469fc07d6c4a5a176eb6f572bb
     restart: "no"
+    # The image includes Bun, not a verified timeout utility. Supervise its normal command without
+    # needing a shell, Docker socket, external timer or custom image.
+    init: true
+    entrypoint:
+      - bun
+      - -e
+      - |
+        const LIFETIME_MS = 60 * 60 * 1000;
+        const SHUTDOWN_GRACE_MS = 5 * 1000;
+        const gateway = Bun.spawn(["bun", "run", "index.js"], {
+          stdin: "inherit", stdout: "inherit", stderr: "inherit"
+        });
+        let killTimer;
+        function stop() {
+          if (killTimer !== undefined) return;
+          killTimer = setTimeout(() => {
+            gateway.kill("SIGKILL");
+            process.exit(124);
+          }, SHUTDOWN_GRACE_MS);
+          gateway.kill("SIGTERM");
+        }
+        const lifetime = setTimeout(stop, LIFETIME_MS);
+        process.on("SIGTERM", stop);
+        process.on("SIGINT", stop);
+        const code = await gateway.exited;
+        clearTimeout(lifetime);
+        clearTimeout(killTimer);
+        process.exit(code);
     mem_limit: 512m
     environment:
       - PORT=4983

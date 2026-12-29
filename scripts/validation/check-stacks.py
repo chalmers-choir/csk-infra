@@ -57,6 +57,13 @@ def gateway_problem():
     prod, test = (config['services']['gateway'] for config in (prod_config, test_config))
     if prod['image'] != test['image']:
         return 'staging uses a different Gateway image'
+    entrypoint = prod.get('entrypoint', [])
+    if (len(entrypoint) != 3 or entrypoint[:2] != ['bun', '-e'] or
+            'const LIFETIME_MS = 60 * 60 * 1000;' not in entrypoint[2] or
+            'const SHUTDOWN_GRACE_MS = 5 * 1000;' not in entrypoint[2] or
+            test.get('entrypoint') != entrypoint or
+            any(service.get('restart') != 'no' or service.get('init') is not True for service in (prod, test))):
+        return 'Gateway must stop after one hour and not restart automatically'
     if set(prod['networks']) != {'gateway', 'database'} or set(test['networks']) != {'gateway', 'database', 'dev_database'}:
         return 'Gateway network isolation changed'
     if (prod_config['networks']['database']['name'] != 'csk-database' or

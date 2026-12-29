@@ -6,6 +6,7 @@ import re
 import socket
 import subprocess
 import threading
+import textwrap
 import time
 import unittest
 import urllib.error
@@ -154,6 +155,12 @@ class DatabaseGrants(unittest.TestCase):
 
 
 
+def gateway_supervisor():
+    # Read the exact deployed Bun entrypoint's YAML block, only shorten constants in the test.
+    block = GATEWAY.read_text().split('      - |\n', 1)[1].split('\n    mem_limit:', 1)[0]
+    return textwrap.dedent(block)
+
+
 class NonProductionNetwork(unittest.TestCase):
     def test_network_qualified_postgres_and_unavailable_dev(self):
         prefix = 'gateway-network-' + uuid.uuid4().hex[:10]
@@ -190,23 +197,62 @@ class NonProductionNetwork(unittest.TestCase):
         read(stage, 'staging')
         # An empty Gateway must still serve its password page while DEV is down.
         gw = prefix + '-gateway'
+        gateway_image = image(GATEWAY, 'drizzle-team/gateway')
+        docker('pull', gateway_image)
+        image_config = json.loads(docker('image', 'inspect', gateway_image).stdout)[0]['Config']
+        self.assertEqual(image_config['Entrypoint'], ['bun', 'run', 'index.js'])
+        self.assertFalse(image_config.get('Cmd'))
+        self.assertEqual(image_config['WorkingDir'], '/entry')
+        # Exercise the actual deployed supervisor, shortening only the lifetime.
+        program = gateway_supervisor().replace('const LIFETIME_MS = 60 * 60 * 1000;', 'const LIFETIME_MS = 20000;')
+        started = time.monotonic()
         docker('run', '--detach', '--name', gw, '--network', stage, '--tmpfs', '/app',
+               '--init', '--restart', 'no', '--entrypoint', 'bun',
                '-e', 'PORT=4983', '-e', 'STORE_PATH=/app',
                '-e', f'MASTERPASS={PASSWORD}',
-               image(GATEWAY, 'drizzle-team/gateway'))
+               gateway_image, '-e', program)
         self.addCleanup(docker, 'rm', '-f', gw, check=False)
         docker('network', 'connect', dev, gw)
         config = json.loads(docker('inspect', gw).stdout)[0]
         keys = {entry.split('=', 1)[0] for entry in config['Config']['Env']}
         self.assertFalse(any(key.startswith('DATABASE_URL') for key in keys))
         self.assertIn('/app', config['HostConfig']['Tmpfs'])
-        for _ in range(60):
-            response = docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/', check=False)
-            if response.returncode == 0:
-                break
-            time.sleep(1)
-        else:
+
+        def expect_gateway():
+            for _ in range(15):
+                response = docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/', check=False)
+                if response.returncode == 0:
+                    return
+                time.sleep(1)
             self.fail('Gateway unavailable with DEV PostgreSQL stopped: ' + docker('logs', gw, check=False).stdout)
+
+        expect_gateway()
+        docker('wait', gw, timeout=30)
+        self.assertGreaterEqual(time.monotonic() - started, 18)
+        time.sleep(2)
+        state = json.loads(docker('inspect', gw).stdout)[0]
+        self.assertFalse(state['State']['Running'])
+        self.assertEqual(state['RestartCount'], 0)
+        self.assertNotEqual(docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/',
+                                   check=False).returncode, 0)
+        docker('start', gw)
+        expect_gateway()
+        docker('stop', gw)
+
+    def test_timeout_kills_a_process_ignoring_term(self):
+        # The same supervisor, with a synthetic child which deliberately ignores SIGTERM.
+        child = "process.on('SIGTERM', () => console.log('term received')); console.log('ready'); setInterval(() => {}, 1000)"
+        program = (gateway_supervisor()
+                   .replace('const LIFETIME_MS = 60 * 60 * 1000;', 'const LIFETIME_MS = 2000;')
+                   .replace('const SHUTDOWN_GRACE_MS = 5 * 1000;', 'const SHUTDOWN_GRACE_MS = 1000;')
+                   .replace('["bun", "run", "index.js"]', json.dumps(['bun', '-e', child])))
+        name = 'gateway-timeout-test-' + uuid.uuid4().hex[:10]
+        self.addCleanup(docker, 'rm', '-f', name, check=False)
+        result = docker('run', '--rm', '--name', name, '--init', '--network', 'none', '--entrypoint', 'bun',
+                        image(GATEWAY, 'drizzle-team/gateway'), '-e', program, check=False, timeout=15)
+        self.assertIn('ready', result.stdout, result.stderr)
+        self.assertIn('term received', result.stdout, result.stderr)
+        self.assertEqual(result.returncode, 124, result.stderr)
 
 
 
