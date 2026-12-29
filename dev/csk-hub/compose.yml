@@ -7,6 +7,7 @@ services:
         target: /dev-migrate.ts
     environment:
       ENVIRONMENT: development
+      RESET_REQUEST: "52512879829"
       # Recreate the dedicated Ops client after a DEV reset; never exposed to api or other tiers.
       DEMO_OPS_SERVICE_CLIENT: ${DEMO_OPS_SERVICE_CLIENT:-}
       # The demo seed uses the same validated runtime as the API to encrypt Messages.
