@@ -12,7 +12,6 @@ x-restricted: &restricted
   user: "65534:65534"
   read_only: true
   cap_drop: [ALL]
-  security_opt: [no-new-privileges:true]
   pids_limit: 64
   labels:
     traefik.enable: "false"

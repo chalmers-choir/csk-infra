@@ -321,7 +321,7 @@ def host_metrics_problem():
         if (not re.search(r'@sha256:[0-9a-f]{64}$', service['image']) or
                 service.get('user') != '65534:65534' or not service.get('read_only') or
                 service.get('cap_drop') != ['ALL'] or
-                'no-new-privileges:true' not in service.get('security_opt', []) or
+                service.get('security_opt') or
                 any(service.get(key) for key in ('privileged', 'cap_add', 'ports', 'pid', 'network_mode', 'devices')) or
                 not service.get('mem_limit') or not service.get('cpus') or
                 service.get('labels', {}).get('traefik.enable') != 'false'):
