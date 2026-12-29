@@ -130,7 +130,9 @@ and its description says what to set. The release notes link to it. Here, do thi
 
 1. **Add the name.** In `base/<app>/compose.yml`, write `${NAME:?Set NAME}` if the app needs it, so that a
    missing value stops the deployment, or `${NAME:-default}` if it is optional. Add it to
-   `stack.env.example` with a comment that says where the value comes from.
+   `stack.env.example` with a comment that says where the value comes from. If a variable belongs
+   exclusively to DEV, pass it in the app's `dev/<app>/compose.yml` overlay instead; still declare it
+   in that app's example and add its value only to DEV.
 2. **Add the values** for both staging and production. Run `scripts/secrets/generate-secrets.py`, and again with
    `--staging`. It adds the new names and lists those you must fill in. Encrypt them.
 3. **Open a pull request** with all of it. `scripts/validation/check-env.py` checks that the names match.

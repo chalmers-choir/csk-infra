@@ -168,14 +168,17 @@ ID or additional credential is needed.
 
    ```bash
    scripts/setup/wizard-ops-service-client.sh --staging
-   scripts/setup/wizard-ops-service-client.sh --dev
    scripts/setup/wizard-ops-service-client.sh --production
    ```
 
-   Start with staging. DEV credentials belong to staging Ops, not a DEV Ops stack. The wizard lists
+   Start with staging. For DEV, follow the separate [seed setup](dev.md#ops-service-client); do not register a new
+   client by hand. The staging/production wizard lists
    each application's exact [public origin](architecture.md#environments) and diagnostics scope.
    In the target Hub's **Admin → Clients**, register the resources for the deployed receivers or add
-   the scope to an existing resource without removing its other scopes. Grant the corresponding
+   the scope to an existing resource without removing its other scopes. For the Website API, locate the existing
+   resource with the exact website origin first (Bookie already uses `api:website.revalidate` on it). Edit it to add
+   `api:chalmers-sangkor.diagnostics.read` alongside the previous scope; do not create a duplicate resource or remove
+   the Bookie grant. Grant the corresponding
    machine scopes to the same service-only Ops client. Do not grant user sign-in, redirects,
    delegated or write permissions.
 2. If the target already has a service client, edit its existing grants in Hub. There is no need to
@@ -207,8 +210,8 @@ affected service client, remove its entry from the encrypted Ops JSON and apply 
 stack plan. Previously issued short-lived tokens may remain valid until expiry. Empty values do not
 clear Portainer automatically: also remove the variable there if clearing it entirely, as described
 in [Change a setting](environment.md#change-a-value). Keep existing login clients and cookie secrets
-unchanged. A DEV reset can remove manually registered service resources and clients; rerun the
-wizard with `--dev` and replace only those credentials if the old client no longer exists.
+unchanged. In DEV, the seed recreates the same service-only client and resources after resets when
+`DEMO_OPS_SERVICE_CLIENT` is set. See [DEV setup](dev.md#ops-service-client).
 
 ### `CSK_INFRA_TOKEN`
 

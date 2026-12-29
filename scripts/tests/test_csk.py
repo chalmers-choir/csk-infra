@@ -24,6 +24,10 @@ class TestOpsServiceClient(unittest.TestCase):
         self.helper = runpy.run_path(str(self.source))
         self.base = 'PUBLIC_HOST=staging-ops.chalmerssangkor.se\nHUB_CLIENT_ID=login-id\nHUB_CLIENT_SECRET=login-secret\nCOOKIE_SECRET=cookie-secret\n'
         self.file.write_text(self.base + 'DIAGNOSTICS_CLIENTS=\n')
+        self.hub = self.file.parent / 'csk-hub-dev.env'
+        self.hub_base = ('PUBLIC_HOST=dev-portal.chalmerssangkor.se\nBETTER_AUTH_SECRET=fixture-auth-secret\n'
+                         'DEMO_SIGN_IN_CLIENTS=bookie,https://dev-bookie.chalmerssangkor.se,bookie-login,bookie-secret\n')
+        self.hub.write_text(self.hub_base)
 
     def test_preserves_other_target_and_settings(self):
         update = self.helper['update']
@@ -66,6 +70,7 @@ class TestOpsServiceClient(unittest.TestCase):
         secrets.mkdir()
         file = secrets / self.file.name
         file.write_text(self.file.read_text())
+        (secrets / self.hub.name).write_text(self.hub.read_text())
         bin_dir = root / 'bin'
         bin_dir.mkdir()
         for name in ('wslview', 'explorer.exe', 'xdg-open', 'open'):
@@ -82,29 +87,105 @@ class TestOpsServiceClient(unittest.TestCase):
 
         return run, file, production
 
-    def test_wizard_routes_dev_to_staging_and_reuses_client(self):
-        run, file, _ = self.wizard()
-        result = run('--dev', '\nfixture-id\nfixture-secret\n')
+    def test_wizard_generates_matching_dev_pair_and_reuses_it(self):
+        self.helper['update'](self.file, 'staging', 'stage-id', 'stage-secret')
+        run, file, production = self.wizard()
+        hub = file.parent / self.hub.name
+        before_production = production.read_bytes()
+        result = run('--dev', '\n')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('fixture-secret', result.stdout + result.stderr)
-        self.assertIn('dev-portal.chalmerssangkor.se/admin/oidc-clients', result.stdout)
+        self.assertIn('No browser registration', result.stdout)
+        self.assertIn('portainer plan dev csk-hub-dev', result.stdout)
         self.assertIn('portainer plan staging csk-ops-staging', result.stdout)
-        self.assertEqual(self.helper['settings'](file, 'development')[1],
-                         {'development': {'clientId': 'fixture-id', 'clientSecret': 'fixture-secret'}})
-        before = file.read_bytes()
-        result = run('--dev', '\nn\n\n')
+        self.assertIn('https://dev.chalmerssangkor.se', result.stdout)
+        self.assertIn('api:website.revalidate', result.stdout)
+        self.assertIn('Do not create a duplicate', result.stdout)
+        clients = self.helper['settings'](file, 'development')[1]
+        pair = clients['development']
+        for value in pair.values():
+            self.assertRegex(value, r'^[A-Za-z0-9_-]{43,}$')
+            self.assertNotIn(value, result.stdout + result.stderr)
+        self.assertNotEqual(pair['clientId'], pair['clientSecret'])
+        self.assertEqual(json.loads(cli['env_file'](hub)['DEMO_OPS_SERVICE_CLIENT']), pair)
+        self.assertEqual(clients['staging'], {'clientId': 'stage-id', 'clientSecret': 'stage-secret'})
+        self.assertNotIn('stage-secret', hub.read_text())
+        self.assertTrue(hub.read_text().startswith(self.hub_base))
+        self.assertTrue(file.read_text().startswith(self.base))
+        self.assertEqual(production.read_bytes(), before_production)
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(hub.stat().st_mode & 0o777, 0o600)
+        before = file.read_bytes(), hub.read_bytes()
+        result = run('--dev', '\n')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(file.read_bytes(), before)
-        self.assertIn('Edit the existing Ops service client', result.stdout)
         self.assertIn('No local settings changed', result.stdout)
-        self.assertNotIn('Client secret:', result.stdout)
-        self.assertNotIn('fixture-id', result.stdout + result.stderr)
-        self.assertNotIn('fixture-secret', result.stdout + result.stderr)
+        self.assertEqual((file.read_bytes(), hub.read_bytes()), before)
+        for value in pair.values():
+            self.assertNotIn(value, result.stdout + result.stderr)
+
+    def test_dev_sync_adopts_one_existing_pair_but_refuses_mismatches(self):
+        sync_dev = self.helper['sync_dev']
+        self.helper['update'](self.file, 'development', 'old-dev-id', 'old-dev-secret')
+        self.assertTrue(sync_dev(self.file, self.hub))
+        pair = {'clientId': 'old-dev-id', 'clientSecret': 'old-dev-secret'}
+        self.assertEqual(json.loads(cli['env_file'](self.hub)['DEMO_OPS_SERVICE_CLIENT']), pair)
+        self.file.write_text(self.base + 'DIAGNOSTICS_CLIENTS=\n')
+        self.assertTrue(sync_dev(self.file, self.hub))
+        self.assertEqual(self.helper['settings'](self.file, 'development')[1]['development'], pair)
+        self.helper['update'](self.file, 'development', 'different-dev-id', 'different-dev-secret', replace=True)
+        before = self.file.read_bytes(), self.hub.read_bytes()
+        with self.assertRaisesRegex(SystemExit, 'credentials differ'):
+            sync_dev(self.file, self.hub)
+        self.assertEqual((self.file.read_bytes(), self.hub.read_bytes()), before)
+
+    def test_dev_sync_requires_both_correct_files_and_rejects_non_dev_credentials(self):
+        sync_dev = self.helper['sync_dev']
+        self.helper['update'](self.file, 'staging', 'stage-id', 'stage-secret')
+        before = self.file.read_bytes()
+        self.hub.unlink()
+        with self.assertRaises(SystemExit):
+            sync_dev(self.file, self.hub)
+        self.assertEqual(self.file.read_bytes(), before)
+        for value in ['null', '{broken-secret', '{"clientId":"stage-id","clientSecret":"stage-secret"}',
+                      '{"clientId":"bookie-login","clientSecret":"other-secret"}',
+                      '{"clientId":"other-id","clientSecret":"fixture-auth-secret"}']:
+            self.hub.write_text(self.hub_base + 'DEMO_OPS_SERVICE_CLIENT=' + value + '\n')
+            old_hub = self.hub.read_bytes()
+            result = subprocess.run([sys.executable, self.source, 'sync-dev', self.file, 'development',
+                                     '--hub-file', self.hub], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            for secret in ('broken-secret', 'stage-secret', 'bookie-login', 'fixture-auth-secret'):
+                self.assertNotIn(secret, result.stdout + result.stderr)
+            self.assertEqual((self.file.read_bytes(), self.hub.read_bytes()), (before, old_hub))
+
+    def test_seed_setting_is_declared_only_for_dev_uploads(self):
+        root = self.file.parent
+        template = root / 'base/csk-hub/stack.env.example'
+        template.parent.mkdir(parents=True)
+        template.write_text('DEMO_OPS_SERVICE_CLIENT=\nA=\n')
+        private = root / '.secrets'
+        private.mkdir()
+        pair = '{"clientId":"dev-id","clientSecret":"dev-secret"}'
+        fields = {'DEMO_OPS_SERVICE_CLIENT': pair, 'A': 'example'}
+        for name in ('csk-hub', 'csk-hub-staging', 'csk-hub-dev'):
+            (private / (name + '.env')).write_text('DEMO_OPS_SERVICE_CLIENT=' + pair + '\nA=example\n')
+        with patch.dict(cli, ROOT=root):
+            self.assertEqual(cli['local']('csk-hub-dev', template), fields)
+            for name in ('csk-hub', 'csk-hub-staging'):
+                with self.assertRaisesRegex(SystemExit, 'belongs only to csk-hub-dev'):
+                    cli['local'](name, template)
+        # A manually produced ciphertext cannot send this key to a non-DEV stack either.
+        with patch.dict(cli, ROOT=root, committed=lambda *_: b'fixture',
+                        metadata=lambda _: set(), recipients=lambda _: set(),
+                        open_env=lambda *_: (b'', fields)):
+            for env in ('production', 'staging', 'dev'):
+                path = root / 'secrets' / env / 'csk-hub.enc.env'
+                values, ignored, _ = cli['deployment_env'](path, template)
+                self.assertEqual(values, fields if env == 'dev' else {'A': 'example'})
+                self.assertEqual(ignored, [] if env == 'dev' else ['DEMO_OPS_SERVICE_CLIENT'])
 
     def test_wizard_registers_exact_resource_audiences_and_scopes_for_each_target(self):
         run, staging, production = self.wizard()
         for flag, target, prefix, website, file in [
-            ('--dev', 'development', 'dev-', 'dev.', staging),
             ('--staging', 'staging', 'staging-', 'staging.', staging),
             ('--production', 'production', '', '', production),
         ]:
@@ -122,10 +203,13 @@ class TestOpsServiceClient(unittest.TestCase):
                 self.assertIn(f'https://{website}chalmerssangkor.se — api:chalmers-sangkor.diagnostics.read',
                               result.stdout)
                 self.assertIn('without removing other scopes', result.stdout)
+                self.assertIn(f'find the existing exact resource https://{website}chalmerssangkor.se', result.stdout)
+                self.assertIn('api:website.revalidate', result.stdout)
+                self.assertIn('do not create a duplicate or remove the Bookie grant', result.stdout)
                 self.assertNotIn(f'{target}-secret', result.stdout + result.stderr)
                 self.assertEqual(self.helper['settings'](file, target)[1][target],
                                  {'clientId': f'{target}-id', 'clientSecret': f'{target}-secret'})
-        self.assertEqual(set(self.helper['settings'](staging, 'staging')[1]), {'development', 'staging'})
+        self.assertEqual(set(self.helper['settings'](staging, 'staging')[1]), {'staging'})
         self.assertEqual(set(self.helper['settings'](production, 'production')[1]), {'production'})
 
     def test_wizard_replaces_only_selected_target_when_confirmed(self):

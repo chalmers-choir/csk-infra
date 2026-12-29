@@ -48,6 +48,7 @@ dev**, when:
 
 The container's log says why. An app version without `bun run db:seed:demo` never starts over, and neither
 does Hub without `DEMO_PASSWORD` and `DEMO_SIGN_IN_CLIENTS`. Then the log has a warning instead.
+The optional Ops service client does not block a reset.
 
 **To start over by hand**, run *Update shared dev* on `main` with the app and **reset** chosen. Give the
 images from the app's file on the `dev` branch too, or the site gets production's release.
@@ -67,6 +68,63 @@ Sign in to every app through Hub in dev, with `DEMO_PASSWORD` from `.secrets/csk
 Accounts you make yourself disappear when Hub starts over. So do sign-in clients, except the ones in
 `DEMO_SIGN_IN_CLIENTS`. After changing an app's client in dev, encrypt and commit it, and then run
 `scripts/secrets/generate-secrets.py --dev` and [apply Hub's settings](environment.md#change-a-value).
+
+### Ops service client
+
+Staging Ops also reads the five DEV apps' diagnostics. There is no DEV Ops stack. A Hub version
+with service-client seeding recreates one service-only Ops client and API resources for all five
+DEV applications after each reset. It reuses the Website API resource at
+`https://dev.chalmerssangkor.se`, adds its diagnostics scope beside `api:website.revalidate`,
+and keeps Bookie's existing grant. Do not create a second resource with that same origin.
+
+1. Pull main and restore both settings files:
+
+   ```bash
+   scripts/csk secrets decrypt dev csk-hub-dev
+   scripts/csk secrets decrypt staging csk-ops-staging
+   scripts/setup/wizard-ops-service-client.sh --dev
+   ```
+
+   The wizard writes the same dedicated DEV pair to `DEMO_OPS_SERVICE_CLIENT` in the restored Hub
+   file and the `development` entry of `DIAGNOSTICS_CLIENTS` in staging Ops. It generates a new pair
+   only when neither file contains one. It reuses a pair from either file, preserves all other entries,
+   and refuses to change anything if both already contain different pairs. Restore matching settings
+   before retrying. Never copy production, staging or browser-login credentials into this DEV pair.
+2. Review both redacted diffs (variable names only), encrypt both, and merge **only the encrypted
+   settings** together:
+
+   ```bash
+   scripts/csk secrets diff dev csk-hub-dev
+   scripts/csk secrets diff staging csk-ops-staging
+   scripts/csk secrets encrypt dev csk-hub-dev
+   scripts/csk secrets encrypt staging csk-ops-staging
+   ```
+
+3. Deploy a Hub build that supports this seed to DEV, so the DEV branch includes the new Compose
+   overlay and seed wrapper. Pull main and review each stack plan separately:
+
+   ```bash
+   scripts/csk portainer plan dev csk-hub-dev
+   scripts/csk portainer plan staging csk-ops-staging
+   ```
+
+   Apply each reviewed digest through the [normal settings procedure](environment.md#change-a-value).
+   The pair goes only to DEV Hub's seed container and staging Ops' DEV target, not to the DEV API,
+   other applications, or production.
+
+4. The seed runs when Hub starts over; applying the setting alone does not add a client to an
+   already seeded database. If you reused an existing manually registered DEV pair, it can continue
+   to work with its existing grants until the next reset. Otherwise arrange a deliberate DEV Hub
+   [reset](#demo-data) when you are ready to lose the current disposable database and stored files.
+   Keep the seed pair unchanged across subsequent resets. The wizard never resets or deploys anything.
+
+5. Sign in to staging Ops as a GitHub operator and verify current direct feature health for DEV.
+   A receiver with a missing deployment or grant should show the fallback, not a successful direct read.
+
+For an intentional DEV credential rotation, revoke the old service client, remove both encrypted
+settings entries through the normal reviewed procedure, and then run the wizard to generate a fresh
+matching pair. The old pair is never silently replaced. Keep manual staging and production
+credentials separate.
 
 ## Recovery
 
