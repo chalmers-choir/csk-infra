@@ -7,6 +7,8 @@ services:
         target: /dev-migrate.ts
     environment:
       ENVIRONMENT: development
+      # Recreate the dedicated Ops client after a DEV reset; never exposed to api or other tiers.
+      DEMO_OPS_SERVICE_CLIENT: ${DEMO_OPS_SERVICE_CLIENT:-}
       # The demo seed uses the same validated runtime as the API to encrypt Messages.
       APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. dev-portal.chalmerssangkor.se}
       # For the reset (dev/migrate.ts). This address only exists on dev's database network.
@@ -18,7 +20,7 @@ services:
       # The demo data holds Messages, encrypted with the key that api reads them with.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
       MESSAGE_ENCRYPTION_KEYS: ${MESSAGE_ENCRYPTION_KEYS}
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.12.0@sha256:14625fed33fd11315af7fc108f93913e7fd83be12668d01d33542d821014b5e0
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-efa629993fe75b775b8008a6fe43232531d76e23-52510865383-1@sha256:b32b0cac1e24c4ff5b69b0b31974d4b01b1f93f0f8fc314a49b156cca241743f
     mem_limit: 512m
   api:
     environment:
@@ -33,12 +35,12 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: hub@dev-portal.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.12.0@sha256:14625fed33fd11315af7fc108f93913e7fd83be12668d01d33542d821014b5e0
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-efa629993fe75b775b8008a6fe43232531d76e23-52510865383-1@sha256:b32b0cac1e24c4ff5b69b0b31974d4b01b1f93f0f8fc314a49b156cca241743f
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.12.0@sha256:af2095b186c1cf2bffda75d564e8f08091dd7049653a3c119516f14beeefa39d
+    image: ghcr.io/chalmers-choir/csk-hub-web:dev-efa629993fe75b775b8008a6fe43232531d76e23-52510865383-1@sha256:814b65318c2bde5bd93231edecba16bc60f49074e057cb022d37d1570bb9e002
     mem_limit: 128m
 
 configs:
@@ -50,9 +52,8 @@ configs:
       import { S3Client, SQL } from "bun";
 
       const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
-      // Hub's demo data needs BETTER_AUTH_SECRET, but its db:migrate only runs without it: the API has that
-      // setting, and the job that migrates doesn't.
-      const { BETTER_AUTH_SECRET: _, ...migrationEnv } = process.env;
+      // Hub's demo data needs these values, but its db:migrate does not.
+      const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, ...migrationEnv } = process.env;
       if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
       const sql = new SQL(DATABASE_URL!, { max: 1 });
@@ -97,7 +98,9 @@ configs:
       async function missingForDemoData() {
         const { scripts } = await Bun.file("package.json").json();
         if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
-        const empty = Object.keys(process.env).filter((name) => name.startsWith("DEMO_") && !process.env[name]);
+        // The diagnostics service client is optional; it must not stop normal demo resets.
+        const empty = Object.keys(process.env).filter((name) =>
+          name.startsWith("DEMO_") && name !== "DEMO_OPS_SERVICE_CLIENT" && !process.env[name]);
         if (empty.length) return `$${empty.join(" and ")} must be set`;
       }
 
