@@ -14,6 +14,7 @@ How to run, change and repair the servers behind Chalmers Sångkör's apps.
 - [Try a pull request on dev](https://github.com/chalmers-choir/.github/blob/main/docs/shared-dev.md)
 - See whether the apps work in [CSK Ops](https://ops.chalmerssangkor.se), their
   [traffic and errors](observability.md#dashboards) in Grafana, or [search the logs](observability.md#search)
+- [Inspect host CPU, memory and Docker volume capacity](host-metrics.md)
 - [Choose who gets an email when something breaks](observability.md#add-or-remove-someone)
 - [Read test emails in Mailpit](mailpit.md)
 - [Look into a database](database-browser.md)

@@ -17,6 +17,8 @@
         "grafana/alloy",
         "grafana/loki",
         "grafana/grafana",
+        "prom/node-exporter",
+        "prom/prometheus",
         "postgres",
         "redis",
         "dxflrs/garage",
@@ -40,7 +42,9 @@
         "redis",
         "dxflrs/garage",
         "caddy",
-        "axllent/mailpit"
+        "axllent/mailpit",
+        "prom/node-exporter",
+        "prom/prometheus"
       ],
       "pinDigests": true
     }
