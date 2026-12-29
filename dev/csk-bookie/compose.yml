@@ -13,7 +13,7 @@ services:
       S3_BUCKET: csk-bookie
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/csk-bookie-api:dev-246fab9db9523a4f618e47ba06022662ead9bf64-52433857881-1@sha256:0703e7344169f7372cb90cfd926cd3f9ad618d56a5f95dd3488a8f3dd1f3049e
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.5.0@sha256:f37baf760cf2a819b5e8c38cdf9cb878b802f0c60293aa65df298a89705fb61e
     mem_limit: 512m
   api:
     environment:
@@ -26,12 +26,12 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: CSK Bookie <bookie@dev-bookie.chalmerssangkor.se>
-    image: ghcr.io/chalmers-choir/csk-bookie-api:dev-246fab9db9523a4f618e47ba06022662ead9bf64-52433857881-1@sha256:0703e7344169f7372cb90cfd926cd3f9ad618d56a5f95dd3488a8f3dd1f3049e
+    image: ghcr.io/chalmers-choir/csk-bookie-api:0.5.0@sha256:f37baf760cf2a819b5e8c38cdf9cb878b802f0c60293aa65df298a89705fb61e
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-bookie-web:dev-246fab9db9523a4f618e47ba06022662ead9bf64-52433857881-1@sha256:5d22a8f984c661ee843133741f127142d6a46046547282e06b16f9a76d0cec27
+    image: ghcr.io/chalmers-choir/csk-bookie-web:0.5.0@sha256:be73499b03a9ee4f66f0e5e979cc096d23ac0f65a0ae0331b6656b38b2a4b10a
     mem_limit: 128m
 
 configs:
