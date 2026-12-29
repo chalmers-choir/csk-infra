@@ -58,24 +58,6 @@ services:
       - staging
       - dev
 
-  # Turns the backup password into the file proxy reads, and exits.
-  password:
-    logging: *logging
-    image: *mailpit-image
-    restart: "no"
-    mem_limit: 64m
-    network_mode: none
-    environment:
-      MAILPIT_PASSWORD: ${MAILPIT_PASSWORD:?Set MAILPIT_PASSWORD}
-    entrypoint:
-      - sh
-      - -euc
-      - >-
-        hash=$$(printf %s "$$MAILPIT_PASSWORD" | sha1sum | cut -c1-40 | xxd -r -p | base64);
-        echo "csk:{SHA}$$hash" > /login/htpasswd
-    volumes:
-      - login:/login
-
   proxy:
     logging: *logging
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
@@ -85,43 +67,33 @@ services:
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_UPSTREAMS: unix:///inbox/mailpit.sock
       OAUTH2_PROXY_REDIRECT_URL: https://${MAILPIT_HOST:?Set MAILPIT_HOST, e.g. mailpit.chalmerssangkor.se}/oauth2/callback
-      OAUTH2_PROXY_PROVIDER: oidc
-      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: CSK Hub
-      OAUTH2_PROXY_CLIENT_ID: ${MAILPIT_HUB_CLIENT_ID:?Set MAILPIT_HUB_CLIENT_ID}
-      OAUTH2_PROXY_CLIENT_SECRET: ${MAILPIT_HUB_CLIENT_SECRET:?Set MAILPIT_HUB_CLIENT_SECRET}
+      OAUTH2_PROXY_PROVIDER: github
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: GitHub
+      OAUTH2_PROXY_CLIENT_ID: ${MAILPIT_GITHUB_CLIENT_ID:?Set MAILPIT_GITHUB_CLIENT_ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${MAILPIT_GITHUB_CLIENT_SECRET:?Set MAILPIT_GITHUB_CLIENT_SECRET}
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
-      # Hub's addresses and signature, written out. If proxy asked Hub for them, it couldn't start
-      # while Hub is down, not even for the backup sign-in.
-      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
-      OAUTH2_PROXY_OIDC_ISSUER_URL: ${MAILPIT_HUB_ISSUER:?Set MAILPIT_HUB_ISSUER}
-      OAUTH2_PROXY_LOGIN_URL: ${MAILPIT_HUB_ISSUER}/oauth2/authorize
-      OAUTH2_PROXY_REDEEM_URL: ${MAILPIT_HUB_ISSUER}/oauth2/token
-      OAUTH2_PROXY_PROFILE_URL: ${MAILPIT_HUB_ISSUER}/oauth2/userinfo
-      OAUTH2_PROXY_OIDC_JWKS_URL: ${MAILPIT_HUB_ISSUER}/jwks
-      OAUTH2_PROXY_OIDC_ENABLED_SIGNING_ALGS: EdDSA
-      OAUTH2_PROXY_SCOPE: openid profile
-      # Hub's website access: Hub admins and Webmästeriet. Anyone else is refused.
-      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: https://chalmerssangkor.se/claims/website-roles
-      OAUTH2_PROXY_ALLOWED_GROUPS: admin
-      # The user's ID in Hub takes the place of the email address, which Hub isn't asked for.
-      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: sub
+      OAUTH2_PROXY_SCOPE: user:email read:org
+      # The email domain isn't the access rule: the GitHub org AND team are required.
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
-      # The backup sign-in, for when Hub is down: the user csk, with MAILPIT_PASSWORD.
-      OAUTH2_PROXY_HTPASSWD_FILE: /login/htpasswd
-      OAUTH2_PROXY_HTPASSWD_USER_GROUPS: admin
+      OAUTH2_PROXY_GITHUB_ORG: chalmers-choir
+      OAUTH2_PROXY_GITHUB_TEAM: webmasters-active
       OAUTH2_PROXY_COOKIE_SECRET: ${MAILPIT_COOKIE_SECRET:?Set MAILPIT_COOKIE_SECRET}
-      OAUTH2_PROXY_COOKIE_NAME: __Host-csk-mailpit
+      # A different cookie name invalidates sessions from the previous authentication provider.
+      OAUTH2_PROXY_COOKIE_NAME: __Host-csk-mailpit-github
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
       OAUTH2_PROXY_COOKIE_SAMESITE: lax
-      # Hub is asked again after this, so someone who loses access is out by then.
-      OAUTH2_PROXY_COOKIE_EXPIRE: 24h
+      OAUTH2_PROXY_COOKIE_EXPIRE: 4h
+      OAUTH2_PROXY_COOKIE_REFRESH: 0s
+      # The inbox neither needs OAuth tokens nor user information.
+      OAUTH2_PROXY_PASS_ACCESS_TOKEN: "false"
+      OAUTH2_PROXY_PASS_BASIC_AUTH: "false"
+      OAUTH2_PROXY_PASS_USER_HEADERS: "false"
       OAUTH2_PROXY_CUSTOM_SIGN_IN_LOGO: "-"
       OAUTH2_PROXY_FOOTER: "-"
     volumes:
-      - login:/login:ro
       - inbox:/inbox:ro
     depends_on:
-      password:
-        condition: service_completed_successfully
       mailpit:
         condition: service_healthy
     networks:
@@ -135,7 +107,7 @@ services:
       - traefik.http.services.mailpit.loadbalancer.server.port=4180
 
 networks:
-  # Also proxy's way out to Hub.
+  # Also proxy's way out to GitHub.
   traefik_proxy:
     external: true
   # Where the apps' APIs are (docs/staging.md, docs/dev.md). Both are internal: no way out to the internet.
@@ -147,5 +119,4 @@ networks:
     name: csk-dev-database
 
 volumes:
-  login:
   inbox:

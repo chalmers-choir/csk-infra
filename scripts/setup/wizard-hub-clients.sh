@@ -33,8 +33,6 @@ value() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1 || true; }
 stacks="csk-hub utantill klokkylen csk-bookie chalmers-sangkor"
 # CSK Ops shows dev too, but isn't there.
 [ "$environment" = dev ] || stacks="$stacks csk-ops"
-# Mailpit serves other environments too and signs in with production Hub.
-[ "$environment" != production ] || stacks="$stacks mailpit"
 for stack in "$@"; do
   [[ "$stack" != csk-hub && " $stacks " == *" $stack "* ]] || {
     echo "${RED}✖${RESET} $stack has no Hub client in $environment. Choose from: ${stacks#csk-hub }" >&2
@@ -95,7 +93,6 @@ client() {
   [[ "$CHOSEN" == *" $stack "* ]] || return 0
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
-  [ -n "$host" ] || host="$(value "$ENV_FILE" MAILPIT_HOST)"
   if [[ "$environment" == dev && "$host" != "$("$root/scripts/release/check-deployment.py" dev "$stack" --print-host)" ]]; then
     warn "Unexpected dev hostname for $stack."; exit 1
   fi
@@ -165,10 +162,6 @@ each_client() {
   if [ "$environment" != dev ]; then
     "$1" csk-ops "CSK Ops" HUB_ISSUER HUB_CLIENT_ID HUB_CLIENT_SECRET \
       /api/auth/callback "Basic profile" "Website access control"
-  fi
-  if [ "$environment" = production ]; then
-    "$1" mailpit "Mailpit" MAILPIT_HUB_ISSUER MAILPIT_HUB_CLIENT_ID MAILPIT_HUB_CLIENT_SECRET \
-      /oauth2/callback "Basic profile" "Website access control"
   fi
 }
 

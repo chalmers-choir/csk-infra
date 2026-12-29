@@ -21,7 +21,7 @@ Note owners and expiry dates somewhere private, not here.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
 | `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
-| `MAILPIT_PASSWORD`, `MAILPIT_COOKIE_SECRET` | `mailpit` | Use the new password, or sign in with Hub again |
+| `MAILPIT_COOKIE_SECRET` | `mailpit` | Everyone signs in with GitHub again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ### Hub's message key
@@ -47,7 +47,7 @@ the additional variable before the adoption release.
 
 ## Hub sign-in clients
 
-The other apps, CSK Ops and Mailpit sign in through Hub, each with its own client. Create them with
+The other apps and CSK Ops sign in through Hub, each with its own client. Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -66,7 +66,6 @@ you changed.
 | Bookie | `/api/staff/hub/callback` | Basic profile | Bookie |
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
 | CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
-| Mailpit, production only | `/oauth2/callback` | Basic profile | Website |
 
 Bookie also needs the API resource *Refresh the choir website*.
 
@@ -76,7 +75,7 @@ in Hub.
 
 ## Infrastructure sign-in with GitHub
 
-Grafana sign-in is independent of CSK Hub. Only members of the
+Grafana and Mailpit sign-in are independent of CSK Hub. Only members of the
 `chalmers-choir/webmasters-active` team may sign in. Manage its membership in GitHub; mere
 organization membership is not enough.
 
@@ -98,6 +97,8 @@ See [Grafana's GitHub provider](https://grafana.com/docs/grafana/latest/setup-gr
 To renew credentials, create a new secret for the OAuth App, update the observability stack's
 encrypted settings and Portainer using [Change a value](environment.md#change-a-value), test sign-in,
 then revoke the old secret. For ordinary operator access changes, change team membership.
+
+Mailpit uses its [own GitHub OAuth App](mailpit.md#set-it-up), not Grafana's client secret.
 
 ## From outside
 
