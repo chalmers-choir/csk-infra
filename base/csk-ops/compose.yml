@@ -44,6 +44,8 @@ services:
       # Optional GitHub operator login; keep the Hub login for read-only status access.
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      # Optional per-target machine credentials for operator-only read diagnostics.
+      DIAGNOSTICS_CLIENTS: ${DIAGNOSTICS_CLIENTS:-}
       LOKI_URL: http://loki:3100
     networks:
       - logs

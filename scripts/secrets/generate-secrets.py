@@ -114,11 +114,14 @@ class Environment:
         """Every other app's Hub client, as <app>,<origin>,<client ID>,<client secret>."""
         clients = []
         for app in APPS:
+            if app not in COOKIE_KEYS:
+                continue
             values = self.read(app)
-            client = [value for ending in ('CLIENT_ID', 'CLIENT_SECRET')
-                      for key, value in values.items() if key.endswith(ending) and value]
-            if len(client) == 2:
-                clients.append(','.join([app, 'https://' + values['PUBLIC_HOST'], *client]))
+            _, secret_key = COOKIE_KEYS[app]
+            id_key = secret_key.removesuffix('_SECRET') + '_ID'
+            client_id, client_secret = values.get(id_key), values.get(secret_key)
+            if client_id and client_secret:
+                clients.append(','.join([app, 'https://' + values['PUBLIC_HOST'], client_id, client_secret]))
         return ' '.join(clients)
 
     def preview_default(self, stack, key):

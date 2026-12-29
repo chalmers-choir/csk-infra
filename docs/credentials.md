@@ -155,6 +155,43 @@ credentials unset keeps Hub-only access.
 After the Ops release, verify a Hub administrator can still view status, a GitHub operator can
 sign in, and a GitHub account outside `chalmers-choir/webmasters-active` is denied.
 
+### CSK Ops read diagnostics
+
+The optional Klokkylen pilot adds operator-only, read-only diagnostics without replacing Hub login,
+GitHub operator login, public health or Loki/Grafana. Leave both new settings empty until ready.
+
+1. First deploy and verify Hub's API resource registry in the target environment; it must support
+   service-only clients and per-resource scopes. In that Hub's **Admin → Clients**, register an API
+   resource for the exact target Klokkylen origin (`https://dev-klokkylen.chalmerssangkor.se`,
+   `https://staging-klokkylen.chalmerssangkor.se` or `https://klokkylen.chalmerssangkor.se`). Give it
+   only `api:klokkylen.diagnostics.read`. Register a separate service-only Ops client in that Hub,
+   with only that resource/scope grant; do not give it sign-in, delegated or write permissions.
+2. Use the [encrypted settings procedure](environment.md#change-a-value). In the target Klokkylen
+   file, set `DIAGNOSTICS_CLIENT_ID` to the new public machine client ID. In the matching Ops stack,
+   set the single-line JSON `DIAGNOSTICS_CLIENTS` to a map keyed by target tier (`development`,
+   `staging`, `production`), with `clientId` and `clientSecret` in each entry. For example, the
+   shape for staging is `{"staging":{"clientId":"<id>","clientSecret":"<secret>"}}`. Keep the whole
+   value secret; do not reuse login credentials or another target's credentials. Use staging Ops
+   for staging and, optionally, DEV; production Ops initially for production only. Staging Ops
+   must never contain a production entry. The Klokkylen receiver accepts one client ID per target.
+3. Encrypt, review and merge the settings-only changes. Pull main, then plan each matching stack
+   separately with `scripts/csk portainer plan <environment> <stack>` and apply only that plan's
+   reviewed digest. Use `dev` / `klokkylen-dev`, `staging` / `klokkylen-staging` or `production` /
+   `klokkylen` for receivers, and `staging` / `csk-ops-staging` or `production` / `csk-ops` for Ops.
+   Where the receiver is deployed in shared DEV, the next normal DEV deployment copies the current
+   base Compose contract. Old versions ignore the new variables; deploy a receiver before enabling
+   its target in Ops. Test staging before configuring production.
+4. Verify a GitHub operator sees direct Klokkylen feature-health and storage counts; inventory runs
+   only when explicitly requested. Confirm a Hub viewer has no technical diagnostics, omitted
+   target credentials show unconfigured, and public health and Grafana are unchanged.
+
+To roll back, revoke the affected service client's read grant in its own Hub, clear the corresponding
+Klokkylen `DIAGNOSTICS_CLIENT_ID` and remove that entry from the encrypted Ops JSON, then apply the
+reviewed stack plans. Empty values do not clear Portainer automatically: also remove the variable
+there if clearing it entirely, as described in [Change a setting](environment.md#change-a-value).
+Keep the existing login clients and cookie secrets unchanged. A DEV reset can rebuild demo-client
+registrations; recheck its machine grant before expecting diagnostics to resume.
+
 ### `CSK_INFRA_TOKEN`
 
 Lets an app's release start a deployment here. It is an Actions secret in each app's repository, and it

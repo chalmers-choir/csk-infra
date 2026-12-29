@@ -90,6 +90,8 @@ services:
       OIDC_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
       COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
       HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
+      # Optional public service-client ID for the read-only Ops receiver.
+      DIAGNOSTICS_CLIENT_ID: ${DIAGNOSTICS_CLIENT_ID:-}
     networks: [default, database]
     depends_on:
       migrate:

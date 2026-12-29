@@ -83,8 +83,8 @@ def prepare(subnet, apps):
             for key in values:
                 if key.endswith('HUB_ISSUER'):
                     expected[key] = 'https://' + APPS['csk-hub'].host + '/api/auth'
-                if key.endswith('CLIENT_ID'):
-                    csk.check(bool(values[key]) == bool(values[key[:-2] + 'SECRET']), f'Incomplete client in {name}')
+                if key == 'OIDC_CLIENT_ID' or key.endswith('_HUB_CLIENT_ID'):
+                    csk.check(bool(values[key]) == bool(values.get(key[:-2] + 'SECRET')), f'Incomplete client in {name}')
                     if not values[key]:
                         print(f'{name}: no sign-in client. Run scripts/setup/wizard-hub-clients.sh --dev to enable it.')
             for key, value in expected.items():
