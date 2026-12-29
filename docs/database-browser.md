@@ -18,10 +18,15 @@ a shared non-production page for staging and DEV.
 3. Enter the environment's `GATEWAY_PASSWORD`, from the maintainer's encrypted settings.
 4. Choose a database, prefixed `PRODUCTION_`, `STAGING_` or `DEV_`. Klokkylen's tables are in the
    `klokkylen` schema. The DEV connections remain inaccessible until their role is enabled.
-5. Stop the stack in Portainer when you're done. It must not run unattended.
+5. Stop the stack in Portainer when you're done. If you forget, the Gateway process stops after an
+   hour from container startup, regardless of browser activity or when someone signed in. It gets up
+   to five seconds to shut down gracefully before it is killed. The OAuth proxy may still run, but
+   it cannot reach the stopped Gateway. To use it again, stop the stack and deliberately start it in
+   Portainer; the database page does not automatically restart.
 
 GitHub organization 2FA should be required. Team membership is checked at login, not continuously;
-the proxy session expires after one hour. Stop the stack immediately if access needs to be revoked.
+the proxy session expires after one hour, independently of the Gateway process timeout. Signing in
+again cannot extend the process lifetime. Stop the stack immediately if access needs to be revoked.
 Rotate its cookie secret before starting again to invalidate existing sessions. Hub access does not
 grant database access. There is no separate public route or emergency sign-in.
 
