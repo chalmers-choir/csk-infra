@@ -161,19 +161,23 @@ The optional Klokkylen pilot adds operator-only, read-only diagnostics without r
 GitHub operator login, public health or Loki/Grafana. Leave Ops credentials empty until ready.
 
 1. Deploy and verify Hub's API resource registry in the target environment and the Klokkylen receiver.
-   In that Hub's **Admin → Clients**, register an API resource for the exact target Klokkylen origin
-   (`https://dev-klokkylen.chalmerssangkor.se`, `https://staging-klokkylen.chalmerssangkor.se` or
-   `https://klokkylen.chalmerssangkor.se`) with `api:klokkylen.diagnostics.read`. Register a separate
-   service-only Ops client in that Hub with only that resource/scope grant. Do not grant sign-in,
-   delegation or write permissions. The receiver verifies the existing Hub issuer, exact audience,
-   signed machine identity and scope; it needs no extra credential or enable flag.
-2. Use the [encrypted settings procedure](environment.md#change-a-value). In the Ops stack, set
-   `DIAGNOSTICS_CLIENTS` to a single-line JSON map keyed by target tier (`development`, `staging`,
-   `production`), with `clientId` and `clientSecret` in each entry. For example, the shape for staging
-   is `{"staging":{"clientId":"<id>","clientSecret":"<secret>"}}`. Keep the whole value secret; do not
-   reuse login credentials or another target's credentials. Use staging Ops for staging and,
-   optionally, DEV; production Ops initially for production only. Staging Ops must never contain a
-   production entry.
+   Restore the Ops settings (`scripts/csk secrets decrypt staging` or `production`), then run:
+
+   ```bash
+   scripts/setup/wizard-ops-service-client.sh --staging
+   scripts/setup/wizard-ops-service-client.sh --dev
+   scripts/setup/wizard-ops-service-client.sh --production
+   ```
+
+   Choose one target per run; DEV credentials belong to staging Ops, not a DEV Ops stack. The wizard
+   guides you through the target Hub's **Admin → Clients** to register the exact Klokkylen origin and
+   `api:klokkylen.diagnostics.read` scope, then a separate service-only client with only that grant.
+   The receiver verifies the existing Hub issuer, exact audience, signed machine identity and scope;
+   it needs no extra credential or enable flag.
+2. The wizard saves only that target's entry in `DIAGNOSTICS_CLIENTS` in the restored Ops settings.
+   Keep the whole JSON map secret; never reuse login credentials or another target's credentials.
+   Staging Ops must never contain a production entry. Existing entries are kept unless you explicitly
+   confirm replacing the selected target.
 3. Encrypt, review and merge the settings-only changes. Pull main, then plan the matching Ops stack
    with `scripts/csk portainer plan staging csk-ops-staging` or
    `scripts/csk portainer plan production csk-ops`. Apply only the reviewed digest using the normal
