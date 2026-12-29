@@ -13,12 +13,12 @@ services:
       S3_BUCKET: chalmers-sangkor
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:dev-f0319fe0115b48b15b6f77fbdd36f0b9e730cbdc-51929337709-1@sha256:6269628e2c64bb3f01b8328056fe1854f03960b8823d69ca311d4b6e9427aab1
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:dev-52ab2fc3c01f5d4de928919bbfc925e3b5f28def-52434306300-1@sha256:4826a15419a97ece48ce24ba09bc3b741ceb4b753ba74d314c7111c5dc842644
     mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:dev-f0319fe0115b48b15b6f77fbdd36f0b9e730cbdc-51929337709-1@sha256:6269628e2c64bb3f01b8328056fe1854f03960b8823d69ca311d4b6e9427aab1
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:dev-52ab2fc3c01f5d4de928919bbfc925e3b5f28def-52434306300-1@sha256:4826a15419a97ece48ce24ba09bc3b741ceb4b753ba74d314c7111c5dc842644
     mem_limit: 3g
 
 configs:
