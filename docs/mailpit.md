@@ -31,6 +31,7 @@ variables in Portainer, so a real email account there is never used:
 EMAIL_MODE: smtp
 SMTP_HOST: mailpit
 SMTP_PORT: "1025"
+SMTP_TLS: plaintext
 SMTP_USERNAME: ""
 SMTP_PASSWORD: ""
 SMTP_FROM: bookie@staging-bookie.chalmerssangkor.se
