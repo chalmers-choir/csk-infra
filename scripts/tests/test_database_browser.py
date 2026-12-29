@@ -190,21 +190,53 @@ class NonProductionNetwork(unittest.TestCase):
         read(stage, 'staging')
         # The staging Gateway must still serve its password page while DEV PostgreSQL is down.
         gw = prefix + '-gateway'
+        gateway_image = image(GATEWAY, 'drizzle-team/gateway')
+        docker('pull', gateway_image)
+        image_config = json.loads(docker('image', 'inspect', gateway_image).stdout)[0]['Config']
+        self.assertEqual(image_config['Entrypoint'], ['bun', 'run', 'index.js'])
+        self.assertFalse(image_config['Cmd'])
+        self.assertEqual(image_config['WorkingDir'], '/entry')
+        # Exercise the actual deployed entrypoint with just the one-hour duration shortened.
+        entrypoint = json.loads(re.search(r'^    entrypoint: (\["timeout".*\])$', GATEWAY.read_text(), re.MULTILINE)[1])
+        entrypoint[5] = '20'
         docker('run', '--detach', '--name', gw, '--network', stage, '--tmpfs', '/app',
+               '--init', '--restart', 'no', '--entrypoint', entrypoint[0],
                '-e', 'PORT=4983', '-e', 'STORE_PATH=/app',
                '-e', f'MASTERPASS={PASSWORD}',
                '-e', f'DATABASE_URL_STAGING_SAMPLE=postgres://postgres:{PASSWORD}@csk-postgres.{stage}:5432/staging',
                '-e', f'DATABASE_URL_DEV_SAMPLE=postgres://postgres:disabled@csk-postgres.{dev}:5432/dev',
-               image(GATEWAY, 'drizzle-team/gateway'))
+               gateway_image, *entrypoint[1:])
         self.addCleanup(docker, 'rm', '-f', gw, check=False)
         docker('network', 'connect', dev, gw)
-        for _ in range(60):
-            response = docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/', check=False)
-            if response.returncode == 0:
-                break
-            time.sleep(1)
-        else:
+        def expect_gateway():
+            for _ in range(15):
+                response = docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/', check=False)
+                if response.returncode == 0:
+                    return
+                time.sleep(1)
             self.fail('Gateway unavailable with DEV PostgreSQL stopped: ' + docker('logs', gw, check=False).stdout)
+
+        expect_gateway()
+        docker('wait', gw, timeout=30)
+        time.sleep(2)
+        state = json.loads(docker('inspect', gw).stdout)[0]
+        self.assertFalse(state['State']['Running'])
+        self.assertEqual(state['RestartCount'], 0)
+        self.assertNotEqual(docker('exec', client, 'wget', '-q', '-O', '-', f'http://{gw}:4983/',
+                                   check=False).returncode, 0)
+        docker('start', gw)
+        expect_gateway()
+        docker('stop', gw)
+
+    def test_timeout_kills_a_process_ignoring_term(self):
+        # Use the exact pinned Gateway image and timeout utility, no network or secrets.
+        program = "process.on('SIGTERM', () => console.log('term received')); console.log('ready'); setInterval(() => {}, 1000)"
+        result = docker('run', '--rm', '--init', '--network', 'none', '--entrypoint', 'timeout',
+                        image(GATEWAY, 'drizzle-team/gateway'), '-s', 'TERM', '-k', '1', '2',
+                        'bun', '-e', program, check=False, timeout=15)
+        self.assertIn('ready', result.stdout)
+        self.assertIn('term received', result.stdout)
+        self.assertNotEqual(result.returncode, 0)
 
 
 
