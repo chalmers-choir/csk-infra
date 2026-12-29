@@ -53,6 +53,20 @@ def endpoint_problem(file, variables):
     return ''
 
 
+def mailpit_problem(app, tier):
+    variables = placeholders(f'base/{app}')
+    files = [f'base/{app}/compose.yml', f'{tier}/{app}/compose.yml']
+    result = compose(files, variables, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Mailpit configuration'
+    env = json.loads(result.stdout)['services']['api']['environment']
+    expected = {
+        'EMAIL_MODE': 'smtp', 'SMTP_HOST': 'mailpit', 'SMTP_PORT': '1025',
+        'SMTP_TLS': 'plaintext', 'SMTP_USERNAME': '', 'SMTP_PASSWORD': '',
+    }
+    return '' if all(env.get(key) == value for key, value in expected.items()) else 'unsafe Mailpit settings'
+
+
 def hub_staging_smtp_problem():
     """Staging Hub must honour its configured SMTP values rather than the Mailpit override."""
     settings = {
@@ -102,6 +116,8 @@ def checks():
             if (ROOT / pins).is_file():
                 yield f'{pins} on its own', invalid([pins], variables)
                 yield f'{folder} + {pins}', invalid([file, pins], variables)
+    for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
+        yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
     # An app that isn't split into base/: its production file is the whole stack.
     for path in sorted((ROOT / 'production').glob('*/compose.yml')):
