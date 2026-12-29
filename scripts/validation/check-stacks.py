@@ -91,8 +91,7 @@ def grafana_github_problem():
     folder = 'infrastructure/observability'
     file = f'{folder}/compose.yml'
     variables = placeholders(folder)
-    variables['GRAFANA_GITHUB_TEAM_ID'] = '123456'
-    for required in ('GRAFANA_GITHUB_CLIENT_ID', 'GRAFANA_GITHUB_CLIENT_SECRET', 'GRAFANA_GITHUB_TEAM_ID'):
+    for required in ('GRAFANA_GITHUB_CLIENT_ID', 'GRAFANA_GITHUB_CLIENT_SECRET'):
         for value in (None, ''):
             missing = {key: current for key, current in variables.items() if key != required}
             if value is not None:
@@ -108,7 +107,7 @@ def grafana_github_problem():
         'GF_AUTH_GITHUB_ENABLED': 'true',
         'GF_AUTH_GITHUB_AUTO_LOGIN': 'false',
         'GF_AUTH_GITHUB_ALLOWED_ORGANIZATIONS': 'chalmers-choir',
-        'GF_AUTH_GITHUB_TEAM_IDS': '123456',
+        'GF_AUTH_GITHUB_TEAM_IDS': '21242525',
         'GF_AUTH_GITHUB_ROLE_ATTRIBUTE_PATH': "contains(groups || `[]`, '@chalmers-choir/webmasters-active') && 'Editor'",
         'GF_AUTH_GITHUB_ROLE_ATTRIBUTE_STRICT': 'true',
         'GF_AUTH_GITHUB_SKIP_ORG_ROLE_SYNC': 'false',

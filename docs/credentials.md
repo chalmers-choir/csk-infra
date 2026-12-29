@@ -88,15 +88,11 @@ Create an **OAuth App**, owned by the organization, in [Developer settings](http
 
 Generate a client secret. Grafana requests only `user:email` and `read:org` to identify
 the user and verify membership; approve its access to the organization if its OAuth App
-restrictions require it. Get the chosen team's numeric ID using an authorized GitHub CLI account:
+restrictions require it. The approved team is `webmasters-active` (GitHub team ID
+`21242525`), fixed in the Compose file, not a secret or per-deployment setting.
 
-```bash
-gh api orgs/chalmers-choir/teams/webmasters-active --jq .id
-```
-
-Put the client ID, client secret
-and numeric team ID in the production observability stack file in `.secrets/` (see
-[stack.env.example](../infrastructure/observability/stack.env.example)).
+Put the client ID and client secret in the production observability stack file in `.secrets/`
+(see [stack.env.example](../infrastructure/observability/stack.env.example)).
 See [Grafana's GitHub provider](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/github/).
 
 To renew credentials, create a new secret for the OAuth App, update the observability stack's

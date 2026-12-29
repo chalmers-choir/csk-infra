@@ -69,9 +69,9 @@ services:
       GF_AUTH_GITHUB_CLIENT_ID: ${GRAFANA_GITHUB_CLIENT_ID:?Set GRAFANA_GITHUB_CLIENT_ID}
       GF_AUTH_GITHUB_CLIENT_SECRET: ${GRAFANA_GITHUB_CLIENT_SECRET:?Set GRAFANA_GITHUB_CLIENT_SECRET}
       GF_AUTH_GITHUB_SCOPES: user:email,read:org
-      # Grafana's native provider requires the team's numeric GitHub ID, not its slug.
+      # webmasters-active: Grafana's native provider uses GitHub's numeric team ID.
       GF_AUTH_GITHUB_ALLOWED_ORGANIZATIONS: chalmers-choir
-      GF_AUTH_GITHUB_TEAM_IDS: ${GRAFANA_GITHUB_TEAM_ID:?Set GRAFANA_GITHUB_TEAM_ID}
+      GF_AUTH_GITHUB_TEAM_IDS: "21242525"
       GF_AUTH_GITHUB_ROLE_ATTRIBUTE_PATH: "contains(groups || `[]`, '@chalmers-choir/webmasters-active') && 'Editor'"
       GF_AUTH_GITHUB_ROLE_ATTRIBUTE_STRICT: "true"
       GF_AUTH_GITHUB_SKIP_ORG_ROLE_SYNC: "false"
