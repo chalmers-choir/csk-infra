@@ -73,15 +73,10 @@ services:
       - STORE_PATH=/app
       # Asked for after GitHub sign-in; other containers can reach this private service.
       - MASTERPASS=${GATEWAY_PASSWORD:?Set GATEWAY_PASSWORD}
-      - DATABASE_URL_${GATEWAY_DATABASE_LABEL:?Set GATEWAY_DATABASE_LABEL}_HUB=postgres://${GATEWAY_DATABASE_ROLE:?Set GATEWAY_DATABASE_ROLE}:${BROWSER_PASSWORD:?Set BROWSER_PASSWORD}@csk-postgres.${DATABASE_NETWORK:?Set DATABASE_NETWORK}:5432/csk_hub
-      - DATABASE_URL_${GATEWAY_DATABASE_LABEL}_BOOKIE=postgres://${GATEWAY_DATABASE_ROLE}:${BROWSER_PASSWORD}@csk-postgres.${DATABASE_NETWORK}:5432/csk_bookie
-      - DATABASE_URL_${GATEWAY_DATABASE_LABEL}_KLOKKYLEN=postgres://${GATEWAY_DATABASE_ROLE}:${BROWSER_PASSWORD}@csk-postgres.${DATABASE_NETWORK}:5432/csk_klokkylen
-      - DATABASE_URL_${GATEWAY_DATABASE_LABEL}_UTANTILL=postgres://${GATEWAY_DATABASE_ROLE}:${BROWSER_PASSWORD}@csk-postgres.${DATABASE_NETWORK}:5432/csk_utantill
-      - DATABASE_URL_${GATEWAY_DATABASE_LABEL}_WEBSITE=postgres://${GATEWAY_DATABASE_ROLE}:${BROWSER_PASSWORD}@csk-postgres.${DATABASE_NETWORK}:5432/csk_sangkor
     labels:
       - traefik.enable=false
-    # Its settings and sessions, in memory. Gateway adds the databases above only when this is empty, so
-    # starting without it every time keeps them as they are here. Nothing people do is saved.
+    # Manual connections and sessions exist only in memory and are lost when the container stops.
+    # No database credentials are injected into either Gateway stack.
     tmpfs:
       - /app
     networks:

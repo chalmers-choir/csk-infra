@@ -45,38 +45,33 @@ def gateway_problem():
     base = 'infrastructure/drizzle-gateway/compose.yml'
     overlay = 'infrastructure/drizzle-gateway/compose.staging.yml'
     variables = placeholders('infrastructure/drizzle-gateway')
-    production = {**variables, 'DATABASE_NETWORK': 'csk-database',
-                  'GATEWAY_DATABASE_LABEL': 'PRODUCTION', 'GATEWAY_DATABASE_ROLE': 'csk_browser_readonly'}
-    staging = {**variables, 'DATABASE_NETWORK': 'csk-staging-database',
-               'GATEWAY_DATABASE_LABEL': 'STAGING', 'GATEWAY_DATABASE_ROLE': 'csk_browser_staging'}
+    production = {**variables, 'DATABASE_NETWORK': 'csk-database'}
+    staging = {**variables, 'DATABASE_NETWORK': 'csk-staging-database'}
     if invalid([overlay], staging):
         return 'staging Gateway overlay is not independently valid'
     prod_result = compose([base], production, '--format', 'json')
     test_result = compose([base, overlay], staging, '--format', 'json')
     if prod_result.returncode or test_result.returncode:
         return 'unable to render both Gateway stacks'
-    prod, test = (json.loads(result.stdout)['services']['gateway'] for result in (prod_result, test_result))
+    prod_config, test_config = (json.loads(result.stdout) for result in (prod_result, test_result))
+    prod, test = (config['services']['gateway'] for config in (prod_config, test_config))
     if prod['image'] != test['image']:
         return 'staging uses a different Gateway image'
     if set(prod['networks']) != {'gateway', 'database'} or set(test['networks']) != {'gateway', 'database', 'dev_database'}:
         return 'Gateway network isolation changed'
-    def connections(service):
-        return {key: val for key, val in service['environment'].items() if key.startswith('DATABASE_URL_')}
-    live, nonprod = connections(prod), connections(test)
-    apps = {'HUB', 'BOOKIE', 'KLOKKYLEN', 'UTANTILL', 'WEBSITE'}
-    if set(live) != {f'DATABASE_URL_PRODUCTION_{app}' for app in apps} or not nonprod:
-        return 'Gateway application connections missing'
-    if not all(key.startswith('DATABASE_URL_PRODUCTION_') and '@csk-postgres.csk-database:5432/' in val
-               and val.startswith('postgres://csk_browser_readonly:') for key, val in live.items()):
-        return 'unsafe production Gateway connection'
-    for label, role, network in [('STAGING', 'csk_browser_staging', 'csk-staging-database'),
-                                  ('DEV', 'csk_browser_dev', 'csk-dev-database')]:
-        group = {key: val for key, val in nonprod.items() if key.startswith(f'DATABASE_URL_{label}_')}
-        if set(group) != {f'DATABASE_URL_{label}_{app}' for app in apps} or not all(val.startswith(f'postgres://{role}:')
-                                              and f'@csk-postgres.{network}:5432/' in val for val in group.values()):
-            return f'unsafe or missing {label} Gateway connection'
-    if len(nonprod) != 2 * len(live):
-        return 'unexpected non-production Gateway connection'
+    if (prod_config['networks']['database']['name'] != 'csk-database' or
+            test_config['networks']['database']['name'] != 'csk-staging-database' or
+            test_config['networks']['dev_database']['name'] != 'csk-dev-database'):
+        return 'Gateway database networks are wrong'
+    retired = {'BROWSER_PASSWORD', 'DEV_BROWSER_PASSWORD', 'GATEWAY_DATABASE_ROLE', 'GATEWAY_DATABASE_LABEL'}
+    for config in (prod_config, test_config):
+        for service in config['services'].values():
+            env = service.get('environment', {})
+            if retired & env.keys() or any(key.startswith('DATABASE_URL') for key in env):
+                return 'Gateway receives automatic database credentials'
+        gateway = config['services']['gateway']
+        if gateway.get('environment', {}).get('STORE_PATH') != '/app' or '/app' not in gateway.get('tmpfs', []):
+            return 'Gateway connections must be stored only in tmpfs'
     return ''
 
 

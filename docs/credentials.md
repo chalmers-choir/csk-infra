@@ -22,7 +22,7 @@ Note owners and expiry dates somewhere private, not here.
 | `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
 | `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
 | `MAILPIT_COOKIE_SECRET` | `mailpit` | Everyone signs in with GitHub again |
-| `BROWSER_PASSWORD` | `drizzle-gateway` and matching `postgres` (DEV copies to `DEV_BROWSER_PASSWORD` in staging Gateway) | The matching database connections cannot work until both stacks are updated |
+| `BROWSER_PASSWORD` | matching `postgres` only | Use the new password for manual Gateway connections |
 | `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Users must enter the new password or sign in again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 

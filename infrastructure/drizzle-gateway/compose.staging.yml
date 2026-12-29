@@ -3,14 +3,6 @@
 services:
   gateway:
     image: ghcr.io/drizzle-team/gateway:1.8.0@sha256:aa4043b95d7668905415db777c20f7255eb80e469fc07d6c4a5a176eb6f572bb
-    environment:
-      # These are disabled until a matching DEV role/password is provisioned. The dummy fallback
-      # is deliberately not a valid generated password; the staging connections remain independent.
-      DATABASE_URL_DEV_HUB: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_hub
-      DATABASE_URL_DEV_BOOKIE: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_bookie
-      DATABASE_URL_DEV_KLOKKYLEN: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_klokkylen
-      DATABASE_URL_DEV_UTANTILL: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_utantill
-      DATABASE_URL_DEV_WEBSITE: postgres://csk_browser_dev:${DEV_BROWSER_PASSWORD:-disabled}@csk-postgres.csk-dev-database:5432/csk_sangkor
     networks:
       - dev_database
 
