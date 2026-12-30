@@ -12,16 +12,16 @@ services:
   migrate:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.14.0@sha256:aa1e57c8664fca799ad62cd5525aa5b050565bcb0d62f3bf7f33f6d2fd150146
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.14.1@sha256:7dd1d6a9933082b54baea0198017748f796e02cf463500425fcce9eb12cf9d9f
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: staging
       # SMTP uses the stack's variables, just like production; dev still uses Mailpit.
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.14.0@sha256:aa1e57c8664fca799ad62cd5525aa5b050565bcb0d62f3bf7f33f6d2fd150146
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.14.1@sha256:7dd1d6a9933082b54baea0198017748f796e02cf463500425fcce9eb12cf9d9f
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: staging
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.14.0@sha256:32de7bdc709f3964c7d33915b09b5e3db0c717e0b18c170248a7dfd1304fbc01
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.14.1@sha256:a9f909323418d9cd9dc08e8ade3dec72e939f8170b22a9edfe5ea93cf8b7d2b7
     mem_limit: 128m
