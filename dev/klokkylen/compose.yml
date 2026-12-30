@@ -13,17 +13,17 @@ services:
       S3_BUCKET: klokkylen
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/klokkylen-api:1.3.0@sha256:383afef3c02d2f7766e2f7abe8756541a848e8c4ed38921faed3dc15d0b5d6a2
+    image: ghcr.io/chalmers-choir/klokkylen-api:1.3.1@sha256:f3d21dc56d04e71a1f65227751f8367e6a7ea868d35d456f1edd8223693bdb7a
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/klokkylen-api:1.3.0@sha256:383afef3c02d2f7766e2f7abe8756541a848e8c4ed38921faed3dc15d0b5d6a2
+    image: ghcr.io/chalmers-choir/klokkylen-api:1.3.1@sha256:f3d21dc56d04e71a1f65227751f8367e6a7ea868d35d456f1edd8223693bdb7a
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/klokkylen-web:1.3.0@sha256:7b642fc0b99063518a6a12034625dcb368331ff86f4d0b615a18e24a597df7bb
+    image: ghcr.io/chalmers-choir/klokkylen-web:1.3.1@sha256:a4229d06e0f66945c996b12d47bf3f931d8db88fad1b6ba08d0ec90e9077bf4d
     mem_limit: 128m
 
 configs:
@@ -36,7 +36,7 @@ configs:
 
       const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
       // Hub's demo data needs these values, but its db:migrate does not.
-      const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, ...migrationEnv } = process.env;
+      const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, DEMO_BOOKIE_SERVICE_CLIENT: _bookie, ...migrationEnv } = process.env;
       if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
       const sql = new SQL(DATABASE_URL!, { max: 1 });
@@ -81,9 +81,13 @@ configs:
       async function missingForDemoData() {
         const { scripts } = await Bun.file("package.json").json();
         if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
-        // The diagnostics service client is optional; it must not stop normal demo resets.
+        // DEV service clients are optional unless the split Bookie login is configured.
         const empty = Object.keys(process.env).filter((name) =>
-          name.startsWith("DEMO_") && name !== "DEMO_OPS_SERVICE_CLIENT" && !process.env[name]);
+          name.startsWith("DEMO_") && !["DEMO_OPS_SERVICE_CLIENT", "DEMO_BOOKIE_SERVICE_CLIENT"].includes(name) && !process.env[name]);
+        if (!process.env.DEMO_BOOKIE_SERVICE_CLIENT &&
+            process.env.DEMO_SIGN_IN_CLIENTS?.split(/\s+/).some((client) => client.startsWith("csk-bookie,"))) {
+          empty.push("DEMO_BOOKIE_SERVICE_CLIENT");
+        }
         if (empty.length) return `$${empty.join(" and ")} must be set`;
       }
 
