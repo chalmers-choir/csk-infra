@@ -28,10 +28,8 @@ def bookie_settings(file, tier):
     prefix = '' if tier == 'production' else tier + '-'
     csk['check'](file.name == f'csk-bookie{suffix}.env', 'Unexpected Bookie settings file')
     env = read(file)
-    csk['check'](env.get('PUBLIC_HOST') == f'{prefix}bookie.chalmerssangkor.se'
-                 and env.get('BOOKIE_HUB_ISSUER') == f'https://{prefix}portal.chalmerssangkor.se/api/auth'
-                 and env.get('CHOIR_WEBSITE_URL') == ('https://chalmerssangkor.se' if not prefix else f'https://{tier}.chalmerssangkor.se'),
-                 'Unexpected Bookie host, Hub issuer or website origin')
+    csk['check'](env.get('PUBLIC_HOST') == f'{prefix}bookie.chalmerssangkor.se',
+                 'Unexpected Bookie host')
     fields = [env.get(ID, ''), env.get(SECRET, '')]
     csk['check'](bool(fields[0]) == bool(fields[1]), 'Incomplete service credentials; restore both')
     pair = dict(zip(('clientId', 'clientSecret'), fields)) if all(fields) else None

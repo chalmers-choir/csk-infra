@@ -37,9 +37,8 @@ services:
     environment:
       APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. ops.chalmerssangkor.se}
       # Required: it shows production's state, so it doesn't start without sign-in.
-      OIDC_ISSUER: ${HUB_ISSUER:?Set HUB_ISSUER}
-      OIDC_CLIENT_ID: ${HUB_CLIENT_ID:?Set HUB_CLIENT_ID}
-      OIDC_CLIENT_SECRET: ${HUB_CLIENT_SECRET:?Set HUB_CLIENT_SECRET}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET}
       COOKIE_SECRET: ${COOKIE_SECRET:?Set COOKIE_SECRET}
       # Optional GitHub operator login; keep the Hub login for read-only status access.
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}

@@ -19,8 +19,7 @@ Note owners and expiry dates somewhere private, not here.
 | `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
 | `MESSAGE_ENCRYPTION_KEYS` | `csk-hub` | **Never empty it.** [Put a new key before the old one](#hubs-message-key) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
-| `KLOKKYLEN_COOKIE_SECRET` (runtime `COOKIE_SECRET`), `KLOKKYLEN_HUB_TOKEN_KEY` | `klokkylen` | A new cookie or token key signs members out |
-| `COOKIE_SECRET` | `csk-bookie`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
+| `COOKIE_SECRET` | `csk-bookie`, `klokkylen`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
 | `MAILPIT_COOKIE_SECRET` | `mailpit` | Everyone signs in with GitHub again |
 | `BROWSER_PASSWORD` | matching `postgres` only | Use the new password for manual Gateway connections |
 | `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Users must enter the new password or sign in again |
@@ -40,7 +39,7 @@ Update the copy in the password manager too.
 ## Application cookie keys
 
 The generator creates a distinct application cookie key per app and environment. Keep it separate
-from the OIDC client secret and any token-encryption key. Before deploying an application that
+from the OIDC client secret. Before deploying an application that
 adopts the shared sign-in package, generate the new settings, encrypt/commit them and use the
 [Portainer plan/apply procedure](environment.md#change-a-value). Review the plan: only the intended
 app's cookie key should be newly set. Existing Klokkylen and Ops keys are retained. Do not rotate the
@@ -49,7 +48,9 @@ the additional variable before the adoption release.
 
 ## Hub sign-in clients
 
-The other apps and CSK Ops sign in through Hub, each with its own client. Create them with
+The other apps and CSK Ops sign in through Hub, each with its own client. All stacks use
+`OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; the app chooses the matching Hub from `ENVIRONMENT`.
+Create them with
 
 ```bash
 scripts/setup/wizard-hub-clients.sh
@@ -80,8 +81,9 @@ in Hub.
 
 Bookie signs organizers in through its existing Login Client. Its server separately obtains machine
 tokens to refresh website Concerts. Use a dedicated Service Client per environment, with only
-`api:website.revalidate` on the exact website origin. Leave Bookie's website URL configured for the
-HTTP request itself. Do not copy login credentials or another environment's service credentials.
+`api:website.revalidate` on the exact website origin. Bookie derives the website origin from `ENVIRONMENT`. Set
+`API_CLIENT_ID` and `API_CLIENT_SECRET` separately from the login pair. Do not copy login
+credentials or another environment's service credentials.
 The existing website accepts service tokens by issuer, audience and scope, so changing Bookie's client
 ID does not require a website deployment.
 

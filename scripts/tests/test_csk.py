@@ -32,12 +32,9 @@ class TestBookieServiceClient(unittest.TestCase):
     def create_bookie(self, tier):
         prefix = '' if tier == 'production' else tier + '-'
         suffix = '' if tier == 'production' else '-' + tier
-        website = tier + '.' if prefix else ''
         file = self.root / f'csk-bookie{suffix}.env'
         file.write_text(f'PUBLIC_HOST={prefix}bookie.chalmerssangkor.se\n'
-                        f'BOOKIE_HUB_ISSUER=https://{prefix}portal.chalmerssangkor.se/api/auth\n'
-                        f'CHOIR_WEBSITE_URL=https://{website}chalmerssangkor.se\n'
-                        'BOOKIE_HUB_CLIENT_ID=login-id\nBOOKIE_HUB_CLIENT_SECRET=login-secret\n'
+                        'OIDC_CLIENT_ID=login-id\nOIDC_CLIENT_SECRET=login-secret\n'
                         'COOKIE_SECRET=cookie-key\nAPI_CLIENT_ID=\nAPI_CLIENT_SECRET=\n')
         return file
 
@@ -47,7 +44,7 @@ class TestBookieServiceClient(unittest.TestCase):
         self.assertEqual(json.loads(cli['env_file'](self.hub)['DEMO_BOOKIE_SERVICE_CLIENT']), pair)
         self.assertNotEqual(pair['clientId'], pair['clientSecret'])
         self.assertTrue(all(len(v) >= 43 for v in pair.values()))
-        self.assertEqual(cli['env_file'](self.dev)['BOOKIE_HUB_CLIENT_ID'], 'login-id')
+        self.assertEqual(cli['env_file'](self.dev)['OIDC_CLIENT_ID'], 'login-id')
         self.assertEqual(self.dev.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.hub.stat().st_mode & 0o777, 0o600)
         original = self.dev.read_bytes(), self.hub.read_bytes()
@@ -72,7 +69,7 @@ class TestBookieServiceClient(unittest.TestCase):
         with self.assertRaises(SystemExit):
             update(self.staging, 'production', {'clientId': 'new-id', 'clientSecret': 'new-secret'})
         self.assertTrue(update(self.staging, 'staging', {'clientId': 'new-id', 'clientSecret': 'new-secret'}))
-        self.assertEqual(cli['env_file'](self.staging)['BOOKIE_HUB_CLIENT_SECRET'], 'login-secret')
+        self.assertEqual(cli['env_file'](self.staging)['OIDC_CLIENT_SECRET'], 'login-secret')
         with self.assertRaisesRegex(SystemExit, 'Confirm replacement'):
             update(self.staging, 'staging', {'clientId': 'other-id', 'clientSecret': 'other-secret'})
         self.assertEqual(cli['env_file'](self.production)['API_CLIENT_ID'], '')
@@ -93,8 +90,8 @@ class TestBookieServiceClient(unittest.TestCase):
         generator = runpy.run_path(str(self.source.parents[1] / 'secrets/generate-secrets.py'))
         env = generator['Environment'].__new__(generator['Environment'])
         env.name, env.suffix = 'dev', '-dev'
-        data = {'PUBLIC_HOST': 'dev-bookie.chalmerssangkor.se', 'BOOKIE_HUB_CLIENT_ID': 'login-id',
-                'BOOKIE_HUB_CLIENT_SECRET': 'login-secret', 'API_CLIENT_ID': 'service-id',
+        data = {'PUBLIC_HOST': 'dev-bookie.chalmerssangkor.se', 'OIDC_CLIENT_ID': 'login-id',
+                'OIDC_CLIENT_SECRET': 'login-secret', 'API_CLIENT_ID': 'service-id',
                 'API_CLIENT_SECRET': 'service-secret'}
         env.read = lambda app: data if app == 'csk-bookie' else {}
         self.assertEqual(env.sign_in_clients(), 'csk-bookie,https://dev-bookie.chalmerssangkor.se,login-id,login-secret')
@@ -103,8 +100,8 @@ class TestBookieServiceClient(unittest.TestCase):
         generator = runpy.run_path(str(self.source.parents[1] / 'secrets/generate-secrets.py'))
         pair = {'clientId': 'service-id', 'clientSecret': 'service-secret'}
         bookie = {'PUBLIC_HOST': 'dev-bookie.chalmerssangkor.se', 'API_CLIENT_ID': pair['clientId'],
-                  'API_CLIENT_SECRET': pair['clientSecret'], 'BOOKIE_HUB_CLIENT_ID': 'login-id',
-                  'BOOKIE_HUB_CLIENT_SECRET': 'login-secret'}
+                  'API_CLIENT_SECRET': pair['clientSecret'], 'OIDC_CLIENT_ID': 'login-id',
+                  'OIDC_CLIENT_SECRET': 'login-secret'}
         hub = {'VAPID_PUBLIC_KEY': 'fixture-public', 'VAPID_PRIVATE_KEY': 'fixture-private'}
         Environment = generator['Environment']
         with patch.object(Environment, 'read', lambda _, app: {'csk-bookie': bookie, 'csk-hub': hub}.get(app, {})):
@@ -156,6 +153,51 @@ class TestBookieServiceClient(unittest.TestCase):
         self.assertEqual((private / self.production.name).read_bytes(), self.production.read_bytes())
 
 
+class TestHubLoginWizard(unittest.TestCase):
+    def test_standard_login_pairs_and_existing_credentials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = Path(__file__).resolve().parents[1]
+            for relative in ('setup/wizard-hub-clients.sh', 'setup/wizard-library.sh',
+                             'release/check-deployment.py', 'release/releases.py'):
+                target = root / 'scripts' / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(original / relative, target)
+            private = root / '.secrets'
+            private.mkdir()
+            for app, host in [('csk-hub', 'staging-portal'), ('csk-bookie', 'staging-bookie'),
+                              ('klokkylen', 'staging-klokkylen'), ('utantill', 'staging-utantill'),
+                              ('chalmers-sangkor', 'staging'), ('csk-ops', 'staging-ops')]:
+                file = private / f'{app}-staging.env'
+                file.write_text(f'PUBLIC_HOST={host}.chalmerssangkor.se\n'
+                                'OIDC_CLIENT_ID=existing-id\nOIDC_CLIENT_SECRET=existing-secret\n')
+            before = {file: file.read_bytes() for file in private.iterdir()}
+            command = ['bash', str(root / 'scripts/setup/wizard-hub-clients.sh'), '--staging']
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('Every app already has a client', result.stdout)
+            self.assertEqual({file: file.read_bytes() for file in private.iterdir()}, before)
+            # For explicit replacement, avoid network and browser access with local no-op stubs.
+            bin_dir = root / 'bin'
+            bin_dir.mkdir()
+            for name in ('curl', 'wslview', 'pbcopy'):
+                stub = bin_dir / name
+                stub.write_text('#!/bin/sh\nexit 0\n')
+                stub.chmod(0o700)
+            env = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH']}
+            result = subprocess.run(command + ['csk-bookie'], env=env,
+                                    input='\n\n\ny\nnew-id\nnew-secret\n\n\n',
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('new-secret', result.stdout + result.stderr)
+            bookie = private / 'csk-bookie-staging.env'
+            self.assertEqual(cli['env_file'](bookie), {
+                'PUBLIC_HOST': 'staging-bookie.chalmerssangkor.se',
+                'OIDC_CLIENT_ID': 'new-id', 'OIDC_CLIENT_SECRET': 'new-secret'})
+            self.assertEqual({file: file.read_bytes() for file in private.iterdir() if file != bookie},
+                             {file: content for file, content in before.items() if file != bookie})
+
+
 class TestOpsServiceClient(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -163,7 +205,7 @@ class TestOpsServiceClient(unittest.TestCase):
         self.file = Path(folder.name) / 'csk-ops-staging.env'
         self.source = Path(__file__).resolve().parents[1] / 'setup/ops-service-client.py'
         self.helper = runpy.run_path(str(self.source))
-        self.base = 'PUBLIC_HOST=staging-ops.chalmerssangkor.se\nHUB_CLIENT_ID=login-id\nHUB_CLIENT_SECRET=login-secret\nCOOKIE_SECRET=cookie-secret\n'
+        self.base = 'PUBLIC_HOST=staging-ops.chalmerssangkor.se\nOIDC_CLIENT_ID=login-id\nOIDC_CLIENT_SECRET=login-secret\nCOOKIE_SECRET=cookie-secret\n'
         self.file.write_text(self.base + 'DIAGNOSTICS_CLIENTS=\n')
         self.hub = self.file.parent / 'csk-hub-dev.env'
         self.hub_base = ('PUBLIC_HOST=dev-portal.chalmerssangkor.se\nBETTER_AUTH_SECRET=fixture-auth-secret\n'

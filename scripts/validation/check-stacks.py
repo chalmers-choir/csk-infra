@@ -158,7 +158,7 @@ def bookie_service_pair_problem():
     variables = placeholders('base/csk-bookie')
     for tier in ('dev', 'staging', 'production'):
         variables.update(API_CLIENT_ID='fixture-service-id', API_CLIENT_SECRET='fixture-service-secret',
-                         BOOKIE_HUB_CLIENT_ID='fixture-login-id', BOOKIE_HUB_CLIENT_SECRET='fixture-login-secret')
+                         OIDC_CLIENT_ID='fixture-login-id', OIDC_CLIENT_SECRET='fixture-login-secret')
         for pair in ((variables['API_CLIENT_ID'], variables['API_CLIENT_SECRET']), ('', '')):
             result = compose([base, f'{tier}/csk-bookie/compose.yml'],
                              {**variables, 'API_CLIENT_ID': pair[0], 'API_CLIENT_SECRET': pair[1]},
@@ -299,9 +299,8 @@ def ops_github_login_problem(tier):
         'GITHUB_CLIENT_SECRET': 'dummy-github-secret',
     }
     hub = {
-        'OIDC_ISSUER': variables['HUB_ISSUER'],
-        'OIDC_CLIENT_ID': variables['HUB_CLIENT_ID'],
-        'OIDC_CLIENT_SECRET': variables['HUB_CLIENT_SECRET'],
+        'OIDC_CLIENT_ID': variables['OIDC_CLIENT_ID'],
+        'OIDC_CLIENT_SECRET': variables['OIDC_CLIENT_SECRET'],
         'COOKIE_SECRET': variables['COOKIE_SECRET'],
     }
     without = {key: value for key, value in variables.items() if key not in github}
@@ -316,6 +315,28 @@ def ops_github_login_problem(tier):
         environment = json.loads(result.stdout)['services']['app']['environment']
         if not all(environment.get(key) == value for key, value in {**hub, **expected}.items()):
             return 'GitHub operator or existing Hub sign-in configuration differs'
+    return ''
+
+
+def login_settings_problem(app, tier, receiving_service):
+    """Every login server receives only the standard pair and cookie key, not an issuer override."""
+    variables = placeholders(f'base/{app}')
+    expected = dict(OIDC_CLIENT_ID='login-id', OIDC_CLIENT_SECRET='login-secret',
+                    COOKIE_SECRET='cookie-key')
+    result = compose([f'base/{app}/compose.yml', f'{tier}/{app}/compose.yml'],
+                     {**variables, **expected}, '--format', 'json')
+    if result.returncode:
+        return 'unable to render Compose files'
+    services = json.loads(result.stdout)['services']
+    env = services[receiving_service]['environment']
+    if any(env.get(key) != value for key, value in expected.items()):
+        return 'login credentials not mapped directly'
+    if any(expected.keys() & service.get('environment', {}).keys()
+           for name, service in services.items() if name != receiving_service):
+        return 'login credentials exposed to another container'
+    if any(key.endswith('_ISSUER') for service in services.values()
+           for key in service.get('environment', {})):
+        return 'issuer should be derived from the environment'
     return ''
 
 
@@ -372,6 +393,10 @@ def checks():
         yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
     yield 'Hub DEV seed receives validated runtime settings', hub_dev_seed_problem()
     yield 'Bookie receives only its dedicated service credentials', bookie_service_pair_problem()
+    for app, service in [('csk-bookie', 'api'), ('klokkylen', 'api'), ('utantill', 'app'),
+                         ('chalmers-sangkor', 'app'), ('csk-ops', 'app')]:
+        for tier in ('dev', 'staging', 'production') if app != 'csk-ops' else ('staging', 'production'):
+            yield f'{tier}/{app} uses standard login credentials', login_settings_problem(app, tier, service)
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
     yield 'Mailpit requires GitHub webmasters-active without bypass', mailpit_oauth_problem()
     yield 'Grafana requires GitHub operator team and retains local login', grafana_github_problem()
