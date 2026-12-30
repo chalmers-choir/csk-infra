@@ -347,8 +347,14 @@ class SharedDev(unittest.TestCase):
                 utantill = root / '.secrets/utantill-dev.env'
                 utantill.write_text(utantill.read_text().replace('CLIENT_ID=', 'CLIENT_ID=the-id')
                                     .replace('CLIENT_SECRET=', 'CLIENT_SECRET=the-secret'))
+                bookie = root / '.secrets/csk-bookie-dev.env'
+                bookie.write_text(bookie.read_text().replace('BOOKIE_HUB_CLIENT_ID=', 'BOOKIE_HUB_CLIENT_ID=bookie-login-id')
+                                  .replace('BOOKIE_HUB_CLIENT_SECRET=', 'BOOKIE_HUB_CLIENT_SECRET=bookie-login-secret')
+                                  .replace('API_CLIENT_ID=', 'API_CLIENT_ID=bookie-service-id')
+                                  .replace('API_CLIENT_SECRET=', 'API_CLIENT_SECRET=bookie-service-secret'))
                 hub_file = root / '.secrets/csk-hub-dev.env'
                 self.assertIn('DEMO_OPS_SERVICE_CLIENT=\n', hub_file.read_text())
+                self.assertIn('DEMO_BOOKIE_SERVICE_CLIENT=\n', hub_file.read_text())
                 pair = json.dumps({'clientId': 'dev-service-id', 'clientSecret': 'dev-service-secret'}, separators=(',', ':'))
                 hub_file.write_text(hub_file.read_text().replace('DEMO_OPS_SERVICE_CLIENT=\n',
                                                                   'DEMO_OPS_SERVICE_CLIENT=' + pair + '\n'))
@@ -359,7 +365,9 @@ class SharedDev(unittest.TestCase):
                 hub = (root / '.secrets/csk-hub-dev.env').read_text()
                 self.assertRegex(hub, r'(?m)^DEMO_PASSWORD=[0-9a-f]{16}$')
                 self.assertIn('DEMO_OPS_SERVICE_CLIENT=' + pair + '\n', hub)
-                self.assertIn('\nDEMO_SIGN_IN_CLIENTS=utantill,https://dev-utantill.chalmerssangkor.se,the-id,the-secret\n', hub)
+                self.assertIn('DEMO_BOOKIE_SERVICE_CLIENT={"clientId":"bookie-service-id","clientSecret":"bookie-service-secret"}\n', hub)
+                self.assertIn('\nDEMO_SIGN_IN_CLIENTS=csk-bookie,https://dev-bookie.chalmerssangkor.se,bookie-login-id,bookie-login-secret '
+                              'utantill,https://dev-utantill.chalmerssangkor.se,the-id,the-secret\n', hub)
                 run('scripts/csk', 'secrets', 'encrypt', 'dev')
                 run('git', 'add', 'secrets')
                 run('git', 'commit', '-qm', 'Update the demo data settings')

@@ -91,6 +91,9 @@ services:
       OIDC_CLIENT_ID: ${BOOKIE_HUB_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${BOOKIE_HUB_CLIENT_SECRET:-}
       COOKIE_SECRET: ${COOKIE_SECRET:-}
+      # Dedicated machine client for website refresh; never the organizer login client.
+      API_CLIENT_ID: ${API_CLIENT_ID:-}
+      API_CLIENT_SECRET: ${API_CLIENT_SECRET:-}
       # The choir website Bookie asks to revalidate concerts.
       CHOIR_WEBSITE_URL: ${CHOIR_WEBSITE_URL:-}
       # A live key enables real SEK checkout; a test key only enables the organizer demo.

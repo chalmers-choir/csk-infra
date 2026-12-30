@@ -104,7 +104,13 @@ def sync_dev(ops_file, hub_file):
     # Never copy a Hub login credential or another Hub setting into the machine pair.
     login_clients = [value for entry in hub.get('DEMO_SIGN_IN_CLIENTS', '').split() for value in entry.split(',')[2:]]
     hub_values = [value for key, value in hub.items() if key != 'DEMO_OPS_SERVICE_CLIENT']
-    if any(value in login_clients or value in hub_values for value in pair.values()):
+    try:
+        bookie = csk['decode'](hub['DEMO_BOOKIE_SERVICE_CLIENT']) if hub.get('DEMO_BOOKIE_SERVICE_CLIENT') else None
+    except (ValueError, SystemExit):
+        raise SystemExit('Invalid DEMO_BOOKIE_SERVICE_CLIENT JSON') from None
+    if hub.get('DEMO_BOOKIE_SERVICE_CLIENT') and not valid_pair(bookie):
+        raise SystemExit('Invalid DEMO_BOOKIE_SERVICE_CLIENT credential pair')
+    if any(value in login_clients or value in hub_values or value in (bookie or {}).values() for value in pair.values()):
         raise SystemExit('Use separate DEV service credentials, not a Hub login or other secret')
     clients['development'] = pair
     # Validate both complete input files before modifying either. If interrupted between atomic

@@ -185,15 +185,30 @@ test("gives BETTER_AUTH_SECRET to the demo data, but not to the migrations", asy
 
 test("passes optional DEV service credentials only to the demo seed", async () => {
   const pair = JSON.stringify({ clientId: "fixture-id", clientSecret: "fixture-secret" });
-  await image(first, 'test -n "$DEMO_OPS_SERVICE_CLIENT" && bun seed.ts',
-    'test -z "$DEMO_OPS_SERVICE_CLIENT" && bun migrate.ts');
-  expect(await deploy({ DEMO_OPS_SERVICE_CLIENT: pair })).toBe(true);
+  const bookiePair = JSON.stringify({ clientId: "bookie-fixture-id", clientSecret: "bookie-fixture-secret" });
+  await image(first, 'test -n "$DEMO_OPS_SERVICE_CLIENT" && test -n "$DEMO_BOOKIE_SERVICE_CLIENT" && bun seed.ts',
+    'test -z "$DEMO_OPS_SERVICE_CLIENT" && test -z "$DEMO_BOOKIE_SERVICE_CLIENT" && bun migrate.ts');
+  expect(await deploy({ DEMO_OPS_SERVICE_CLIENT: pair, DEMO_BOOKIE_SERVICE_CLIENT: bookiePair })).toBe(true);
   expect(await songs()).toEqual(["demo"]);
 });
 
-test("an empty optional DEV service pair does not block demo resets", async () => {
-  expect(await deploy({ DEMO_PASSWORD: "fixture", DEMO_SIGN_IN_CLIENTS: "fixture", DEMO_OPS_SERVICE_CLIENT: "" })).toBe(true);
+test("an empty service pair does not block demo resets when Bookie sign-in is not configured", async () => {
+  expect(await deploy({ DEMO_PASSWORD: "fixture", DEMO_SIGN_IN_CLIENTS: "utantill,https://example.test,login-id,login-secret", DEMO_OPS_SERVICE_CLIENT: "", DEMO_BOOKIE_SERVICE_CLIENT: "" })).toBe(true);
   expect(await songs()).toEqual(["demo"]);
+});
+
+test("keeps DEV data when the configured Bookie login is missing its separate service seed", async () => {
+  await deploy();
+  await query("insert into songs values ('mine')");
+  objects = ["mine.jpg"];
+  const env = { RESET_REQUEST: "split-client", DEMO_PASSWORD: "fixture", DEMO_SIGN_IN_CLIENTS: "csk-bookie,https://example.test,login-id,login-secret" };
+  expect(await deploy(env)).toBe(true);
+  expect(await deploy({ ...env, DEMO_BOOKIE_SERVICE_CLIENT: "" })).toBe(true);
+  expect(await songs()).toEqual(["demo", "mine"]);
+  expect(objects).toEqual(["mine.jpg"]);
+  expect(await deploy({ ...env, DEMO_BOOKIE_SERVICE_CLIENT: '{"clientId":"bookie-id","clientSecret":"bookie-secret"}' })).toBe(true);
+  expect(await songs()).toEqual(["demo"]);
+  expect(objects).toEqual([]);
 });
 
 test("tries again after the demo data failed", async () => {

@@ -109,8 +109,9 @@ your own computer.
 
 ## 8. The other apps
 
-1. [Create their Hub clients](credentials.md#hub-sign-in-clients), and encrypt and merge them. Do the same
-   for `TRUSTED_PROXIES` in Bookie and Klokkylen.
+1. [Create their Hub Login Clients](credentials.md#hub-sign-in-clients) and Bookie's separate
+   [website refresh client](credentials.md#bookie-website-refresh). Encrypt and merge the settings.
+   Do the same for `TRUSTED_PROXIES` in Bookie and Klokkylen.
 2. Create the stacks `utantill`, `klokkylen`, `csk-bookie` and `chalmers-sangkor`.
 3. **Check** each one: `migrate` exited with code 0, the site opens and you can sign in.
    `scripts/release/check-deployment.py production <app>` checks the version.

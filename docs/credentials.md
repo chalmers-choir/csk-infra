@@ -69,11 +69,35 @@ you changed.
 | Website | `/api/admin/oidc/callback/`, with the last slash | Basic profile | Website |
 | CSK Ops, not on dev | `/api/auth/callback` | Basic profile | Website |
 
-Bookie also needs the API resource *Refresh the choir website*.
+Bookie uses a [separate machine client](#bookie-website-refresh) to refresh website Concerts;
+its organizer login client should have no machine grant.
 
 To check or renew an app's client, name the app, such as `scripts/setup/wizard-hub-clients.sh --staging csk-ops`.
 The script asks before it replaces a client. The old secret works until you disable the old client
 in Hub.
+
+## Bookie website refresh
+
+Bookie signs organizers in through its existing Login Client. Its server separately obtains machine
+tokens to refresh website Concerts. Use a dedicated Service Client per environment, with only
+`api:website.revalidate` on the exact website origin. Leave Bookie's website URL configured for the
+HTTP request itself. Do not copy login credentials or another environment's service credentials.
+
+1. In the target Hub's **Admin → Clients**, find or register a Website API resource using the exact
+   [website origin](architecture.md#environments) for that environment and scope `api:website.revalidate`.
+   Preserve any other scopes, including diagnostics. Do not duplicate the resource.
+2. Restore Bookie's settings and run `scripts/setup/wizard-bookie-service-client.sh --staging`
+   (or `--production` / `--dev`). The staging and production wizard guides you through creating a
+   Service Client with only that scope. For DEV, restore Hub's settings too; the wizard prepares
+   matching credentials for its demo seed.
+3. Review and encrypt the settings, then apply them using [Change a setting](environment.md#change-a-value).
+   For DEV, merge both encrypted files together and [reset Hub](dev.md#demo-data) with the new seed.
+4. Verify Bookie organizer login and a successful website refresh (HTTP 204 and updated Concerts).
+
+If upgrading from a combined Bookie client, remove its machine grants using the existing Hub Admin
+UI **before** deploying the split-client Hub release. Keep the login credential, redirects and user
+permissions. Website refresh can be unavailable until the separate client is configured and deployed.
+Already-issued machine tokens can remain valid until expiry. No intermediate Hub release is needed.
 
 ## Infrastructure sign-in with GitHub
 

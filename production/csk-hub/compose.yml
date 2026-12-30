@@ -1,5 +1,5 @@
 # CSK Hub's production image pins and limits, merged over base/csk-hub/compose.yml (the Portainer stack's
-# additional path), and its website address. Everything else is in the base file.
+# additional path). Everything else is in the base file.
 #
 # Deploying a release = changing these references in a reviewed PR, usually the one the release
 # opens (docs/releases.md). migrate runs the API image, so it carries the same pin. Pin by digest;
@@ -14,8 +14,6 @@ services:
   api:
     environment:
       ENVIRONMENT: production
-      # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
-      CHOIR_WEBSITE_URL: https://chalmerssangkor.se
     image: ghcr.io/chalmers-choir/csk-hub-api:0.13.0@sha256:75bdb0341e895c1e72431610573de78d0bc9ed2b1bfa1e0476bfd6413c471a64
     mem_limit: 512m
   web:

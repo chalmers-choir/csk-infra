@@ -86,7 +86,8 @@ def prepare(subnet, apps):
                 if key.endswith('CLIENT_ID'):
                     csk.check(bool(values[key]) == bool(values[key[:-2] + 'SECRET']), f'Incomplete client in {name}')
                     if not values[key]:
-                        print(f'{name}: no sign-in client. Run scripts/setup/wizard-hub-clients.sh --dev to enable it.')
+                        wizard = ('wizard-bookie-service-client.sh' if key == 'API_CLIENT_ID' else 'wizard-hub-clients.sh')
+                        print(f'{name}: no {key}. Run scripts/setup/{wizard} --dev to enable it.')
             for key, value in expected.items():
                 csk.check(values.get(key) == value, f'Check {key} in {name}')
             database = f"{app.database},{values['POSTGRES_PASSWORD']},{values['POSTGRES_APP_PASSWORD']}"
