@@ -13,12 +13,12 @@ services:
       S3_BUCKET: chalmers-sangkor
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:dev-52ab2fc3c01f5d4de928919bbfc925e3b5f28def-52434306300-1@sha256:4826a15419a97ece48ce24ba09bc3b741ceb4b753ba74d314c7111c5dc842644
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.8.1@sha256:97e8ca5c50c3b145c0698d128612a79f0fb595d93e087cfc74eeb60fd6571062
     mem_limit: 512m
   app:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/chalmers-sangkor:dev-52ab2fc3c01f5d4de928919bbfc925e3b5f28def-52434306300-1@sha256:4826a15419a97ece48ce24ba09bc3b741ceb4b753ba74d314c7111c5dc842644
+    image: ghcr.io/chalmers-choir/chalmers-sangkor:0.8.1@sha256:97e8ca5c50c3b145c0698d128612a79f0fb595d93e087cfc74eeb60fd6571062
     mem_limit: 3g
 
 configs:
@@ -30,9 +30,8 @@ configs:
       import { S3Client, SQL } from "bun";
 
       const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
-      // Hub's demo data needs BETTER_AUTH_SECRET, but its db:migrate only runs without it: the API has that
-      // setting, and the job that migrates doesn't.
-      const { BETTER_AUTH_SECRET: _, ...migrationEnv } = process.env;
+      // Hub's demo data needs these values, but its db:migrate does not.
+      const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, DEMO_BOOKIE_SERVICE_CLIENT: _bookie, ...migrationEnv } = process.env;
       if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
       const sql = new SQL(DATABASE_URL!, { max: 1 });
@@ -77,7 +76,13 @@ configs:
       async function missingForDemoData() {
         const { scripts } = await Bun.file("package.json").json();
         if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
-        const empty = Object.keys(process.env).filter((name) => name.startsWith("DEMO_") && !process.env[name]);
+        // DEV service clients are optional unless the split Bookie login is configured.
+        const empty = Object.keys(process.env).filter((name) =>
+          name.startsWith("DEMO_") && !["DEMO_OPS_SERVICE_CLIENT", "DEMO_BOOKIE_SERVICE_CLIENT"].includes(name) && !process.env[name]);
+        if (!process.env.DEMO_BOOKIE_SERVICE_CLIENT &&
+            process.env.DEMO_SIGN_IN_CLIENTS?.split(/\s+/).some((client) => client.startsWith("csk-bookie,"))) {
+          empty.push("DEMO_BOOKIE_SERVICE_CLIENT");
+        }
         if (empty.length) return `$${empty.join(" and ")} must be set`;
       }
 
