@@ -82,6 +82,8 @@ Bookie signs organizers in through its existing Login Client. Its server separat
 tokens to refresh website Concerts. Use a dedicated Service Client per environment, with only
 `api:website.revalidate` on the exact website origin. Leave Bookie's website URL configured for the
 HTTP request itself. Do not copy login credentials or another environment's service credentials.
+The existing website accepts service tokens by issuer, audience and scope, so changing Bookie's client
+ID does not require a website deployment.
 
 1. In the target Hub's **Admin → Clients**, find or register a Website API resource using the exact
    [website origin](architecture.md#environments) for that environment and scope `api:website.revalidate`.
