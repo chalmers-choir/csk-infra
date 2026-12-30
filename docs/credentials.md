@@ -206,7 +206,7 @@ ID or additional credential is needed.
    `api:chalmers-sangkor.diagnostics.read` alongside the previous scope; do not create a duplicate resource or remove
    the Bookie grant. Grant the corresponding
    machine scopes to the same service-only Ops client. Do not grant user sign-in, redirects,
-   delegated or write permissions.
+   delegated or write permissions. Enable the [optional maintenance scopes](#enable-storage-cleanup-in-ops) separately.
 2. If the target already has a service client, edit its existing grants in Hub. There is no need to
    rotate the credentials, change encrypted settings or restart Ops to add a scope; existing tokens
    may need to expire. The wizard defaults to retaining credentials. Choose replacement only if
@@ -238,6 +238,42 @@ clear Portainer automatically: also remove the variable there if clearing it ent
 in [Change a setting](environment.md#change-a-value). Keep existing login clients and cookie secrets
 unchanged. In DEV, the seed recreates the same service-only client and resources after resets when
 `DEMO_OPS_SERVICE_CLIENT` is set. See [DEV setup](dev.md#ops-service-client).
+
+### Enable storage cleanup in Ops
+
+Maintenance is optional; the diagnostics setup above grants no write access. Once the storage cleanup
+receivers and Ops are deployed, a maintainer can enable each app separately without changing the existing
+Ops service-client credentials, encrypted settings or Portainer stacks.
+
+1. Start in [staging Hub](https://staging-portal.chalmerssangkor.se/admin/oidc-clients). In **Admin → Clients**,
+   find each existing API resource by its exact [staging public origin](architecture.md#environments).
+   Add only the matching scope below, keeping its diagnostics scope and any other existing scopes.
+2. Grant those same scopes to the existing **staging Ops service-only client**, only for apps whose cleanup
+   you want to enable. Keep its diagnostics grants. Do not grant wildcard, login, delegated or other write
+   permissions. No new resource, client or secret is needed.
+
+   | Existing API resource | Optional command scope |
+   | --- | --- |
+   | Hub API | `api:csk-hub.maintenance.storage-cleanup.run` |
+   | Bookie API | `api:csk-bookie.maintenance.storage-cleanup.run` |
+   | Klokkylen API | `api:klokkylen.maintenance.storage-cleanup.run` |
+   | Utantill API | `api:utantill.maintenance.storage-cleanup.run` |
+   | Website API | `api:chalmers-sangkor.maintenance.storage-cleanup.run` |
+
+3. Allow previously issued tokens to expire. In staging Ops, sign in as a GitHub operator and check the
+   command catalog. Discovery does not prove execution permission: Ops requests the exact command token
+   at confirmation. On an ungranted staging app, verify that Ops reports the command was not sent due to
+   missing service permission. A Hub-only viewer must not be able to run commands. Choose a disposable
+   granted staging target and explicitly confirm cleanup; check its deleted/failed counts and audit result.
+   Never automatically retry an uncertain result.
+4. Only after staging is validated and a maintainer approves production, repeat steps 1–2 in
+   [production Hub](https://portal.chalmerssangkor.se/admin/oidc-clients) for the **production Ops service-only
+   client** and exact production resources. Verify the catalog and grants before running any commands.
+   Staging Ops must not receive production credentials or production command grants. DEV grants are
+   maintained by the separate [seed setup](dev.md#ops-service-client).
+
+To disable cleanup, remove only the affected command scope from that environment's Ops client, preserving
+diagnostics and other grants. Previously issued tokens remain valid until expiration.
 
 ### `CSK_INFRA_TOKEN`
 
