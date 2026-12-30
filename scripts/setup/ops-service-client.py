@@ -45,7 +45,7 @@ def settings(file, target):
 def check_pair(env, clients, target, pair):
     if not valid_pair(pair):
         raise SystemExit('Both client ID and secret are required, without whitespace')
-    login = {env.get(key) for key in ('HUB_CLIENT_ID', 'HUB_CLIENT_SECRET', 'GITHUB_CLIENT_ID',
+    login = {env.get(key) for key in ('OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'GITHUB_CLIENT_ID',
                                      'GITHUB_CLIENT_SECRET', 'COOKIE_SECRET')}
     if set(pair.values()) & login:
         raise SystemExit('Use separate service credentials, not login or cookie credentials')

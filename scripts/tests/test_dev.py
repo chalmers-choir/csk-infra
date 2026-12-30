@@ -111,14 +111,13 @@ class SharedDev(unittest.TestCase):
         tools = runpy.run_path(str(ROOT / 'scripts/secrets/generate-secrets.py'))
         check = tools['check_cookie']
         seen = set()
-        for i, (app, (cookie_field, oidc_field)) in enumerate(tools['COOKIE_KEYS'].items()):
+        for i, app in enumerate(sorted(tools['LOGIN_APPS'])):
             value = str(i) * 48
-            settings = {cookie_field: value, oidc_field: 'oidc-secret'}
+            settings = {'COOKIE_SECRET': value, 'OIDC_CLIENT_SECRET': 'oidc-secret'}
             check('dev', app, settings, seen)
             with self.assertRaises(SystemExit):
                 check('staging', app, settings, seen)
-            for bad in ({cookie_field: 'short'}, {cookie_field: value, oidc_field: value},
-                        {cookie_field: value, 'KLOKKYLEN_HUB_TOKEN_KEY': value}):
+            for bad in ({'COOKIE_SECRET': 'short'}, {'COOKIE_SECRET': value, 'OIDC_CLIENT_SECRET': value}):
                 with self.assertRaises(SystemExit):
                     check('dev', app, bad, set())
 
@@ -348,8 +347,8 @@ class SharedDev(unittest.TestCase):
                 utantill.write_text(utantill.read_text().replace('CLIENT_ID=', 'CLIENT_ID=the-id')
                                     .replace('CLIENT_SECRET=', 'CLIENT_SECRET=the-secret'))
                 bookie = root / '.secrets/csk-bookie-dev.env'
-                bookie.write_text(bookie.read_text().replace('BOOKIE_HUB_CLIENT_ID=', 'BOOKIE_HUB_CLIENT_ID=bookie-login-id')
-                                  .replace('BOOKIE_HUB_CLIENT_SECRET=', 'BOOKIE_HUB_CLIENT_SECRET=bookie-login-secret')
+                bookie.write_text(bookie.read_text().replace('OIDC_CLIENT_ID=', 'OIDC_CLIENT_ID=bookie-login-id')
+                                  .replace('OIDC_CLIENT_SECRET=', 'OIDC_CLIENT_SECRET=bookie-login-secret')
                                   .replace('API_CLIENT_ID=', 'API_CLIENT_ID=bookie-service-id')
                                   .replace('API_CLIENT_SECRET=', 'API_CLIENT_SECRET=bookie-service-secret'))
                 hub_file = root / '.secrets/csk-hub-dev.env'

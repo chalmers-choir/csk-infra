@@ -85,11 +85,9 @@ services:
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
       # Hub sign-in uses the public host for the callback origin.
-      OIDC_ISSUER: ${KLOKKYLEN_HUB_ISSUER:-}
-      OIDC_CLIENT_ID: ${KLOKKYLEN_HUB_CLIENT_ID:-}
-      OIDC_CLIENT_SECRET: ${KLOKKYLEN_HUB_CLIENT_SECRET:-}
-      COOKIE_SECRET: ${KLOKKYLEN_COOKIE_SECRET:-}
-      HUB_TOKEN_KEY: ${KLOKKYLEN_HUB_TOKEN_KEY:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      COOKIE_SECRET: ${COOKIE_SECRET:-}
     networks: [default, database]
     depends_on:
       migrate:

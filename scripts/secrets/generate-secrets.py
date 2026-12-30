@@ -49,26 +49,18 @@ HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 
        'COOKIE_SECRET', 'BROWSER_PASSWORD', 'GATEWAY_PASSWORD'}
 # 32 characters, because oauth2-proxy uses the text itself as a 32-byte key.
 HEX16 = {'MAILPIT_COOKIE_SECRET', 'GATEWAY_COOKIE_SECRET'}
-BASE64 = {'GARAGE_ADMIN_TOKEN', 'KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_TOKEN_KEY'}
+BASE64 = {'GARAGE_ADMIN_TOKEN'}
 
 
-# Runtime COOKIE_SECRET maps to these per-stack settings; keep existing Klokkylen key intact.
-COOKIE_KEYS = {
-    'csk-bookie': ('COOKIE_SECRET', 'BOOKIE_HUB_CLIENT_SECRET'),
-    'klokkylen': ('KLOKKYLEN_COOKIE_SECRET', 'KLOKKYLEN_HUB_CLIENT_SECRET'),
-    'utantill': ('COOKIE_SECRET', 'UTANTILL_HUB_CLIENT_SECRET'),
-    'chalmers-sangkor': ('COOKIE_SECRET', 'OIDC_CLIENT_SECRET'),
-    'csk-ops': ('COOKIE_SECRET', 'HUB_CLIENT_SECRET'),
-}
+# All Hub login clients use the same settings, with independent per-app values.
+LOGIN_APPS = {'csk-bookie', 'klokkylen', 'utantill', 'chalmers-sangkor', 'csk-ops'}
 
 
 def check_cookie(name, app, values, seen):
-    if app not in COOKIE_KEYS:
+    if app not in LOGIN_APPS:
         return
-    cookie_field, oidc_field = COOKIE_KEYS[app]
-    cookie = values.get(cookie_field, '')
-    if (len(cookie) < 32 or cookie in seen or cookie == values.get(oidc_field) or
-            cookie == values.get('KLOKKYLEN_HUB_TOKEN_KEY')):
+    cookie = values.get('COOKIE_SECRET', '')
+    if len(cookie) < 32 or cookie in seen or cookie == values.get('OIDC_CLIENT_SECRET'):
         sys.exit('Check separate, unique cookie secret for ' + app + ' in ' + name)
     seen.add(cookie)
 
@@ -135,11 +127,10 @@ class Environment:
         clients = []
         # Explicit browser-login fields: machine clients must never be seeded as login clients.
         for app in APPS:
-            if app not in COOKIE_KEYS:
+            if app not in LOGIN_APPS:
                 continue
             values = self.read(app)
-            secret_key = COOKIE_KEYS[app][1]
-            client = [values.get(secret_key.removesuffix('SECRET') + 'ID'), values.get(secret_key)]
+            client = [values.get('OIDC_CLIENT_ID'), values.get('OIDC_CLIENT_SECRET')]
             if all(client):
                 clients.append(','.join([app, 'https://' + values['PUBLIC_HOST'], *client]))
         return ' '.join(clients)
@@ -153,8 +144,6 @@ class Environment:
                  'utantill': f'{env}-utantill', 'chalmers-sangkor': env, 'csk-ops': f'{env}-ops'}
         if key == 'PUBLIC_HOST' and stack in hosts:
             return f'{hosts[stack]}.{DOMAIN}'
-        if key == 'HUB_ISSUER' or key.endswith('_HUB_ISSUER'):
-            return f"https://{hosts['csk-hub']}.{DOMAIN}/api/auth"
         return {
             'DATABASE_NETWORK': f'csk-{env}-database',
             'TRAEFIK_ROUTER': stack + self.suffix,
@@ -164,7 +153,6 @@ class Environment:
             ('storage', 'S3_HOST'): f'{env}-s3.{DOMAIN}',
             ('postgres', 'POSTGRES_VOLUME'): f'csk-{env}-postgres-data',
             ('chalmers-sangkor', 'BOOKIE_URL'): f"https://{hosts['csk-bookie']}.{DOMAIN}",
-            ('csk-bookie', 'CHOIR_WEBSITE_URL'): f'https://{env}.{DOMAIN}',
         }.get((stack, key), '')
 
     def fill(self, stack, key):
@@ -275,10 +263,10 @@ def main():
             for app in APPS:
                 prior = read_env(OUT / f'{app}{suffix}.env')
                 seen.update(prior.get(k) for k in ('S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'))
-            for app, (cookie_field, _) in COOKIE_KEYS.items():
+            for app in LOGIN_APPS:
                 prior = read_env(OUT / f'{app}{suffix}.env')
-                if prior.get(cookie_field):
-                    seen_cookies.add(prior[cookie_field])
+                if prior.get('COOKIE_SECRET'):
+                    seen_cookies.add(prior['COOKIE_SECRET'])
     databases, buckets = [], []
     for app, database in APPS.items():
         env.render(app, 'base')

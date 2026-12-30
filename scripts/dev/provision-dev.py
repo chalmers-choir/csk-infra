@@ -77,12 +77,10 @@ def prepare(subnet, apps):
             if app.name == 'chalmers-sangkor':
                 expected['BOOKIE_URL'] = 'https://' + APPS['csk-bookie'].host
             if app.name == 'csk-bookie':
-                expected.update(CHOIR_WEBSITE_URL='https://' + APPS['chalmers-sangkor'].host, MOLLIE_LIVE_API_KEY='')
+                expected['MOLLIE_LIVE_API_KEY'] = ''
             if app.name == 'csk-hub':
                 expected['EMAIL_MODE'] = 'log'
             for key in values:
-                if key.endswith('HUB_ISSUER'):
-                    expected[key] = 'https://' + APPS['csk-hub'].host + '/api/auth'
                 if key.endswith('CLIENT_ID'):
                     csk.check(bool(values[key]) == bool(values[key[:-2] + 'SECRET']), f'Incomplete client in {name}')
                     if not values[key]:

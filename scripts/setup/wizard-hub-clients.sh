@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Walks you through registering each app's Hub sign-in (OIDC) client and writes its issuer, client
-# ID and secret into the app's .secrets file, ready for encryption (docs/credentials.md).
+# Walks you through registering each app's Hub sign-in (OIDC) client and writes its client ID
+# and secret into the app's .secrets file, ready for encryption (docs/credentials.md).
 #
 #   scripts/setup/wizard-hub-clients.sh            production Hub, .secrets/<app>.env
 #   scripts/setup/wizard-hub-clients.sh --staging  staging Hub, .secrets/<app>-staging.env
@@ -49,8 +49,8 @@ done
 hub_host="$(value "$(env_file csk-hub)" PUBLIC_HOST)"
 issuer="https://$hub_host/api/auth"
 admin_url="https://$hub_host/admin/oidc-clients"
-if [[ "$environment" == dev && "$hub_host" != dev-portal.chalmerssangkor.se ]]; then
-  warn "Expected the dev Hub hostname."; exit 1
+if [[ "$hub_host" != "$("$root/scripts/release/check-deployment.py" "$environment" csk-hub --print-host)" ]]; then
+  warn "Unexpected $environment Hub hostname."; exit 1
 fi
 
 # copy TEXT puts TEXT on the clipboard where there is one, so it can be pasted into Hub.
@@ -63,17 +63,17 @@ copy() {
   note "(the callback is on your clipboard)"
 }
 
-# has_client STACK ISSUER_VAR ID_VAR SECRET_VAR: whether STACK's .secrets file has a client in this Hub.
+# has_client STACK: whether the stack has a login credential pair.
 has_client() {
   local file; file="$(env_file "$1")"
-  [ "$(value "$file" "$2")" = "$issuer" ] && [ -n "$(value "$file" "$3")" ] && [ -n "$(value "$file" "$4")" ]
+  [ -n "$(value "$file" OIDC_CLIENT_ID)" ] && [ -n "$(value "$file" OIDC_CLIENT_SECRET)" ]
 }
 
 # choose takes the same arguments as client, and decides if the app gets a stage.
 choose() {
   if [ "$named" != "  " ]; then
     [[ "$named" == *" $1 "* ]] || return 0
-  elif has_client "$1" "$3" "$4" "$5"; then
+  elif has_client "$1"; then
     HAVE_CLIENT="${HAVE_CLIENT:+$HAVE_CLIENT, }$1"
     return 0
   fi
@@ -81,25 +81,25 @@ choose() {
   TOTAL_STAGES=$((TOTAL_STAGES + 1))
 }
 
-# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP
+# client STACK NAME CALLBACK_PATH SCOPES CLAIM_GROUP
 #
-# One stage: shows what to enter in Hub's "Create client" form for STACK, then writes the issuer,
+# One stage: shows what to enter in Hub's "Create client" form for STACK, then writes the
 # client ID and secret into STACK's .secrets file. SCOPES are the form's checkbox labels besides
 # sign-in; CLAIM_GROUP is the access-control checkbox, or -.
 client() {
-  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8"
-  local host callback id secret
+  local stack="$1" name="$2" callback_path="$3" scopes="$4" claim_group="$5"
+  local host callback id OIDC_CLIENT_ID OIDC_CLIENT_SECRET
   [[ "$CHOSEN" == *" $stack "* ]] || return 0
   ENV_FILE="$(env_file "$stack")"
   host="$(value "$ENV_FILE" PUBLIC_HOST)"
-  if [[ "$environment" == dev && "$host" != "$("$root/scripts/release/check-deployment.py" dev "$stack" --print-host)" ]]; then
-    warn "Unexpected dev hostname for $stack."; exit 1
+  if [[ "$host" != "$("$root/scripts/release/check-deployment.py" "$environment" "$stack" --print-host)" ]]; then
+    warn "Unexpected $environment hostname for $stack."; exit 1
   fi
   callback="https://$host$callback_path"
 
   stage "$name ($stack$suffix)"
-  if has_client "$stack" "$issuer_var" "$id_var" "$secret_var"; then
-    id="$(value "$ENV_FILE" "$id_var")"
+  if has_client "$stack"; then
+    id="$(value "$ENV_FILE" OIDC_CLIENT_ID)"
     say "$name already has a client in $ENV_FILE."
     step "In Hub's OIDC clients page ($admin_url), find $name and compare its client ID with ${BOLD}$id${RESET}."
     step "Check that it is enabled and has redirect URL ${BOLD}$callback${RESET}."
@@ -125,12 +125,10 @@ client() {
   say "Hub then shows the client ID and secret once. Copy them here:"
 
   while :; do
-    ask "$id_var" "Client ID:"
-    ask_secret "$secret_var" "Client secret:"
-    id="${!id_var}"
-    secret="${!secret_var}"
-    if [ -n "$id" ] && [ -n "$secret" ]; then break; fi
-    if [ -z "$id" ] && [ -z "$secret" ]; then
+    ask OIDC_CLIENT_ID "Client ID:"
+    ask_secret OIDC_CLIENT_SECRET "Client secret:"
+    if [ -n "$OIDC_CLIENT_ID" ] && [ -n "$OIDC_CLIENT_SECRET" ]; then break; fi
+    if [ -z "$OIDC_CLIENT_ID" ] && [ -z "$OIDC_CLIENT_SECRET" ]; then
       warn "Left empty: $name runs with Hub sign-in off."
       SKIPPED+=("$name's Hub client (run this again when it exists)")
       pause
@@ -139,25 +137,24 @@ client() {
     warn "Give both, or leave both empty: the app won't start with only one."
   done
 
-  write_env "$issuer_var" "$issuer"
-  write_env "$id_var" "$id"
-  write_env "$secret_var" "$secret"
+  write_env OIDC_CLIENT_ID "$OIDC_CLIENT_ID"
+  write_env OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
   UPDATED_STACKS+=("$stack$suffix")
   pause
 }
 
 # each_client COMMAND runs COMMAND with the details of every app's client.
 each_client() {
-  "$1" utantill "Utantill" UTANTILL_HUB_ISSUER UTANTILL_HUB_CLIENT_ID UTANTILL_HUB_CLIENT_SECRET \
+  "$1" utantill "Utantill" \
     /api/auth/callback "Basic profile" "Utantill access control"
-  "$1" klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
+  "$1" klokkylen "Klokkylen" \
     /api/auth/callback "Basic profile" "Klokkylen access control"
-  "$1" csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \
+  "$1" csk-bookie "Bookie" \
     /api/staff/hub/callback "Basic profile" "Bookie access control"
-  "$1" chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
+  "$1" chalmers-sangkor "Chalmers Sångkör website" \
     /api/admin/oidc/callback/ "Basic profile" "Website access control"
   if [ "$environment" != dev ]; then
-    "$1" csk-ops "CSK Ops" HUB_ISSUER HUB_CLIENT_ID HUB_CLIENT_SECRET \
+    "$1" csk-ops "CSK Ops" \
       /api/auth/callback "Basic profile" "Website access control"
   fi
 }
