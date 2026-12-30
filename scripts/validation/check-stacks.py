@@ -116,7 +116,8 @@ def hub_dev_seed_problem():
     pair = json.dumps({'clientId': 'fixture-dev-id', 'clientSecret': 'fixture-dev-secret'}, separators=(',', ':'))
     variables.update(PUBLIC_HOST='dev-portal.chalmerssangkor.se', DATABASE_NETWORK='csk-dev-database',
                      S3_ENDPOINT='https://dev-s3.chalmerssangkor.se', BETTER_AUTH_SECRET='fixture-auth-secret',
-                     MESSAGE_ENCRYPTION_KEYS='a' * 64, DEMO_OPS_SERVICE_CLIENT=pair)
+                     MESSAGE_ENCRYPTION_KEYS='a' * 64, DEMO_OPS_SERVICE_CLIENT=pair,
+                     DEMO_BOOKIE_SERVICE_CLIENT=pair)
     result = compose([base, 'dev/csk-hub/compose.yml'], variables, '--format', 'json')
     if result.returncode:
         return 'unable to render Hub DEV Compose files'
@@ -127,13 +128,13 @@ def hub_dev_seed_problem():
                            'MESSAGE_ENCRYPTION_KEYS': variables['MESSAGE_ENCRYPTION_KEYS']}.items():
         if migrate.get(name) != expected or api.get(name) != expected:
             return f'Hub demo seed and API must share {name}'
-    if migrate.get('DEMO_OPS_SERVICE_CLIENT') != pair or any(
-            'DEMO_OPS_SERVICE_CLIENT' in service.get('environment', {})
-            for name, service in services.items() if name != 'migrate'):
-        return 'Hub DEV Ops seed credentials must reach only migrate'
-    blank = compose([base, 'dev/csk-hub/compose.yml'], {**variables, 'DEMO_OPS_SERVICE_CLIENT': ''}, '--format', 'json')
-    if blank.returncode or json.loads(blank.stdout)['services']['migrate']['environment'].get('DEMO_OPS_SERVICE_CLIENT') != '':
-        return 'Hub DEV Ops seed credentials must be optional'
+    for key in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT'):
+        if migrate.get(key) != pair or any(
+                key in service.get('environment', {}) for name, service in services.items() if name != 'migrate'):
+            return f'Hub DEV {key} must reach only migrate'
+        blank = compose([base, 'dev/csk-hub/compose.yml'], {**variables, key: ''}, '--format', 'json')
+        if blank.returncode or json.loads(blank.stdout)['services']['migrate']['environment'].get(key) != '':
+            return f'Hub DEV {key} must be optional'
     if migrate.get('S3_ENDPOINT') != 'http://csk-dev-garage:3900':
         return 'Hub DEV reset must use its private Garage endpoint'
     # Non-DEV migration jobs must not receive the runtime's additional settings.
@@ -142,11 +143,37 @@ def hub_dev_seed_problem():
         if result.returncode:
             return f'unable to render Hub {tier} Compose files'
         services = json.loads(result.stdout)['services']
-        if any('DEMO_OPS_SERVICE_CLIENT' in service.get('environment', {}) for service in services.values()):
-            return f'Hub {tier} received DEV-only Ops seed credentials'
+        if any({'DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT'} & service.get('environment', {}).keys()
+               for service in services.values()):
+            return f'Hub {tier} received DEV-only service seed credentials'
         environment = services['migrate']['environment']
         if {'APP_ORIGIN', 'BETTER_AUTH_SECRET', 'MESSAGE_ENCRYPTION_KEYS'} & environment.keys():
             return f'Hub {tier} migration job received runtime settings'
+    return ''
+
+
+def bookie_service_pair_problem():
+    """Only the API service receives the independent service credentials, in each tier."""
+    base = 'base/csk-bookie/compose.yml'
+    variables = placeholders('base/csk-bookie')
+    for tier in ('dev', 'staging', 'production'):
+        variables.update(API_CLIENT_ID='fixture-service-id', API_CLIENT_SECRET='fixture-service-secret',
+                         BOOKIE_HUB_CLIENT_ID='fixture-login-id', BOOKIE_HUB_CLIENT_SECRET='fixture-login-secret')
+        for pair in ((variables['API_CLIENT_ID'], variables['API_CLIENT_SECRET']), ('', '')):
+            result = compose([base, f'{tier}/csk-bookie/compose.yml'],
+                             {**variables, 'API_CLIENT_ID': pair[0], 'API_CLIENT_SECRET': pair[1]},
+                             '--format', 'json')
+            if result.returncode:
+                return f'unable to render Bookie {tier}'
+            services = json.loads(result.stdout)['services']
+            api = services['api']['environment']
+            if (api.get('API_CLIENT_ID'), api.get('API_CLIENT_SECRET')) != pair:
+                return f'Bookie {tier} must receive optional independent service pair'
+            if (api.get('OIDC_CLIENT_ID'), api.get('OIDC_CLIENT_SECRET')) != ('fixture-login-id', 'fixture-login-secret'):
+                return f'Bookie {tier} must preserve its organizer login'
+            if any({'API_CLIENT_ID', 'API_CLIENT_SECRET'} & service.get('environment', {}).keys()
+                   for name, service in services.items() if name != 'api'):
+                return f'Bookie {tier} service credentials leaked outside API'
     return ''
 
 
@@ -344,6 +371,7 @@ def checks():
     for app, tier in [('csk-hub', 'dev'), ('csk-bookie', 'dev'), ('csk-bookie', 'staging')]:
         yield f'{tier}/{app} captures mail in Mailpit', mailpit_problem(app, tier)
     yield 'Hub DEV seed receives validated runtime settings', hub_dev_seed_problem()
+    yield 'Bookie receives only its dedicated service credentials', bookie_service_pair_problem()
     yield 'Hub staging honours configured SMTP settings', hub_staging_smtp_problem()
     yield 'Mailpit requires GitHub webmasters-active without bypass', mailpit_oauth_problem()
     yield 'Grafana requires GitHub operator team and retains local login', grafana_github_problem()

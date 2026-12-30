@@ -48,7 +48,8 @@ dev**, when:
 
 The container's log says why. An app version without `bun run db:seed:demo` never starts over, and neither
 does Hub without `DEMO_PASSWORD` and `DEMO_SIGN_IN_CLIENTS`. Then the log has a warning instead.
-The optional Ops service client does not block a reset.
+The Ops service client is optional. If Bookie sign-in is configured, Hub also needs its separate service
+client pair before resetting.
 
 **To start over by hand**, run *Update shared dev* on `main` with the app and **reset** chosen. Give the
 images from the app's file on the `dev` branch too, or the site gets production's release.
@@ -69,13 +70,20 @@ Accounts you make yourself disappear when Hub starts over. So do sign-in clients
 `DEMO_SIGN_IN_CLIENTS`. After changing an app's client in dev, encrypt and commit it, and then run
 `scripts/secrets/generate-secrets.py --dev` and [apply Hub's settings](environment.md#change-a-value).
 
+### Bookie service client
+
+Use the [Bookie service-client wizard](credentials.md#bookie-website-refresh) with `--dev`.
+It saves or reuses one independent pair in restored Bookie and Hub DEV settings, separate from
+`DEMO_SIGN_IN_CLIENTS` and the Ops service client. On reset, the updated Hub seed recreates the
+Bookie service client. Apply both settings before resetting DEV Hub with the split-client seed.
+
 ### Ops service client
 
 Staging Ops also reads the five DEV apps' diagnostics. There is no DEV Ops stack. A Hub version
 with service-client seeding recreates one service-only Ops client and API resources for all five
 DEV applications after each reset. It reuses the Website API resource at
 `https://dev.chalmerssangkor.se`, adds its diagnostics scope beside `api:website.revalidate`,
-and keeps Bookie's existing grant. Do not create a second resource with that same origin.
+without removing Bookie's separate service grant. Do not create a second resource with that same origin.
 
 1. Pull main and restore both settings files:
 
@@ -171,8 +179,9 @@ You need Docker Compose 2.24.4 or later, GitHub CLI and [access to Portainer](ge
    if they are missing, and offers to save the webhook.
 5. [Create Hub's first admin](setup.md#7-csk-hub), in the `csk-hub-dev` stack. On dev, the commands also need
    `--allow-unknown-target` before `--yes`.
-6. Run `scripts/setup/wizard-hub-clients.sh --dev`, and encrypt and commit the result. Then run
-   `scripts/secrets/generate-secrets.py --dev` so Hub's demo data gets the clients, and encrypt and merge that too.
+6. Run `scripts/setup/wizard-hub-clients.sh --dev` and, if Bookie sign-in is configured,
+   `scripts/setup/wizard-bookie-service-client.sh --dev`. Then run `scripts/secrets/generate-secrets.py --dev`
+   so Hub's demo data gets the clients. Encrypt and merge the settings together.
 7. Create the rest. Without names, the script goes through every app and keeps those that exist:
 
    ```bash

@@ -81,14 +81,13 @@ choose() {
   TOTAL_STAGES=$((TOTAL_STAGES + 1))
 }
 
-# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP [API_RESOURCE]
+# client STACK NAME ISSUER_VAR ID_VAR SECRET_VAR CALLBACK_PATH SCOPES CLAIM_GROUP
 #
 # One stage: shows what to enter in Hub's "Create client" form for STACK, then writes the issuer,
 # client ID and secret into STACK's .secrets file. SCOPES are the form's checkbox labels besides
-# sign-in; CLAIM_GROUP is the access-control checkbox, or -. API_RESOURCE is the one API resource to tick,
-# for an app that calls another app.
+# sign-in; CLAIM_GROUP is the access-control checkbox, or -.
 client() {
-  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8" api_resource="${9:-}"
+  local stack="$1" name="$2" issuer_var="$3" id_var="$4" secret_var="$5" callback_path="$6" scopes="$7" claim_group="$8"
   local host callback id secret
   [[ "$CHOSEN" == *" $stack "* ]] || return 0
   ENV_FILE="$(env_file "$stack")"
@@ -104,9 +103,8 @@ client() {
     say "$name already has a client in $ENV_FILE."
     step "In Hub's OIDC clients page ($admin_url), find $name and compare its client ID with ${BOLD}$id${RESET}."
     step "Check that it is enabled and has redirect URL ${BOLD}$callback${RESET}."
-    step "Open Edit client: sign-in should be on."
-    if [ -n "$api_resource" ]; then step "API resources: only ${BOLD}$api_resource${RESET} should be ticked."
-    else step "API resources should be unticked."; fi
+    step "Open Edit client: this should be a Login Client."
+    step "Machine API grants should be unticked. Keep the login credentials and user permissions."
     [ -n "$scopes" ] && step "Can read this about the user: ${BOLD}$scopes${RESET}."
     [ "$claim_group" != - ] && step "Access control: ${BOLD}$claim_group${RESET}."
     note "Hub does not show the saved secret. Test sign-in in the app to verify it."
@@ -117,12 +115,11 @@ client() {
   say "In Hub's OIDC clients page ($admin_url), click Create client and fill in:"
   printf '\n'
   step "Name: ${BOLD}$name${RESET}"
-  step "Users sign in through this client: ${BOLD}on${RESET}"
+  step "Client type: ${BOLD}Login Client${RESET}"
   step "Redirect URLs: ${BOLD}$callback${RESET}"
   [ -n "$scopes" ] && step "Can read this about the user: ${BOLD}$scopes${RESET}"
   [ "$claim_group" != - ] && step "Tick ${BOLD}$claim_group${RESET}"
-  if [ -n "$api_resource" ]; then step "API resources: tick only ${BOLD}$api_resource${RESET}, and Save."
-  else step "Leave the API resources unticked, and Save."; fi
+  step "Leave machine API grants unticked, and Save."
   printf '\n'
   copy "$callback"
   say "Hub then shows the client ID and secret once. Copy them here:"
@@ -156,7 +153,7 @@ each_client() {
   "$1" klokkylen "Klokkylen" KLOKKYLEN_HUB_ISSUER KLOKKYLEN_HUB_CLIENT_ID KLOKKYLEN_HUB_CLIENT_SECRET \
     /api/auth/callback "Basic profile" "Klokkylen access control"
   "$1" csk-bookie "Bookie" BOOKIE_HUB_ISSUER BOOKIE_HUB_CLIENT_ID BOOKIE_HUB_CLIENT_SECRET \
-    /api/staff/hub/callback "Basic profile" "Bookie access control" "Refresh the choir website"
+    /api/staff/hub/callback "Basic profile" "Bookie access control"
   "$1" chalmers-sangkor "Chalmers Sångkör website" HUB_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
     /api/admin/oidc/callback/ "Basic profile" "Website access control"
   if [ "$environment" != dev ]; then
@@ -179,7 +176,7 @@ fi
 banner "Hub sign-in clients ($environment)"
 
 stage "Sign in to Hub"
-say "Each app signs its users in with Hub. You'll create one client per app in"
+say "Each app signs its users in with Hub. You'll create one Login Client per app in"
 say "$environment Hub, and this wizard writes its ID and secret into .secrets/."
 printf '\n'
 if command -v curl >/dev/null 2>&1; then

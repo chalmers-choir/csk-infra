@@ -34,5 +34,6 @@ scripts, and add `-staging` to the stacks' names.
 
 3. **File storage:** create `storage-staging`. Its volumes are separate by themselves.
 4. **Hub:** create `csk-hub-staging` and its first admin.
-5. **The other apps:** run `scripts/setup/wizard-hub-clients.sh --staging`, encrypt and merge, then create the
-   stacks.
+5. **The other apps:** run `scripts/setup/wizard-hub-clients.sh --staging` and the
+   [Bookie service-client wizard](credentials.md#bookie-website-refresh) with `--staging`.
+   Encrypt and merge, then create the stacks.

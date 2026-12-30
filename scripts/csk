@@ -94,8 +94,8 @@ def local(name, template):
     validate(values)
     check(values and values.keys() <= env_file(template).keys(),
           f'Empty file or undeclared keys in {name}.env')
-    check('DEMO_OPS_SERVICE_CLIENT' not in values or name == 'csk-hub-dev',
-          'DEMO_OPS_SERVICE_CLIENT belongs only to csk-hub-dev')
+    for key in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT'):
+        check(key not in values or name == 'csk-hub-dev', f'{key} belongs only to csk-hub-dev')
     return values
 
 
@@ -374,7 +374,8 @@ def deployment_env(path, template, revision=None):
     else:
         allowed = parse_env(committed(template, revision).decode('utf8'), template.name)
     if (path.parent.name, path.name) != ('dev', 'csk-hub.enc.env'):
-        allowed.pop('DEMO_OPS_SERVICE_CLIENT', None)
+        for key in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT'):
+            allowed.pop(key, None)
     ignored = sorted(desired.keys() - allowed.keys())
     source = f'{path.relative_to(ROOT)}@{hashlib.sha256(raw).hexdigest()}'
     return {key: value for key, value in desired.items() if key in allowed}, ignored, source

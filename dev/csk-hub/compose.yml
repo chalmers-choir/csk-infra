@@ -3,8 +3,9 @@ services:
   migrate:
     environment:
       ENVIRONMENT: development
-      # Recreate the dedicated Ops client after a DEV reset; never exposed to api or other tiers.
+      # Recreate dedicated service clients after a DEV reset; never exposed to api or other tiers.
       DEMO_OPS_SERVICE_CLIENT: ${DEMO_OPS_SERVICE_CLIENT:-}
+      DEMO_BOOKIE_SERVICE_CLIENT: ${DEMO_BOOKIE_SERVICE_CLIENT:-}
       # The demo seed uses the same validated runtime as the API to encrypt Messages.
       APP_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST, e.g. dev-portal.chalmerssangkor.se}
       # For the reset (dev/migrate.ts). This address only exists on dev's database network.
@@ -21,8 +22,6 @@ services:
   api:
     environment:
       ENVIRONMENT: development
-      # The website's origin, the audience of the tokens Bookie calls it with. Equals its SITE_URL.
-      CHOIR_WEBSITE_URL: https://dev.chalmerssangkor.se
       # Emails end up in Mailpit (docs/mailpit.md), whatever the stack's variables say.
       EMAIL_MODE: smtp
       SMTP_HOST: mailpit

@@ -20,6 +20,7 @@ Needs openssl. Never commit .secrets/, which Git ignores.
 """
 import argparse
 import base64
+import json
 import os
 import re
 import secrets
@@ -97,6 +98,25 @@ class Environment:
         # Later also DATABASES and STORAGE_BUCKETS, once the apps' files are written.
         self.derived = {'DEMO_SIGN_IN_CLIENTS': self.sign_in_clients() if name == 'dev' else ''}
         hub = self.read('csk-hub')
+        bookie = self.read('csk-bookie')
+        service = [bookie.get('API_CLIENT_ID', ''), bookie.get('API_CLIENT_SECRET', '')]
+        if any(service) and (not all(service) or len(set(service)) != 2 or
+                             any(not re.fullmatch(r'[A-Za-z0-9_-]+', value) for value in service) or
+                             set(service) & {value for key, value in bookie.items()
+                                             if key not in ('API_CLIENT_ID', 'API_CLIENT_SECRET')}):
+            sys.exit('Invalid Bookie service pair; restore separate credentials or run the service-client wizard.')
+        if self.name == 'dev':
+            # The wizard creates the pair, not the generator. Derive a seed from the existing
+            # Bookie machine pair and refuse mismatched restored settings rather than rotating it.
+            expected = dict(zip(('clientId', 'clientSecret'), service)) if all(service) else None
+            try:
+                seed = json.loads(hub['DEMO_BOOKIE_SERVICE_CLIENT']) if hub.get('DEMO_BOOKIE_SERVICE_CLIENT') else None
+            except ValueError:
+                sys.exit('Invalid DEMO_BOOKIE_SERVICE_CLIENT JSON; run the DEV service-client wizard.')
+            if hub.get('DEMO_BOOKIE_SERVICE_CLIENT') and (not seed or seed != expected):
+                sys.exit('DEV Bookie credentials differ; restore both files and run the service-client wizard.')
+            if expected:
+                self.derived['DEMO_BOOKIE_SERVICE_CLIENT'] = json.dumps(expected, separators=(',', ':'))
         halves = [hub.get('VAPID_PUBLIC_KEY'), hub.get('VAPID_PRIVATE_KEY')]
         if any(halves) and not all(halves):
             sys.exit(f"✖ {self.path('csk-hub')} has only half of the VAPID key pair. "
@@ -113,11 +133,14 @@ class Environment:
     def sign_in_clients(self):
         """Every other app's Hub client, as <app>,<origin>,<client ID>,<client secret>."""
         clients = []
+        # Explicit browser-login fields: machine clients must never be seeded as login clients.
         for app in APPS:
+            if app not in COOKIE_KEYS:
+                continue
             values = self.read(app)
-            client = [value for ending in ('CLIENT_ID', 'CLIENT_SECRET')
-                      for key, value in values.items() if key.endswith(ending) and value]
-            if len(client) == 2:
+            secret_key = COOKIE_KEYS[app][1]
+            client = [values.get(secret_key.removesuffix('SECRET') + 'ID'), values.get(secret_key)]
+            if all(client):
                 clients.append(','.join([app, 'https://' + values['PUBLIC_HOST'], *client]))
         return ' '.join(clients)
 
@@ -172,8 +195,8 @@ class Environment:
         path, old = self.path(stack), self.read(stack)
         values, notes = {}, {'generated': [], 'rebuilt from the app files': []}
         for key, default in read_env(example).items():
-            # The Ops seed pair is written only by the two-file DEV wizard.
-            if key == 'DEMO_OPS_SERVICE_CLIENT' and self.name != 'dev':
+            # Service seed pairs are written only by the two-file DEV wizards.
+            if key in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT') and self.name != 'dev':
                 continue
             current = old.get(key, '')
             if self.name == 'dev' and (stack, key, current) == ('storage', 'S3_HOST', 'csk-dev-garage'):
@@ -195,7 +218,7 @@ class Environment:
         notes['dropped (no longer in the example)'] = [key for key in old if key not in values]
         self.write(path, ''.join(f'{key}={value}\n' for key, value in values.items()), notes)
         empty = [key for key, value in values.items()
-                 if not value and key != 'DEMO_OPS_SERVICE_CLIENT'
+                 if not value and key not in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT')
                  and (self.name == 'dev' or not key.startswith('DEMO_'))]
         if empty:
             print('      still empty:', *empty)
