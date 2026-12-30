@@ -8,9 +8,8 @@ def select(paths):
         if path.startswith(('infrastructure/observability/', 'scripts/tests/test_observability_alerts.py',
                             'scripts/validation/check_scope.py', '.github/workflows/checks.yml')):
             suites.add('observability')
-        if path.startswith(('infrastructure/drizzle-gateway/', 'infrastructure/postgres/',
-                            'scripts/tests/test_database_browser.py')):
-            suites.add('database_browser')
+        if path.startswith(('infrastructure/postgres/', 'scripts/tests/test_postgres.py')):
+            suites.add('postgres')
         if path.endswith('.sh'):
             suites.add('shell')
         if path.startswith(('secrets/', '.sops', 'scripts/csk', 'scripts/secrets/',

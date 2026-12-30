@@ -31,24 +31,7 @@ removes anything.
 
 ## Look inside
 
-The optional [database page](database-browser.md) uses its own restricted roles, never an app or administrator
-account. It is disabled until a maintainer explicitly sets it up.
-
-Open the console of the `postgres` container in Portainer, with `/bin/sh`:
-
-```bash
-psql -U postgres -d csk_hub
-```
-
-You are now the administrator, who can change and delete everything. To only look, or to see what the app
-sees, use its role and password instead:
-
-```bash
-psql -h 127.0.0.1 -U csk_hub_app -d csk_hub
-```
-
-Prefer [the apps' own commands](maintenance.md) for changing data, since the database doesn't know the apps'
-rules.
+Use [psql in Portainer](database-browser.md) to inspect data and, when needed, make a reviewed change.
 
 ## If `provision` fails
 
