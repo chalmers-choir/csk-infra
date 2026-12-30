@@ -21,6 +21,11 @@ class Scope(unittest.TestCase):
             self.assertIn('observability', select([path]))
         self.assertNotIn('observability', select(['staging/csk-hub/compose.yml']))
 
+    def test_postgres(self):
+        for path in ['infrastructure/postgres/compose.yml', 'scripts/tests/test_postgres.py']:
+            self.assertIn('postgres', select([path]))
+        self.assertNotIn('postgres', select(['staging/csk-hub/compose.yml']))
+
     def test_shared_files(self):
         for path in ['scripts/setup/wizard-library.sh', 'scripts/new', '.github/workflows/checks.yml']:
             self.assertIn('all', select([path]))

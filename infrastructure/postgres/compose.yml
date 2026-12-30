@@ -66,9 +66,6 @@ services:
       POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
       # Space-separated entries: <database>,<owner password>[,<app password>]
       DATABASES: ${DATABASES:-}
-      BROWSER_ENABLED: ${BROWSER_ENABLED:-false}
-      BROWSER_PASSWORD: ${BROWSER_PASSWORD:-}
-      BROWSER_DATABASE_NETWORK: ${DATABASE_NETWORK:-csk-database}
     configs:
       # Inline, because a Git stack in Portainer CE cannot bind-mount a file from the repository.
       - source: provision
@@ -101,19 +98,6 @@ configs:
 
       # Check every entry before changing anything.
       set -f
-      browser_role=
-      case "$$BROWSER_ENABLED" in
-        false) ;;
-        true)
-          echo "$$BROWSER_PASSWORD" | grep -Eq '^[0-9a-f]{32,}$$' || fail "BROWSER_PASSWORD must be at least 32 hex digits"
-          case "$$BROWSER_DATABASE_NETWORK" in
-            csk-database) browser_role=csk_browser_readonly ;;
-            csk-staging-database) browser_role=csk_browser_staging ;;
-            csk-dev-database) browser_role=csk_browser_dev ;;
-            *) fail "Unknown database network for database browser" ;;
-          esac ;;
-        *) fail "BROWSER_ENABLED must be true or false" ;;
-      esac
       for entry in $$DATABASES; do
         db=$$(echo "$$entry" | cut -d, -f1)
         owner=$$(field "$$entry" 2)
@@ -125,22 +109,6 @@ configs:
         [ -z "$$(field "$$entry" 4)" ] || fail "$$db: too many fields"
       done
 
-      # Lock all browser roles first. No password or login until explicitly enabled.
-      psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
-      SELECT format('CREATE ROLE %I', name) FROM (VALUES ('csk_browser_readonly'), ('csk_browser_staging'), ('csk_browser_dev')) roles(name)
-        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) \gexec
-      ALTER ROLE csk_browser_readonly WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
-      ALTER ROLE csk_browser_staging WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
-      ALTER ROLE csk_browser_dev WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 10 PASSWORD NULL;
-      ALTER ROLE csk_browser_readonly SET default_transaction_read_only = on;
-      ALTER ROLE csk_browser_readonly SET statement_timeout = '30s';
-      ALTER ROLE csk_browser_staging SET statement_timeout = '30s';
-      ALTER ROLE csk_browser_dev SET statement_timeout = '30s';
-      ALTER ROLE csk_browser_readonly SET idle_in_transaction_session_timeout = '30s';
-      ALTER ROLE csk_browser_staging SET idle_in_transaction_session_timeout = '30s';
-      ALTER ROLE csk_browser_dev SET idle_in_transaction_session_timeout = '30s';
-      SQL
-
       for entry in $$DATABASES; do
         db=$$(echo "$$entry" | cut -d, -f1)
         owner=$$(field "$$entry" 2)
@@ -148,7 +116,7 @@ configs:
         has_app=false
         [ -z "$$app" ] || has_app=true
         OWNER_PASSWORD="$$owner" APP_PASSWORD="$$app" psql -X -q -v ON_ERROR_STOP=1 \
-          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" -v browser_role="$$browser_role" <<'SQL'
+          -v db="$$db" -v app="$${db}_app" -v has_app="$$has_app" <<'SQL'
       \getenv owner_password OWNER_PASSWORD
       \getenv app_password APP_PASSWORD
 
@@ -180,42 +148,9 @@ configs:
       SELECT format('GRANT USAGE ON SCHEMA %1$$I TO %2$$I; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %1$$I TO %2$$I; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %1$$I TO %2$$I', nspname, :'app')
         FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
       \endif
-
-      -- Browser roles: same application data coverage as the app role. Replace previous grants
-      -- so that changing tier or disabling access removes both current and future permissions.
-      REVOKE ALL ON DATABASE :"db" FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" REVOKE ALL ON SCHEMAS FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" REVOKE ALL ON TABLES FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" REVOKE ALL ON SEQUENCES FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev;
-      SELECT format('REVOKE ALL ON SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL TABLES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev; REVOKE ALL ON ALL SEQUENCES IN SCHEMA %1$$I FROM csk_browser_readonly, csk_browser_staging, csk_browser_dev', nspname)
-        FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%' \gexec
-
-      -- The old allowlist routine is no longer needed: default grants also cover new schemas
-      -- and tables after migrations and DEV resets.
-      DROP FUNCTION IF EXISTS drizzle.refresh_browser_grants(text);
-      SELECT :'browser_role' <> '' AS browser_enabled,
-             CASE WHEN :'browser_role' = 'csk_browser_readonly' THEN 'SELECT' ELSE 'SELECT, INSERT, UPDATE, DELETE' END AS browser_tables,
-             CASE WHEN :'browser_role' = 'csk_browser_readonly' THEN 'SELECT' ELSE 'USAGE, SELECT, UPDATE' END AS browser_sequences \gset
-      \if :browser_enabled
-      GRANT CONNECT ON DATABASE :"db" TO :"browser_role";
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT USAGE ON SCHEMAS TO :"browser_role";
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT :browser_tables ON TABLES TO :"browser_role";
-      ALTER DEFAULT PRIVILEGES FOR ROLE :"db" GRANT :browser_sequences ON SEQUENCES TO :"browser_role";
-      -- No CREATE, TRUNCATE, ownership or permission to change roles. The protected migration
-      -- ledger is never exposed, including when DEV recreates its ledger table.
-      SELECT format('GRANT USAGE ON SCHEMA %1$$I TO %2$$I; GRANT %3$$s ON ALL TABLES IN SCHEMA %1$$I TO %2$$I; GRANT %4$$s ON ALL SEQUENCES IN SCHEMA %1$$I TO %2$$I', nspname, :'browser_role', :'browser_tables', :'browser_sequences')
-        FROM pg_namespace WHERE nspname NOT IN ('drizzle', 'information_schema') AND nspname NOT LIKE 'pg\_%' \gexec
-      \endif
       SQL
         if [ "$$has_app" = true ]; then echo "Ready: $$db (roles $$db, $${db}_app)"; else echo "Ready: $$db (role $$db)"; fi
       done
-      # Do not enable a browser login unless all application grants completed successfully.
-      if [ -n "$$browser_role" ]; then
-        psql -X -q -v ON_ERROR_STOP=1 -v role="$$browser_role" <<'SQL'
-      \getenv browser_password BROWSER_PASSWORD
-      ALTER ROLE :"role" WITH LOGIN PASSWORD :'browser_password';
-      SQL
-      fi
       echo "Provisioned: $$(for entry in $$DATABASES; do printf '%s ' "$${entry%%,*}"; done)"
 
 volumes:

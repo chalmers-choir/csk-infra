@@ -46,9 +46,9 @@ APPS = {
 HEX = {'POSTGRES_PASSWORD', 'POSTGRES_APP_PASSWORD', 'POSTGRES_ADMIN_PASSWORD', 'BETTER_AUTH_SECRET',
        'MESSAGE_ENCRYPTION_KEYS',
        'GARAGE_RPC_SECRET', 'S3_SECRET_ACCESS_KEY', 'GRAFANA_ADMIN_PASSWORD', 'GRAFANA_SECRET_KEY',
-       'COOKIE_SECRET', 'BROWSER_PASSWORD', 'GATEWAY_PASSWORD'}
+       'COOKIE_SECRET'}
 # 32 characters, because oauth2-proxy uses the text itself as a 32-byte key.
-HEX16 = {'MAILPIT_COOKIE_SECRET', 'GATEWAY_COOKIE_SECRET'}
+HEX16 = {'MAILPIT_COOKIE_SECRET'}
 BASE64 = {'GARAGE_ADMIN_TOKEN'}
 
 
@@ -149,7 +149,6 @@ class Environment:
             'TRAEFIK_ROUTER': stack + self.suffix,
             'S3_ENDPOINT': f'https://{env}-s3.{DOMAIN}',
         }.get(key) or {
-            ('drizzle-gateway', 'GATEWAY_HOST'): f'{env}-db.{DOMAIN}',
             ('storage', 'S3_HOST'): f'{env}-s3.{DOMAIN}',
             ('postgres', 'POSTGRES_VOLUME'): f'csk-{env}-postgres-data',
             ('chalmers-sangkor', 'BOOKIE_URL'): f"https://{hosts['csk-bookie']}.{DOMAIN}",
@@ -277,8 +276,6 @@ def main():
         databases.append(','.join([database, passwords[0], *filter(None, passwords[1:])]))
         buckets.append(','.join([app, values.get('S3_ACCESS_KEY_ID', ''), values.get('S3_SECRET_ACCESS_KEY', '')]))
     env.derived = {'DATABASES': ' '.join(databases), 'STORAGE_BUCKETS': ' '.join(buckets)}
-    if name != 'dev':
-        env.render('drizzle-gateway', 'infrastructure')
     env.render('postgres', 'infrastructure')
     env.render('storage', 'infrastructure')
     check_storage(name, 'storage', env.read('storage'), seen)

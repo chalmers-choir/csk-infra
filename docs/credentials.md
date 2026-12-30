@@ -21,8 +21,6 @@ Note owners and expiry dates somewhere private, not here.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `COOKIE_SECRET` | `csk-bookie`, `klokkylen`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
 | `MAILPIT_COOKIE_SECRET` | `mailpit` | Everyone signs in with GitHub again |
-| `BROWSER_PASSWORD` | matching `postgres` only | Use the new password for manual Gateway connections |
-| `GATEWAY_PASSWORD`, `GATEWAY_COOKIE_SECRET` | `drizzle-gateway` | Users must enter the new password or sign in again |
 | `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_SECRET_KEY` | `observability` | [Follow the log guide](observability.md#who-can-read-and-write) instead |
 
 ### Hub's message key
@@ -129,9 +127,6 @@ encrypted settings and Portainer using [Change a value](environment.md#change-a-
 then revoke the old secret. For ordinary operator access changes, change team membership.
 
 Mailpit uses its [own GitHub OAuth App](mailpit.md#set-it-up), not Grafana's client secret.
-
-The on-demand [database page](database-browser.md#set-it-up) uses its own GitHub OAuth App per
-stack (production or combined staging/DEV) and the same required team. Test staging before setting up production.
 
 ## From outside
 

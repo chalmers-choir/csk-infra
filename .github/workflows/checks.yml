@@ -77,8 +77,8 @@ jobs:
           python3 scripts/tests/test_promotion.py
       - if: steps.scope.outputs.shell == 'true'
         run: shellcheck scripts/*/*.sh
-      - if: steps.scope.outputs.database_browser == 'true'
-        run: python3 scripts/tests/test_database_browser.py
+      - if: steps.scope.outputs.postgres == 'true'
+        run: python3 scripts/tests/test_postgres.py
       - if: steps.scope.outputs.observability == 'true'
         run: python3 scripts/tests/test_observability_alerts.py
       - if: steps.scope.outputs.all == 'true'
