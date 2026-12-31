@@ -5,6 +5,31 @@ changing one that belongs to a stack are in [Change a setting or secret](environ
 
 Note owners and expiry dates somewhere private, not here.
 
+## Independent backups
+
+SOPS is the source of truth for stack settings. Keep the following independent recovery copies:
+
+| What | Why |
+| --- | --- |
+| [SOPS recovery private key](secrets-cli.md#the-recovery-key) | Two separately stored, encrypted copies; needed to recover committed settings |
+| `MESSAGE_ENCRYPTION_KEYS` | Essential to decrypt Hub messages, including from retained database backups |
+| `BETTER_AUTH_SECRET` | Protects existing authentication data, not just sign-in cookies |
+| `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` | Preserve existing push subscriptions |
+| Grafana [local administrator login](observability.md#who-can-read-and-write) | Independent log access when GitHub sign-in or Hub is unavailable |
+
+Keep the production application keys and emergency login in the choir's password manager, accessible
+only to trusted maintainers. Keep them separate from database backups. Apply the same rule to staging
+and dev if their data must be recoverable; never reuse keys between environments. Other stack credentials
+can normally be restored from SOPS or reissued.
+
+The maintainer who rotates a credential must update its independent backup at the same time. Record
+backup ownership and recovery details privately. Periodically have another authorized maintainer
+retrieve the copies independently and, as part of an isolated recovery drill, verify that they can
+restore the matching Hub data, open older messages, sign in with 2FA and issue OIDC tokens. Verify
+Grafana's local login and Loki queries from a fresh browser session without GitHub sign-in. The
+[disaster recovery plan](https://github.com/chalmers-choir/csk-infra/issues/70) tracks those drills.
+Never publish keys, recovery locations or real member data.
+
 ## Generated secrets
 
 `scripts/secrets/generate-secrets.py` creates these, and they never expire.
@@ -16,7 +41,7 @@ Note owners and expiry dates somewhere private, not here.
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | each app, and `storage` | Empty both. [Delete the old key](storage.md#replace-a-key) afterwards |
 | `POSTGRES_ADMIN_PASSWORD` | `postgres` | [Change it in PostgreSQL first](postgres.md#change-the-administrators-password) |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | `storage` | File storage restarts |
-| `BETTER_AUTH_SECRET` | `csk-hub` | Everyone is signed out |
+| `BETTER_AUTH_SECRET` | `csk-hub` | **Do not replace directly.** [Plan a safe rotation](#hubs-authentication-secret) |
 | `MESSAGE_ENCRYPTION_KEYS` | `csk-hub` | **Never empty it.** [Put a new key before the old one](#hubs-message-key) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `csk-hub` | Empty both. Everyone must turn on push notifications again |
 | `COOKIE_SECRET` | `csk-bookie`, `klokkylen`, `utantill`, `chalmers-sangkor`, `csk-ops` | Existing authentication cookies become invalid |
@@ -32,7 +57,40 @@ database backups.
 
 To rotate it, [change the value](environment.md#change-a-value) to a new key from `openssl rand -hex 32`, a
 comma, and then the old value. New Messages use the first key, and the old key still opens the older ones.
-Update the copy in the password manager too.
+Update the copy in the password manager too. Retain every historical key needed by current messages
+or retained database backups. Hub does not re-encrypt old messages on rotation. The Messages
+diagnostic detects missing keys; restore the original keys rather than generating replacements.
+See [Hub's message encryption guide](https://github.com/chalmers-choir/csk-hub/blob/master/docs/operations/configuration.md#message-encryption).
+
+### Hub's authentication secret
+
+`BETTER_AUTH_SECRET` signs authentication cookies and protects encrypted authentication data,
+including TOTP secrets, recovery codes and JWT signing private keys. Losing it can prevent 2FA
+sign-ins and token issuance; generating a replacement does not recover that data. Keep the original
+with the independent backups. If it is lost, recover the matching value before attempting repairs.
+
+Hub currently uses the singular setting, and infrastructure passes only that setting into its API
+container. Better Auth supports versioned key rotation with `BETTER_AUTH_SECRETS`; see its
+[secret rotation guide](https://better-auth.com/docs/reference/security#secret-rotation).
+**Do not simply replace the singular secret.** Before a planned rotation:
+
+1. Check the exact deployed Better Auth version and verify its versioned-secret support. Prepare a
+   reviewed configuration change that passes the versioned setting while retaining the original
+   singular secret for legacy encrypted data. Hub also uses the singular secret for message read
+   tokens; account for that in the test.
+2. In an isolated environment with disposable accounts, create 2FA, recovery codes, sessions and
+   signing keys using the old configuration. Test the new configuration with a new versioned key
+   first and the original secret retained. Verify existing 2FA and recovery codes, OIDC login and
+   token issuance, fresh sign-ins, message read tokens and rollback. Do not proceed if any fails.
+3. Back up all needed keys and the matching database, then apply the reviewed settings using the
+   [normal procedure](environment.md#change-a-value). Expect pending authentication flows or old
+   sessions to need restarting. Verify the same journeys after deployment.
+4. Keep the original secret and previous key versions for as long as live encrypted data or retained
+   backups need them. A suspected compromise requires a separate incident recovery plan; retaining
+   a compromised key for decryption is not the same as revoking it.
+
+No rotation is needed solely to establish the backup. Test the procedure against the version
+actually deployed before using it on production; do not make ad hoc changes to Better Auth tables.
 
 ## Application cookie keys
 
