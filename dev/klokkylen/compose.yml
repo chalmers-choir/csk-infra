@@ -13,17 +13,17 @@ services:
       S3_BUCKET: klokkylen
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    image: ghcr.io/chalmers-choir/klokkylen-api:1.3.1@sha256:f3d21dc56d04e71a1f65227751f8367e6a7ea868d35d456f1edd8223693bdb7a
+    image: ghcr.io/chalmers-choir/klokkylen-api:dev-6457c3c636c16bf6a1699cc436f9d68bd8c07ca5-52971747328-1@sha256:1ef5f1323c4dfdc23650cb4ec2c60a02ac49eab0fc281acb7bb7a223e08b4ea8
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/klokkylen-api:1.3.1@sha256:f3d21dc56d04e71a1f65227751f8367e6a7ea868d35d456f1edd8223693bdb7a
+    image: ghcr.io/chalmers-choir/klokkylen-api:dev-6457c3c636c16bf6a1699cc436f9d68bd8c07ca5-52971747328-1@sha256:1ef5f1323c4dfdc23650cb4ec2c60a02ac49eab0fc281acb7bb7a223e08b4ea8
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/klokkylen-web:1.3.1@sha256:a4229d06e0f66945c996b12d47bf3f931d8db88fad1b6ba08d0ec90e9077bf4d
+    image: ghcr.io/chalmers-choir/klokkylen-web:dev-6457c3c636c16bf6a1699cc436f9d68bd8c07ca5-52971747328-1@sha256:0d0fde4ff8fa1ab3a9e73d3a7f0467651c251d9f4136c0553d065e6c80933251
     mem_limit: 128m
 
 configs:
