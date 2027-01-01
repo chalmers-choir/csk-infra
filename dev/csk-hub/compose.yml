@@ -21,7 +21,7 @@ services:
       # The demo data holds Messages, encrypted with the key that api reads them with.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
       MESSAGE_ENCRYPTION_KEYS: ${MESSAGE_ENCRYPTION_KEYS}
-    image: ghcr.io/chalmers-choir/csk-hub-api:dev-d94f6b8f59cd2550d439a46a8250b236eba93fd2-53068781207-1@sha256:d2628428fcd36b52d59ca4da181539b5201950f12d130f7ca4708c3417c36af1
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-c61b2b6fee9b01921409ac2a3a5a6e58d16375a5-53069894466-1@sha256:0b2d123a0399049b40e50bbc2d09f77bac606bec2a0830981dc685ddd0960ef5
     mem_limit: 512m
   api:
     environment:
@@ -34,12 +34,12 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: hub@dev-portal.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:dev-d94f6b8f59cd2550d439a46a8250b236eba93fd2-53068781207-1@sha256:d2628428fcd36b52d59ca4da181539b5201950f12d130f7ca4708c3417c36af1
+    image: ghcr.io/chalmers-choir/csk-hub-api:dev-c61b2b6fee9b01921409ac2a3a5a6e58d16375a5-53069894466-1@sha256:0b2d123a0399049b40e50bbc2d09f77bac606bec2a0830981dc685ddd0960ef5
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-hub-web:dev-d94f6b8f59cd2550d439a46a8250b236eba93fd2-53068781207-1@sha256:6deb39a5ad6c583aca2135c1ab82e3f91a924fac6889f5a9f193906234d8dec4
+    image: ghcr.io/chalmers-choir/csk-hub-web:dev-c61b2b6fee9b01921409ac2a3a5a6e58d16375a5-53069894466-1@sha256:5cfcea70bf1c6d3b61f1e7af45c91e3c691d8665a1fed6e0e646a220b9cdb7b4
     mem_limit: 128m
 
 configs:
