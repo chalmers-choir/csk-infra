@@ -159,6 +159,47 @@ UI **before** deploying the split-client Hub release. Keep the login credential,
 permissions. Website refresh can be unavailable until the separate client is configured and deployed.
 Already-issued machine tokens can remain valid until expiry. No intermediate Hub release is needed.
 
+## Portfolio service clients
+
+Hub, Klokkylen, Utantill and the website can each have an independent outbound Service Client.
+They do not need a client to verify incoming tokens. Their existing API resources already identify
+their receiver origins; check the exact origins using [the Ops resource checklist](#csk-ops-read-diagnostics)
+without duplicating or changing existing resources. Bookie and Ops keep their existing clients and grants.
+Prepare these optional credentials now to grant an app a specific API scope later without changing
+its Portainer secret again. Do not grant access merely to provision a client.
+
+First release and deploy the Hub version that permits a Service Client with no grants and seeds
+these clients in DEV. Then, in an updated Infra checkout, restore the settings for each tier.
+For staging, for example:
+
+```bash
+scripts/csk secrets decrypt staging
+scripts/setup/wizard-service-clients.sh --staging
+```
+
+Follow the wizard in that environment's Hub Admin → Clients. It skips existing credentials, saves
+only the returned ID and secret from each new Service Client, and does not rotate or grant access.
+Run the same two commands for production (`production`, `--production`). Never copy a client
+between environments or reuse a Login Client. Review and encrypt the changed files as the wizard
+shows. Merge only encrypted settings and [plan/apply](environment.md#change-a-value) each changed
+stack separately; the plan should show only the intended service pair.
+
+For DEV, no browser registration is needed:
+
+```bash
+scripts/csk secrets decrypt dev
+scripts/setup/wizard-service-clients.sh --dev
+scripts/secrets/generate-secrets.py --dev
+```
+
+The wizard generates or preserves the same four pairs on reruns, and the generator derives Hub's
+`DEMO_SERVICE_CLIENTS` from their restored settings. The new setting belongs only to DEV Hub's seed,
+not to its API or production/staging. Review and encrypt all four related settings together and
+merge them. Deploy the updated Hub seed to DEV, then apply the four stack plans and
+[reset DEV Hub](dev.md#demo-data) once. Verify that all four Service Clients are present with no
+grants after reset, and Bookie refresh and Ops diagnostics continue to use their own clients.
+In staging and production, later grant only the exact scope required by the application.
+
 ## Infrastructure sign-in with GitHub
 
 Grafana, Mailpit and the optional database page sign-in are independent of CSK Hub. Only members of the

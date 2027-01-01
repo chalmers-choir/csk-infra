@@ -25,6 +25,7 @@ Safe to run again, and those that change something ask first or show what they w
 | `secrets/generate-secrets.py` | Creates missing passwords and keys, for production, `--staging` or `--dev`. Keeps existing values, and leaves the previous file as `.bak` | `.secrets/` |
 | `setup/wizard-hub-clients.sh` | Guides you through [creating Hub clients](../docs/credentials.md#hub-sign-in-clients) | `.secrets/` |
 | `setup/wizard-bookie-service-client.sh` | Guides you through [setting up Bookie website refresh](../docs/credentials.md#bookie-website-refresh); DEV generates matching seed credentials | `.secrets/` |
+| `setup/wizard-service-clients.sh` | Prepares the [remaining service clients](../docs/credentials.md#portfolio-service-clients), without grants | `.secrets/` |
 | `setup/wizard-ops-service-client.sh` | Guides you through [setting up or extending an Ops diagnostics service client](../docs/credentials.md#csk-ops-read-diagnostics); DEV generates matching seed credentials | `.secrets/` |
 | `setup/wizard-infra-token.sh` | Creates or renews [`CSK_INFRA_TOKEN`](../docs/credentials.md#csk_infra_token) | Secrets in the apps' repositories |
 | `setup/wizard-ghcr.sh` | Checks that every image is public, and shows how to publish one | Nothing by itself |

@@ -87,6 +87,9 @@ services:
       # Hub sign-in uses the public host for the callback origin.
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      # Optional outbound Service Client; independent of any Login Client.
+      API_CLIENT_ID: ${API_CLIENT_ID:-}
+      API_CLIENT_SECRET: ${API_CLIENT_SECRET:-}
       COOKIE_SECRET: ${COOKIE_SECRET:-}
     networks: [default, database]
     depends_on:

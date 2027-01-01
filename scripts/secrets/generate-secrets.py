@@ -23,6 +23,7 @@ import base64
 import json
 import os
 import re
+import runpy
 import secrets
 import shutil
 import subprocess
@@ -54,6 +55,7 @@ BASE64 = {'GARAGE_ADMIN_TOKEN'}
 
 # All Hub login clients use the same settings, with independent per-app values.
 LOGIN_APPS = {'csk-bookie', 'klokkylen', 'utantill', 'chalmers-sangkor', 'csk-ops'}
+SERVICE_CLIENTS = runpy.run_path(str(ROOT / 'scripts/setup/service-clients.py'))
 
 
 def check_cookie(name, app, values, seen):
@@ -109,6 +111,9 @@ class Environment:
                 sys.exit('DEV Bookie credentials differ; restore both files and run the service-client wizard.')
             if expected:
                 self.derived['DEMO_BOOKIE_SERVICE_CLIENT'] = json.dumps(expected, separators=(',', ':'))
+            service_apps = (*SERVICE_CLIENTS['APPS'], 'csk-bookie')
+            pairs = SERVICE_CLIENTS['dev_pairs']({app: self.read(app) for app in service_apps})
+            self.derived['DEMO_SERVICE_CLIENTS'] = json.dumps(pairs, separators=(',', ':')) if pairs else ''
         halves = [hub.get('VAPID_PUBLIC_KEY'), hub.get('VAPID_PRIVATE_KEY')]
         if any(halves) and not all(halves):
             sys.exit(f"✖ {self.path('csk-hub')} has only half of the VAPID key pair. "
@@ -182,8 +187,8 @@ class Environment:
         path, old = self.path(stack), self.read(stack)
         values, notes = {}, {'generated': [], 'rebuilt from the app files': []}
         for key, default in read_env(example).items():
-            # Service seed pairs are written only by the two-file DEV wizards.
-            if key in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT') and self.name != 'dev':
+            # Service seed pairs are written only by the DEV wizards.
+            if key in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT', 'DEMO_SERVICE_CLIENTS') and self.name != 'dev':
                 continue
             current = old.get(key, '')
             if self.name == 'dev' and (stack, key, current) == ('storage', 'S3_HOST', 'csk-dev-garage'):
@@ -205,7 +210,7 @@ class Environment:
         notes['dropped (no longer in the example)'] = [key for key in old if key not in values]
         self.write(path, ''.join(f'{key}={value}\n' for key, value in values.items()), notes)
         empty = [key for key, value in values.items()
-                 if not value and key not in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT')
+                 if not value and key not in ('DEMO_OPS_SERVICE_CLIENT', 'DEMO_BOOKIE_SERVICE_CLIENT', 'DEMO_SERVICE_CLIENTS')
                  and (self.name == 'dev' or not key.startswith('DEMO_'))]
         if empty:
             print('      still empty:', *empty)

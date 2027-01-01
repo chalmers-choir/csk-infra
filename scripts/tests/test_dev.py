@@ -344,8 +344,8 @@ class SharedDev(unittest.TestCase):
                 run('scripts/csk', 'secrets', 'diff', 'dev')
                 # Hub's demo data gets the clients that the other apps already have.
                 utantill = root / '.secrets/utantill-dev.env'
-                utantill.write_text(utantill.read_text().replace('CLIENT_ID=', 'CLIENT_ID=the-id')
-                                    .replace('CLIENT_SECRET=', 'CLIENT_SECRET=the-secret'))
+                utantill.write_text(utantill.read_text().replace('OIDC_CLIENT_ID=', 'OIDC_CLIENT_ID=the-id')
+                                    .replace('OIDC_CLIENT_SECRET=', 'OIDC_CLIENT_SECRET=the-secret'))
                 bookie = root / '.secrets/csk-bookie-dev.env'
                 bookie.write_text(bookie.read_text().replace('OIDC_CLIENT_ID=', 'OIDC_CLIENT_ID=bookie-login-id')
                                   .replace('OIDC_CLIENT_SECRET=', 'OIDC_CLIENT_SECRET=bookie-login-secret')
