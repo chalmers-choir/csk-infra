@@ -5,7 +5,7 @@ import { S3Client, SQL } from "bun";
 
 const { DATABASE_URL, ENVIRONMENT, RESET_REQUEST } = process.env;
 // Hub's demo data needs these values, but its db:migrate does not.
-const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, DEMO_BOOKIE_SERVICE_CLIENT: _bookie, ...migrationEnv } = process.env;
+const { BETTER_AUTH_SECRET: _, DEMO_OPS_SERVICE_CLIENT: _ops, DEMO_BOOKIE_SERVICE_CLIENT: _bookie, DEMO_SERVICE_CLIENTS: _services, ...migrationEnv } = process.env;
 if (ENVIRONMENT !== "development") throw new Error("This runs only on shared dev.");
 
 const sql = new SQL(DATABASE_URL!, { max: 1 });
@@ -52,7 +52,7 @@ async function missingForDemoData() {
   if (!scripts["db:seed:demo"]) return "this version has no db:seed:demo";
   // DEV service clients are optional unless the split Bookie login is configured.
   const empty = Object.keys(process.env).filter((name) =>
-    name.startsWith("DEMO_") && !["DEMO_OPS_SERVICE_CLIENT", "DEMO_BOOKIE_SERVICE_CLIENT"].includes(name) && !process.env[name]);
+    name.startsWith("DEMO_") && !["DEMO_OPS_SERVICE_CLIENT", "DEMO_BOOKIE_SERVICE_CLIENT", "DEMO_SERVICE_CLIENTS"].includes(name) && !process.env[name]);
   if (!process.env.DEMO_BOOKIE_SERVICE_CLIENT &&
       process.env.DEMO_SIGN_IN_CLIENTS?.split(/\s+/).some((client) => client.startsWith("csk-bookie,"))) {
     empty.push("DEMO_BOOKIE_SERVICE_CLIENT");

@@ -77,6 +77,11 @@ It saves or reuses one independent pair in restored Bookie and Hub DEV settings,
 `DEMO_SIGN_IN_CLIENTS` and the Ops service client. On reset, the updated Hub seed recreates the
 Bookie service client. Apply both settings before resetting DEV Hub with the split-client seed.
 
+### Other application service clients
+
+[Portfolio service clients](credentials.md#portfolio-service-clients) explains how to generate the
+remaining pairs and seed them on every reset without adding grants.
+
 ### Ops service client
 
 Staging Ops also reads the five DEV apps' diagnostics. There is no DEV Ops stack. A Hub version

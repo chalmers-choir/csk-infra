@@ -186,14 +186,14 @@ test("gives BETTER_AUTH_SECRET to the demo data, but not to the migrations", asy
 test("passes optional DEV service credentials only to the demo seed", async () => {
   const pair = JSON.stringify({ clientId: "fixture-id", clientSecret: "fixture-secret" });
   const bookiePair = JSON.stringify({ clientId: "bookie-fixture-id", clientSecret: "bookie-fixture-secret" });
-  await image(first, 'test -n "$DEMO_OPS_SERVICE_CLIENT" && test -n "$DEMO_BOOKIE_SERVICE_CLIENT" && bun seed.ts',
-    'test -z "$DEMO_OPS_SERVICE_CLIENT" && test -z "$DEMO_BOOKIE_SERVICE_CLIENT" && bun migrate.ts');
-  expect(await deploy({ DEMO_OPS_SERVICE_CLIENT: pair, DEMO_BOOKIE_SERVICE_CLIENT: bookiePair })).toBe(true);
+  await image(first, 'test -n "$DEMO_OPS_SERVICE_CLIENT" && test -n "$DEMO_BOOKIE_SERVICE_CLIENT" && test -n "$DEMO_SERVICE_CLIENTS" && bun seed.ts',
+    'test -z "$DEMO_OPS_SERVICE_CLIENT" && test -z "$DEMO_BOOKIE_SERVICE_CLIENT" && test -z "$DEMO_SERVICE_CLIENTS" && bun migrate.ts');
+  expect(await deploy({ DEMO_OPS_SERVICE_CLIENT: pair, DEMO_BOOKIE_SERVICE_CLIENT: bookiePair, DEMO_SERVICE_CLIENTS: JSON.stringify({ "csk-hub": { clientId: "hub-id", clientSecret: "hub-secret" } }) })).toBe(true);
   expect(await songs()).toEqual(["demo"]);
 });
 
 test("an empty service pair does not block demo resets when Bookie sign-in is not configured", async () => {
-  expect(await deploy({ DEMO_PASSWORD: "fixture", DEMO_SIGN_IN_CLIENTS: "utantill,https://example.test,login-id,login-secret", DEMO_OPS_SERVICE_CLIENT: "", DEMO_BOOKIE_SERVICE_CLIENT: "" })).toBe(true);
+  expect(await deploy({ DEMO_PASSWORD: "fixture", DEMO_SIGN_IN_CLIENTS: "utantill,https://example.test,login-id,login-secret", DEMO_OPS_SERVICE_CLIENT: "", DEMO_BOOKIE_SERVICE_CLIENT: "", DEMO_SERVICE_CLIENTS: "" })).toBe(true);
   expect(await songs()).toEqual(["demo"]);
 });
 

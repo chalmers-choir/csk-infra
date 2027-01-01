@@ -15,6 +15,101 @@ from unittest.mock import patch
 cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'csk'))['main'].__globals__
 
 
+class TestPortfolioServiceClients(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.helper = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'setup/service-clients.py'))
+        self.apps = self.helper['APPS']
+        for tier in ('dev', 'staging', 'production'):
+            suffix = '' if tier == 'production' else '-' + tier
+            for app in self.helper['HOSTS']:
+                if app == 'csk-ops' and tier == 'dev':
+                    continue
+                file = self.root / f'{app}{suffix}.env'
+                env = {'PUBLIC_HOST': self.helper['host'](app, tier), 'OIDC_CLIENT_ID': f'{app}-{tier}-login',
+                       'OIDC_CLIENT_SECRET': f'{app}-{tier}-secret', 'COOKIE_SECRET': f'{app}-{tier}-cookie'}
+                if app == 'csk-bookie':
+                    env.update(API_CLIENT_ID=f'{tier}-bookie-api', API_CLIENT_SECRET=f'{tier}-bookie-secret')
+                file.write_text(''.join(f'{key}={value}\n' for key, value in env.items()))
+        self.hub = self.root / 'csk-hub-dev.env'
+
+    def test_dev_seed_generation_preserves_credentials_and_reruns(self):
+        self.assertTrue(self.helper['sync_dev'](self.root))
+        files, settings = self.helper['read_settings'](self.root, 'dev')
+        seed = json.loads(settings['csk-hub']['DEMO_SERVICE_CLIENTS'])
+        self.assertEqual(set(seed), set(self.apps))
+        self.assertEqual(len({value for pair in seed.values() for value in pair.values()}), 8)
+        for app in self.apps:
+            self.assertEqual(self.helper['pair_from'](settings[app], app), seed[app])
+            self.assertEqual(files[app].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(settings['csk-bookie']['API_CLIENT_ID'], 'dev-bookie-api')
+        before = {app: file.read_bytes() for app, file in files.items()}
+        self.assertFalse(self.helper['sync_dev'](self.root))
+        self.assertEqual({app: file.read_bytes() for app, file in files.items()}, before)
+        self.assertEqual(self.helper['dev_pairs'](settings), seed)
+
+    def test_mismatch_partial_reuse_or_invalid_seed_changes_nothing(self):
+        self.helper['sync_dev'](self.root)
+        files, settings = self.helper['read_settings'](self.root, 'dev')
+        file = files['klokkylen']
+        original = file.read_text()
+        for bad in ('different-id', '', settings['csk-bookie']['API_CLIENT_ID']):
+            file.write_text(original.replace(settings['klokkylen']['API_CLIENT_ID'], bad))
+            before = {app: file.read_bytes() for app, file in files.items()}
+            with self.assertRaises(SystemExit):
+                self.helper['sync_dev'](self.root)
+            self.assertEqual({app: file.read_bytes() for app, file in files.items()}, before)
+        file.write_text(original)
+        text = self.hub.read_text()
+        for bad in ('null', '{broken', '{"wrong":{"clientId":"id","clientSecret":"secret"}}'):
+            self.hub.write_text(text.replace(settings['csk-hub']['DEMO_SERVICE_CLIENTS'], bad))
+            before = {app: file.read_bytes() for app, file in files.items()}
+            with self.assertRaises(SystemExit):
+                self.helper['sync_dev'](self.root)
+            self.assertEqual({app: file.read_bytes() for app, file in files.items()}, before)
+
+    def test_dev_generator_collects_restored_pairs_and_rejects_conflicts(self):
+        self.helper['sync_dev'](self.root)
+        _, settings = self.helper['read_settings'](self.root, 'dev')
+        settings['csk-hub'].update(VAPID_PUBLIC_KEY='public', VAPID_PRIVATE_KEY='private')
+        gen = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'secrets/generate-secrets.py'))
+        with patch.object(gen['Environment'], 'read', lambda _, app: settings.get(app, {})):
+            self.assertEqual(json.loads(gen['Environment']('dev').derived['DEMO_SERVICE_CLIENTS']),
+                             json.loads(settings['csk-hub']['DEMO_SERVICE_CLIENTS']))
+            settings['utantill']['API_CLIENT_ID'] = 'different-id'
+            with self.assertRaisesRegex(SystemExit, 'credentials differ'):
+                gen['Environment']('dev')
+
+    def test_generator_rejects_partial_portfolio_and_wizard_recovers(self):
+        file = self.root / 'klokkylen-dev.env'
+        file.write_text(file.read_text() + 'API_CLIENT_ID=existing-id\nAPI_CLIENT_SECRET=existing-secret\n')
+        _, settings = self.helper['read_settings'](self.root, 'dev')
+        with self.assertRaisesRegex(SystemExit, 'Incomplete DEV service client portfolio'):
+            self.helper['dev_pairs'](settings)
+        self.helper['sync_dev'](self.root)
+        _, settings = self.helper['read_settings'](self.root, 'dev')
+        self.assertEqual(self.helper['pair_from'](settings['klokkylen'], 'klokkylen'),
+                         {'clientId': 'existing-id', 'clientSecret': 'existing-secret'})
+        self.assertEqual(set(self.helper['dev_pairs'](settings)), set(self.apps))
+
+    def test_staging_manual_pair_no_reuse_or_rotation(self):
+        update = self.helper['update']
+        files, settings = self.helper['read_settings'](self.root, 'staging')
+        before = files['csk-hub'].read_bytes()
+        for pair in ({'clientId': 'staging-bookie-api', 'clientSecret': 'other-secret'},
+                     {'clientId': 'new-id', 'clientSecret': settings['utantill']['COOKIE_SECRET']}):
+            with self.assertRaises(SystemExit):
+                update(self.root, 'staging', 'csk-hub', pair)
+            self.assertEqual(files['csk-hub'].read_bytes(), before)
+        self.assertTrue(update(self.root, 'staging', 'csk-hub', {'clientId': 'hub-api', 'clientSecret': 'hub-secret'}))
+        self.assertFalse(update(self.root, 'staging', 'csk-hub', {'clientId': 'hub-api', 'clientSecret': 'hub-secret'}))
+        with self.assertRaises(SystemExit):
+            update(self.root, 'staging', 'csk-hub', {'clientId': 'rotation', 'clientSecret': 'rotation-secret'})
+        self.assertNotIn('API_CLIENT_ID', cli['env_file'](self.root / 'csk-hub.env'))
+
+
 class TestBookieServiceClient(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -344,13 +439,14 @@ class TestOpsServiceClient(unittest.TestCase):
         root = self.file.parent
         template = root / 'base/csk-hub/stack.env.example'
         template.parent.mkdir(parents=True)
-        template.write_text('DEMO_OPS_SERVICE_CLIENT=\nDEMO_BOOKIE_SERVICE_CLIENT=\nA=\n')
+        template.write_text('DEMO_OPS_SERVICE_CLIENT=\nDEMO_BOOKIE_SERVICE_CLIENT=\nDEMO_SERVICE_CLIENTS=\nA=\n')
         private = root / '.secrets'
         private.mkdir()
         pair = '{"clientId":"dev-id","clientSecret":"dev-secret"}'
-        fields = {'DEMO_OPS_SERVICE_CLIENT': pair, 'DEMO_BOOKIE_SERVICE_CLIENT': pair, 'A': 'example'}
+        fields = {'DEMO_OPS_SERVICE_CLIENT': pair, 'DEMO_BOOKIE_SERVICE_CLIENT': pair,
+                  'DEMO_SERVICE_CLIENTS': json.dumps({'csk-hub': json.loads(pair)}), 'A': 'example'}
         for name in ('csk-hub', 'csk-hub-staging', 'csk-hub-dev'):
-            (private / (name + '.env')).write_text('DEMO_OPS_SERVICE_CLIENT=' + pair + '\nDEMO_BOOKIE_SERVICE_CLIENT=' + pair + '\nA=example\n')
+            (private / (name + '.env')).write_text(''.join(f'{key}={value}\n' for key, value in fields.items()))
         with patch.dict(cli, ROOT=root):
             self.assertEqual(cli['local']('csk-hub-dev', template), fields)
             for name in ('csk-hub', 'csk-hub-staging'):
@@ -364,7 +460,7 @@ class TestOpsServiceClient(unittest.TestCase):
                 path = root / 'secrets' / env / 'csk-hub.enc.env'
                 values, ignored, _ = cli['deployment_env'](path, template)
                 self.assertEqual(values, fields if env == 'dev' else {'A': 'example'})
-                self.assertEqual(ignored, [] if env == 'dev' else ['DEMO_BOOKIE_SERVICE_CLIENT', 'DEMO_OPS_SERVICE_CLIENT'])
+                self.assertEqual(ignored, [] if env == 'dev' else ['DEMO_BOOKIE_SERVICE_CLIENT', 'DEMO_OPS_SERVICE_CLIENT', 'DEMO_SERVICE_CLIENTS'])
 
     def test_wizard_registers_exact_resource_audiences_and_scopes_for_each_target(self):
         run, staging, production = self.wizard()
