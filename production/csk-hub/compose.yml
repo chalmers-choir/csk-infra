@@ -9,15 +9,15 @@ services:
   migrate:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.16.1@sha256:7f36849bf69bf31624b4737fa81bb9a780cf5949c9ecdf4dece07a8555077a13
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.18.0@sha256:2c5e198cdd463420825dce20da2324cce59d1d54bfeced313f8d16cb5b707f6c
     mem_limit: 512m
   api:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-api:0.16.1@sha256:7f36849bf69bf31624b4737fa81bb9a780cf5949c9ecdf4dece07a8555077a13
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.18.0@sha256:2c5e198cdd463420825dce20da2324cce59d1d54bfeced313f8d16cb5b707f6c
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: production
-    image: ghcr.io/chalmers-choir/csk-hub-web:0.16.1@sha256:f3b03e2472a0e8271401089440274f3869215d9ada6f59607dd511d1d9f62c19
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.18.0@sha256:faf2b0ceb7fe0ef55496ab225b5ba6e7919541eba44a73c896969f754657c816
     mem_limit: 128m
