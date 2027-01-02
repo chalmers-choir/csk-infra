@@ -7,6 +7,7 @@ services:
         target: /dev-migrate.ts
     environment:
       ENVIRONMENT: development
+      RESET_REQUEST: "53294686510"
       # Recreate dedicated service clients after a DEV reset; never exposed to api or other tiers.
       DEMO_OPS_SERVICE_CLIENT: ${DEMO_OPS_SERVICE_CLIENT:-}
       DEMO_BOOKIE_SERVICE_CLIENT: ${DEMO_BOOKIE_SERVICE_CLIENT:-}
@@ -22,7 +23,7 @@ services:
       # The demo data holds Messages, encrypted with the key that api reads them with.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
       MESSAGE_ENCRYPTION_KEYS: ${MESSAGE_ENCRYPTION_KEYS}
-    image: ghcr.io/chalmers-choir/csk-hub-api:dev-dc85cf17c9149d813ef843d7b6e90236800c8bff-53287241306-1@sha256:3af9235ca6737c2993c20d70689fc03e68c5daa1a8c78e4057bcd2475b1c56f0
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.19.0@sha256:aa5934bd92949ba46a43b37d952c562237dae40a7a1ccf80fbef179330e77e28
     mem_limit: 512m
   api:
     environment:
@@ -35,12 +36,12 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_FROM: hub@dev-portal.chalmerssangkor.se
-    image: ghcr.io/chalmers-choir/csk-hub-api:dev-dc85cf17c9149d813ef843d7b6e90236800c8bff-53287241306-1@sha256:3af9235ca6737c2993c20d70689fc03e68c5daa1a8c78e4057bcd2475b1c56f0
+    image: ghcr.io/chalmers-choir/csk-hub-api:0.19.0@sha256:aa5934bd92949ba46a43b37d952c562237dae40a7a1ccf80fbef179330e77e28
     mem_limit: 512m
   web:
     environment:
       ENVIRONMENT: development
-    image: ghcr.io/chalmers-choir/csk-hub-web:dev-dc85cf17c9149d813ef843d7b6e90236800c8bff-53287241306-1@sha256:f94687e90669cd161dd7619d814b9c95e78a7d9336e1ecb2c32b005260193301
+    image: ghcr.io/chalmers-choir/csk-hub-web:0.19.0@sha256:f2b69a5ada434a790b0000691439435a8b72f7168eeb2aaec66a9971d8fdc547
     mem_limit: 128m
 
 configs:
